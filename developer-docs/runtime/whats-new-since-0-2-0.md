@@ -2,6 +2,13 @@
 
 What 0.2.1 through the current 0.2.x release added on top of [0.2.0](whats-new-0-2-0.md). A manifest, store or client written for 0.2.0 keeps working. The one breaking change is 0.2.12's: an npm install needs Node 26.13.0 or later (the container image and the standalone archives carry their own Node). The [changelog](https://github.com/blivius/dispach/blob/main/CHANGELOG.md) has every entry, each release's store migrations, and its "Upgrading" notes.
 
+## 0.2.15
+
+- **Tool groups:** `tools.groups` keeps pinned tools out of the request until a conversation needs them, loaded by keyword or by the model's own `tools_load`.
+- **History cache points:** each request marks two cache points in the conversation, so a long session reads its history from the provider's cache. Measured on Haiku 5.5: session cost −52%.
+- **Out-of-credit fallback:** a 402, Anthropic's empty-balance 400 or its spend-cap 429 moves to the role's `fallbacks` at once. A 403 still stops the chain.
+- **The terminal shows a fallback** answering, and NLT repairs two more invented call formats.
+
 ## 0.2.14
 
 - **Native Claude transport:** `api: anthropic-messages` speaks Anthropic's Messages API with prompt caching, so a direct Claude key no longer pays full input price on every step.

@@ -369,6 +369,9 @@ function reduceEvent(state: TranscriptState, event: AnyEvent): TranscriptState {
             )
         }
 
+        case "model.fallback":
+            return append(state, "note", fallbackNote(event.data))
+
         case "turn.end": {
             const { reason, steps, tokens, durationMs } = event.data
             const stats: TurnStats = {
@@ -499,6 +502,15 @@ function reduceEvent(state: TranscriptState, event: AnyEvent): TranscriptState {
             // phase is inert here rather than a crash.
             return state
     }
+}
+
+/**
+ * What a renderer writes when a role's fallback took a call. The status bar names the configured
+ * model, so without this a reply from the fallback reads as the primary's (decision 17.2 made that
+ * routine: an empty balance now moves on instead of ending the turn). Shared so both paths agree.
+ */
+export function fallbackNote(data: { from: string; to: string; reason: string }): string {
+    return `${data.from} failed (${data.reason}) — ${data.to} is answering instead`
 }
 
 /** What a renderer writes for a turn's cost. Kept here so the plain and rich paths agree. */

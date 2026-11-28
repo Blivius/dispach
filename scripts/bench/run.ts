@@ -269,13 +269,20 @@ if (import.meta.main) {
     const tools = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: server.fetch })
     const models = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: proxy })
     const dir = mkdtempSync(join(tmpdir(), `bench-${harness.name}-`))
-    await harness.prepare({
-        model,
-        modelBaseUrl: `http://127.0.0.1:${models.port}/v1`,
-        mcpUrl: `http://127.0.0.1:${tools.port}/mcp`,
-        dir,
-        checks,
-    })
+    // A setup that throws after `docker run` left its container running: the `finally` below only
+    // covers the task loop. Three were left behind by one failed smoke run.
+    try {
+        await harness.prepare({
+            model,
+            modelBaseUrl: `http://127.0.0.1:${models.port}/v1`,
+            mcpUrl: `http://127.0.0.1:${tools.port}/mcp`,
+            dir,
+            checks,
+        })
+    } catch (error) {
+        await harness.close?.()
+        throw error
+    }
 
     // ponytail: sequential, because the tool server holds one world; parallel runs need a world per session.
     let passed = 0

@@ -141,6 +141,14 @@ const ATTEMPTED_CALL: readonly RegExp[] = [
     // rule above missed it, and it was delivered as the reply. The `name=` attribute on a line of its
     // own is what prose about markup does not write.
     /^\s*<\s*(?:invoke|tool_call|tool_use|tool|function_call|function)\b[^>]*\bname\s*=\s*["'][^"']+["'][^>]*>\s*$/im,
+    // A start or end marker for an action or tool call, in whatever punctuation the model chose:
+    // deepseek-v4-pro wrote `<##action_start##>` … `<##action_end##>` around a `Tool:` line
+    // (evals/groups). The class is "a delimiter naming a call's start or end", not this spelling.
+    /<[^\w\s>]*\s*(?:action|tool[_ ]?calls?|tool|function[_ ]?calls?|function)[_\s-]*(?:start|end|begin)\b[^>]*>/i,
+    // A block's terminator with no opener: `name: value` lines closed by `END`, with the `ACTION:` line
+    // missing (deepseek-v4-pro wrote `tools_load` / `group: mail` / `END`, evals/groups). Only the
+    // protocol puts a bare upper-case END directly under a field line.
+    /^[ \t]*[A-Za-z_][\w.-]*[ \t]*:.*\n[ \t]*END[ \t]*$/m,
 ]
 
 /** `ACTION:` after other text on its line, with an `END` alone on a later line. */

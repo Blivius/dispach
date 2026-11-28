@@ -743,6 +743,27 @@ describe("a tool call in some other protocol's format", () => {
         expect(parseNlt("<｜｜DSML｜｜Tool\ncommand: pwd\n/>").malformed?.length).toBe(1)
     })
 
+    test("a call-start marker and a headless block count, and prose near them does not", () => {
+        // Both from deepseek-v4-pro in evals/groups; both were delivered as the reply before.
+        for (const text of [
+            '<##action_start##>\nTool: weather_get\nArguments: {"city": "Lisbon"}\n<##action_end##>',
+            "<|tool_call_begin|> weather_get",
+            "tools_load\ngroup: mail\nEND",
+            "I'll load the mail tools.\n\ntools_load\ngroup: mail\nEND",
+        ]) {
+            const parsed = parseNlt(text)
+            expect(parsed.intents).toEqual([])
+            expect(parsed.malformed?.length).toBe(1)
+        }
+        for (const text of [
+            "The meeting will end at five.\nNotes: none\nThe END",
+            "Marketing launched the <start> page.",
+            "Status: shipped\n\nend of report",
+        ]) {
+            expect(parseNlt(text).malformed).toBeUndefined()
+        }
+    })
+
     test("a bare JSON call counts too", () => {
         expect(
             parseNlt('{"name": "glob", "arguments": {"pattern": "*.ts"}}').malformed?.length,

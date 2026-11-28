@@ -94,7 +94,7 @@ import type { CatalogueEntry } from "#lib/source-cache"
 import { openTap } from "#lib/stdin-tap"
 import type { RenderMode } from "#lib/types"
 import { type InstallOutcome, skillsCommand } from "#skills"
-import { type PriorMessage, seed, seedHistory } from "#transcript"
+import { fallbackNote, type PriorMessage, seed, seedHistory } from "#transcript"
 
 /** Opening lines: what is loaded, what session, and whether the last turn finished. */
 async function bannerLines(
@@ -1216,6 +1216,12 @@ async function runPlain(wired: Wired): Promise<RunOutcome> {
             // one-shot run free of *progress* rows, and a warning is not progress.
             case "agent.warning":
                 row(`  · ${event.data.message}\n    ${event.data.hint}`)
+                return
+
+            // Not gated on `showRows`: the reply came from a model other than the one configured, and a
+            // scripted caller reading it needs that as much as a person does.
+            case "model.fallback":
+                row(`  · ${fallbackNote(event.data)}`)
                 return
 
             case "tool.repair":
