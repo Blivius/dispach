@@ -390,6 +390,13 @@
     ],
     "evals": [
         {
+            "name": "bedrock-cache",
+            "title": "Bedrock: the history cache marks, and the Nova rule that keeps them legal",
+            "results": [
+                "results.json"
+            ]
+        },
+        {
             "name": "boot",
             "title": "Boot: process start to `runtime.ready`",
             "results": [
@@ -400,6 +407,13 @@
         {
             "name": "budget",
             "title": "The estimator's bias, and the weight that corrects it",
+            "results": [
+                "results.json"
+            ]
+        },
+        {
+            "name": "groups",
+            "title": "Tool groups, measured: fewer tokens per call, not per task, on a small catalogue",
             "results": [
                 "results.json"
             ]
@@ -423,6 +437,13 @@
                 "runs/sweep-552660a/results.json"
             ],
             "measuredAt": "2026-11-25T16:04:20.931Z"
+        },
+        {
+            "name": "history-cache",
+            "title": "History cache marks: does the next turn read the conversation from the cache?",
+            "results": [
+                "results.json"
+            ]
         },
         {
             "name": "memory",

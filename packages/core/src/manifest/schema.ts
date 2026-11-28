@@ -135,9 +135,10 @@ const ModelFallbackSchema = ModelRoleFields.superRefine(requireBaseUrl)
 export const ModelRoleSchema = ModelRoleFields.extend({
     /**
      * Tried in order when this role's model fails in a way that is the endpoint's rather than the
-     * request's — unreachable, a 5xx, or 408/429 once its retries are spent — and only before the
-     * first chunk. Never on a 4xx the caller caused and never on a 403, which an embedder may use as
-     * its budget stop. Each entry is a whole role (id, api, baseUrl or options, key), so a fallback
+     * request's — unreachable, a 5xx, or 408/429 once its retries are spent — or when the account
+     * cannot pay (a 402, or Anthropic's empty-balance 400 and spend-cap 429, decision 17.2), and only
+     * before the first chunk. Never on another 4xx the caller caused and never on a 403, which an
+     * embedder may use as its budget stop. Each entry is a whole role (id, api, baseUrl or options, key), so a fallback
      * can be another provider entirely. The primary's capabilities, dialect and window still apply:
      * a fallback is a stand-in for the same job, and `validate` warns when one is smaller.
      */
