@@ -1,0 +1,364 @@
+diff --git a/evals/models.json b/evals/models.json
+index e078ede..9fd6a30 100644
+--- a/evals/models.json
++++ b/evals/models.json
+@@ -77,7 +77,7 @@
+             "key": "kimi-k3",
+             "tier": "open-large",
+             "id": "moonshotai/kimi-k3",
+-            "provider": "moonshotai/mxfp4",
++            "provider": "moonshotai",
+             "openWeight": true,
+             "params": 2800
+         },
+@@ -113,6 +113,98 @@
+             "openWeight": true,
+             "params": 26
+         },
++        {
++            "key": "nemotron-3.5-lightning",
++            "tier": "open-small",
++            "id": "nvidia/nemotron-3.5-lightning",
++            "provider": "deepinfra/bf16",
++            "openWeight": true,
++            "params": 30
++        },
++        {
++            "key": "nemotron-3.5-super",
++            "tier": "open-large",
++            "id": "nvidia/nemotron-3.5-super-vl",
++            "provider": "crusoe/bf16",
++            "openWeight": true,
++            "params": 120
++        },
++        {
++            "key": "nemotron-3-ultra",
++            "tier": "open-large",
++            "id": "nvidia/nemotron-3-ultra-550b-a55b",
++            "provider": "coreweave/bf16",
++            "openWeight": true,
++            "params": 550
++        },
++        {
++            "key": "gpt-oss-120b",
++            "tier": "open-large",
++            "id": "openai/gpt-oss-120b",
++            "provider": "deepinfra/bf16",
++            "openWeight": true,
++            "params": 117
++        },
++        {
++            "key": "qwen3.8-27b",
++            "tier": "open-small",
++            "id": "qwen/qwen3.8-27b",
++            "provider": "alibaba",
++            "openWeight": true,
++            "params": 27
++        },
++        {
++            "key": "granite-4.2-8b",
++            "tier": "open-small",
++            "id": "ibm-granite/granite-4.2-8b",
++            "provider": "deepinfra/bf16",
++            "openWeight": true,
++            "params": 8
++        },
++        {
++            "key": "mistral-large-4",
++            "tier": "open-large",
++            "id": "mistralai/mistral-large-4-0",
++            "provider": "mistral/zdr",
++            "openWeight": true
++        },
++        {
++            "key": "deepseek-v4.1-flash",
++            "tier": "open-large",
++            "id": "deepseek/deepseek-v4.1-flash-1017",
++            "provider": "deepseek",
++            "openWeight": true
++        },
++        {
++            "key": "kimi-k3.1-pro",
++            "tier": "open-large",
++            "id": "moonshotai/kimi-k3.1-pro",
++            "provider": "moonshotai/mxfp4",
++            "openWeight": true
++        },
++        {
++            "key": "minimax-m3.1-flash",
++            "tier": "open-large",
++            "id": "minimax/minimax-m3.1-flash",
++            "provider": "parasail/fp8",
++            "openWeight": true
++        },
++        {
++            "key": "llama-4-maverick",
++            "tier": "open-large",
++            "id": "meta-llama/llama-4-maverick",
++            "provider": "parasail/fp8",
++            "openWeight": true,
++            "params": 400
++        },
++        {
++            "key": "gemma4-31b",
++            "tier": "open-small",
++            "id": "google/gemma-4-31b-it",
++            "provider": "crusoe/bf16",
++            "openWeight": true,
++            "params": 31
++        },
+         {
+             "key": "qwen3.5-9b-local",
+             "tier": "local",
+diff --git a/packages/cli/test/bench-summary.test.ts b/packages/cli/test/bench-summary.test.ts
+index d13b73f..9935e19 100644
+--- a/packages/cli/test/bench-summary.test.ts
++++ b/packages/cli/test/bench-summary.test.ts
+@@ -20,10 +20,10 @@ describe("bench summary", () => {
+         expect(() => readme("no markers here\n", summary)).toThrow(/benchmark:start/)
+     })
+ 
+-    test("a paused arm is never published as a rate", () => {
++    test("qwen's NLT arm, paused at 52 runs until 2026-11-28, is published as a full rate", () => {
+         const qwen = summary.models.find((m) => m.key === "qwen3.5-9b")
+-        expect(qwen?.nlt?.paused).toBe(true)
+-        expect(qwen?.native?.paused).toBeUndefined()
++        expect(qwen?.nlt?.paused).toBeUndefined()
++        expect(qwen?.nlt?.n).toBe(125)
+     })
+ 
+     test("pass^k: one task failed once in five counts as 24 of 25, throttled row excluded", () => {
+diff --git a/packages/core/src/model/capabilities.ts b/packages/core/src/model/capabilities.ts
+index 84788ae..321b0cb 100644
+--- a/packages/core/src/model/capabilities.ts
++++ b/packages/core/src/model/capabilities.ts
+@@ -408,6 +408,188 @@ export const CAPABILITY_REGISTRY: readonly CapabilityEntry[] = [
+         note: "Reasoning is billed to the output budget, like the deepseek rows.",
+         verified: "2026-10-21 via OpenRouter, provider z-ai/fp8",
+     },
++    {
++        // Hosted ids only: a vendor-prefixed id is never local, so the window is the endpoint's (the `qwen/qwen3.5*` lesson).
++        pattern: "nvidia/nemotron-3.5-lightning*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 262_144,
++            maxOutput: 32_768,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider deepinfra/bf16",
++    },
++    {
++        // NVIDIA's 120B-A12B; the VL build is the one served.
++        pattern: "nvidia/nemotron-3.5-super*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 1_048_576,
++            maxOutput: 262_144,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider crusoe/bf16",
++    },
++    {
++        // NVIDIA's 550B-A55B.
++        pattern: "nvidia/nemotron-3-ultra*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 262_144,
++            maxOutput: 235_929,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider coreweave/bf16",
++    },
++    {
++        // Before this row both gpt-oss sizes fell to the 8,192-token default, which init's own reserveOutput does not fit.
++        pattern: "openai/gpt-oss*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 131_072,
++            maxOutput: 117_964,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified:
++            "2026-11-28 published by OpenRouter, provider deepinfra/bf16 (20b and 120b publish the same limits)",
++    },
++    {
++        // Kimi K3 and K3.1. Output capped below the published 943,718: a reply that long is a runaway, not an answer.
++        pattern: "moonshotai/kimi-k3*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 1_048_576,
++            maxOutput: 131_072,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider moonshotai",
++    },
++    {
++        // Hosted through OpenRouter; see `verified`.
++        pattern: "qwen/qwen3.8*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 1_000_000,
++            maxOutput: 131_072,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider alibaba",
++    },
++    {
++        // Hosted through OpenRouter; see `verified`.
++        pattern: "ibm-granite/granite-4*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 131_072,
++            maxOutput: 32_768,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider deepinfra/bf16",
++    },
++    {
++        // Overrides the `mistral*` family row's 32,768, which predates this model.
++        pattern: "mistralai/mistral-large-4*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 1_048_576,
++            maxOutput: 131_072,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider mistral/zdr",
++    },
++    {
++        // Hosted through OpenRouter; see `verified`.
++        pattern: "deepseek/deepseek-v4.1-flash*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 1_048_576,
++            maxOutput: 393_216,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider deepseek",
++    },
++    {
++        // Hosted through OpenRouter; see `verified`.
++        pattern: "minimax/minimax-m3*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 1_048_576,
++            maxOutput: 131_072,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified: "2026-11-28 published by OpenRouter, provider parasail/fp8",
++    },
++    {
++        // Overrides the `llama*` family row's 128,000. The endpoint offers no reasoning parameter.
++        pattern: "meta-llama/llama-4*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "none",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 524_288,
++            maxOutput: 32_768,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs.",
++        verified: "2026-11-28 published by OpenRouter, provider parasail/fp8",
++    },
++    {
++        // Overrides the `gemma*` family row, which says no native tools and 8,192: hosted Gemma 4 26B-A4B scored 112/125 native in the 2026-10-23 sweep.
++        pattern: "google/gemma-4*",
++        capabilities: {
++            nativeTools: true,
++            strictSchema: false,
++            thinking: "deepseek",
++            promptCache: "none",
++            parallelToolCalls: false,
++            contextWindow: 259_871,
++            maxOutput: 32_768,
++        },
++        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
++        verified:
++            "2026-11-28 published by OpenRouter, provider crusoe/bf16 (31b); google-vertex/global (26b-a4b) publishes 262,144",
++    },
+     {
+         // The same model through a gateway (`qwen/qwen3.5-9b`), where the window is the endpoint's, not
+         // Ollama's. The row below was measured on local Ollama, which serves qwen3.5 at 32,768; applied
+diff --git a/packages/core/test/capabilities.test.ts b/packages/core/test/capabilities.test.ts
+index 6301f5d..05ce7ef 100644
+--- a/packages/core/test/capabilities.test.ts
++++ b/packages/core/test/capabilities.test.ts
+@@ -65,6 +65,23 @@ describe("gateway and tag prefixes", () => {
+         expect(matchCapabilities("qwen/qwen3.5-9b").capabilities.thinking).toBe("deepseek")
+     })
+ 
++    test("hosted open-weight rows match only vendor-prefixed ids", () => {
++        // Before these rows every one fell to the 8,192-token default, which init's reserveOutput
++        // does not fit; the family rows below them describe local serving and must keep doing so.
++        for (const id of [
++            "nvidia/nemotron-3.5-lightning",
++            "openai/gpt-oss-120b",
++            "google/gemma-4-26b-a4b-it",
++            "mistralai/mistral-large-4-0",
++        ]) {
++            const capabilities = matchCapabilities(id).capabilities
++            expect(capabilities.nativeTools).toBe(true)
++            expect(capabilities.contextWindow).toBeGreaterThanOrEqual(131_072)
++        }
++        expect(matchCapabilities("gemma4:12b").capabilities.contextWindow).toBe(8192)
++        expect(matchCapabilities("mistral-small").capabilities.contextWindow).toBe(32_768)
++    })
++
+     test("a vendor prefix and a tag together still match", () => {
+         expect(matchCapabilities("library/llama3.1:70b").capabilities.nativeTools).toBe(true)
+     })
+diff --git a/scripts/bench/summary.ts b/scripts/bench/summary.ts
+index f272ae0..5cffd4c 100644
+--- a/scripts/bench/summary.ts
++++ b/scripts/bench/summary.ts
+@@ -33,7 +33,7 @@ const RIVAL_DIRS = ["sweep-bfaf549", "h2h-cachefix", "sweep-552660a"]
+ /** The iterate family's run: each model on its vendor's own API, so the arms are `native.<key>@direct`. */
+ const ITERATE = { dir: "iterate-190d093", commit: "190d093" }
+ /** An arm stopped before it finished: shown as partial, never as a rate. */
+-const PAUSED: Record<string, string> = { "nlt.qwen3.5-9b": "paused-qwen-nlt" }
++const PAUSED: Record<string, string> = {}
+ 
+ /** Display names, in the order the tables list them. */
+ const MODELS: readonly [key: string, name: string][] = [

@@ -96,7 +96,11 @@ export function rateLimited(records: readonly ProxyRecord[]): boolean {
             r.status === 429 ||
             // The proxy could not reach the upstream at all (status 0): the network's noise, not the harness's.
             r.status === 0 ||
-            (r.status === 402 && (r.responseTail ?? "").includes("in_flight_budget_exhausted")),
+            (r.status === 402 && (r.responseTail ?? "").includes("in_flight_budget_exhausted")) ||
+            // Google's own API overloaded ("This model is currently experiencing high demand"),
+            // measured on gemini-4-hydrogen 2026-11-28. Matched on its wording so another upstream's
+            // 503 is still scored, as it always was.
+            (r.status === 503 && (r.responseTail ?? "").includes("high demand")),
     )
 }
 
@@ -170,16 +174,20 @@ export async function runTask(options: {
             modelCalls: records.length,
             promptTokens: sum((r) => r.usage?.prompt),
             completionTokens: sum((r) => r.usage?.completion),
-            // ponytail: cached tokens are priced as fresh input; exact for an endpoint that does not cache.
-            cost: sum(
-                (r) =>
-                    r.usage?.cost ??
-                    (model.price === undefined
-                        ? undefined
-                        : ((r.usage?.prompt ?? 0) * model.price.input +
-                              (r.usage?.completion ?? 0) * model.price.output) /
-                          1e6),
-            ),
+            // Cached tokens at the cache-read rate when the roster gives one, else as fresh input.
+            cost: sum((r) => {
+                if (r.usage?.cost !== undefined) return r.usage.cost
+                if (model.price === undefined) return undefined
+                const cached = r.usage?.cached ?? 0
+                const written = r.usage?.cacheWrite ?? 0
+                return (
+                    (((r.usage?.prompt ?? 0) - cached - written) * model.price.input +
+                        cached * (model.price.cachedInput ?? model.price.input) +
+                        written * (model.price.cacheWrite ?? model.price.input) +
+                        (r.usage?.completion ?? 0) * model.price.output) /
+                    1e6
+                )
+            }),
             generationIds: records.flatMap((r) =>
                 r.generationId === undefined ? [] : [r.generationId],
             ),

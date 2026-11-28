@@ -198,7 +198,7 @@ describe("the routes match the spec", () => {
                 // this server registers, so a scanner that could not see it in the spec would
                 // report it as undocumented forever — which is what it did.
                 ...SPEC.matchAll(
-                    /^(GET|POST|PATCH|DELETE|PUT)\s+(\/(?:v1[^\s?→]*|assets\/[^\s?→]*|docs|))(?=[\s?]|$)/gm,
+                    /^(GET|POST|PATCH|DELETE|PUT)\s+(\/(?:v1[^\s?→]*|assets\/[^\s?→]*|docs|auth\/callback|))(?=[\s?]|$)/gm,
                 ),
             ].map((match) => `${match[1]} ${match[2]}`),
         )
@@ -286,6 +286,9 @@ describe("the browser surface", () => {
          * for in the first place.
          */
         registered.delete("/docs")
+        // OpenAI's return from Sign in with ChatGPT (decision 18.3): a page this server renders, not
+        // an asset. Named for the same reason `/docs` is.
+        registered.delete("/auth/callback")
         expect([...registered].sort()).toEqual([...WEB_PATHS].sort())
     })
 

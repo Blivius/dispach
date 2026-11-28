@@ -287,6 +287,19 @@ export {
     type RetryPolicy,
 } from "./model/chat-completions.ts"
 export {
+    acknowledgePlan,
+    beginPlanSignIn,
+    CHATGPT_AUTH,
+    completePlanSignIn,
+    type PendingPlanSignIn,
+    type PlanAccount,
+    type PlanCredentialFile,
+    type PlanCredentials,
+    planCredentials,
+    readPlanFile,
+    signOutPlan,
+} from "./model/chatgpt-plan.ts"
+export {
     adaptiveFields,
     conversationOrder,
     parseToolInput,
@@ -295,6 +308,12 @@ export {
     thinkingOff,
     thinkingStyle,
 } from "./model/claude.ts"
+export {
+    OPENAI_RESPONSES_API,
+    OPENAI_RESPONSES_TRANSPORT,
+    responsesBody,
+    responsesChunks,
+} from "./model/openai-responses.ts"
 export {
     DEFAULT_PROMPT_STYLE,
     defaultPromptStyle,

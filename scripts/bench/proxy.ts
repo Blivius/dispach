@@ -49,6 +49,8 @@ export interface ProxyRecord {
         readonly completion?: number
         readonly cached?: number
         readonly reasoning?: number
+        /** Prompt tokens written to the cache, where the endpoint reports it (Anthropic). */
+        readonly cacheWrite?: number
         readonly cost?: number
     }
     readonly servedBy?: string
@@ -139,6 +141,20 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
                 object: "list",
                 data: [{ id: options.model?.id ?? "mock", object: "model" }],
             })
+        // A model on the ChatGPT plan speaks the Responses API, and the bearer is the plan itself.
+        if (
+            options.model?.api === "openai-responses" &&
+            req.method === "POST" &&
+            path === "/responses"
+        )
+            return relayResponses(req, options, ++seq, now)
+        // Claude on its own API: the proxy holds the key, as it does OpenRouter's.
+        if (
+            options.model?.api === "anthropic-messages" &&
+            req.method === "POST" &&
+            path === "/messages"
+        )
+            return relayResponses(req, options, ++seq, now)
         if (req.method !== "POST" || path !== "/chat/completions")
             return Response.json(
                 {
@@ -225,7 +241,11 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
         let tail = ""
         let firstByteMs: number | undefined
         const decoder = new TextDecoder()
-        const finish = () =>
+        // Once, for the same reason as `relayResponses`.
+        let recorded = false
+        const finish = () => {
+            if (recorded) return
+            recorded = true
             options.record({
                 ...base,
                 mode: "upstream",
@@ -237,6 +257,7 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
                 ...readTail(tail),
                 responseTail: tail,
             })
+        }
         const relay = new ReadableStream<Uint8Array>({
             async pull(controller) {
                 const chunk = await reader?.read()
@@ -259,6 +280,166 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
         })
     }
+}
+
+/**
+ * `POST /v1/responses` on the ChatGPT plan (decision 18.3): forwarded to OpenAI with the caller's own
+ * bearer, which is the plan, and recorded from the terminal event. The Responses usage block is
+ * followed by a per-item `attribution` breakdown that repeats every field name, so the chat-completions
+ * "last match in the tail" reading would report one item's figures as the call's; this parses the
+ * `response.completed` (or `incomplete`) event whole instead.
+ */
+async function relayResponses(
+    req: Request,
+    options: ProxyOptions,
+    seq: number,
+    now: () => number,
+): Promise<Response> {
+    const model = options.model as RosterModel
+    const raw = await req.text()
+    const started = now()
+    const body = JSON.parse(raw) as Record<string, unknown>
+    const input = Array.isArray(body.input) ? body.input : []
+    const tools = Array.isArray(body.tools) ? body.tools : []
+    const base = {
+        ts: new Date(started).toISOString(),
+        label: options.label,
+        seq,
+        stream: body.stream === true,
+        modelRequested: body.model,
+        bytes: {
+            request: Buffer.byteLength(raw),
+            system: Buffer.byteLength(
+                typeof body.instructions === "string" ? body.instructions : "",
+            ),
+            tools: tools.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(tools)),
+        },
+        counts: { messages: input.length, tools: tools.length },
+        body,
+    }
+    const claude = model.api === "anthropic-messages"
+    const reached = await (options.fetch ?? fetch)(
+        `${model.baseUrl}/${claude ? "messages" : "responses"}`,
+        {
+            method: "POST",
+            headers: claude
+                ? {
+                      "content-type": "application/json",
+                      "x-api-key": options.apiKey ?? "",
+                      "anthropic-version": req.headers.get("anthropic-version") ?? "2023-06-01",
+                  }
+                : {
+                      "content-type": "application/json",
+                      authorization: req.headers.get("authorization") ?? "",
+                  },
+            body: JSON.stringify({ ...body, model: model.id }),
+        },
+    ).catch((cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause))))
+    if (reached instanceof Error) {
+        options.record({
+            ...base,
+            mode: "upstream",
+            modelSent: model.id,
+            status: 0,
+            durationMs: now() - started,
+            responseTail: `upstream unreachable: ${reached.message}`,
+        })
+        return Response.json(
+            { error: { message: `bench proxy: upstream unreachable: ${reached.message}` } },
+            { status: 502 },
+        )
+    }
+    const upstream = reached
+    const reader = upstream.body?.getReader()
+    const decoder = new TextDecoder()
+    let pending = ""
+    let tail = ""
+    let usage: ProxyRecord["usage"]
+    let firstByteMs: number | undefined
+    const n = (v: unknown) => (typeof v === "number" ? v : undefined)
+    const take = (line: string) => {
+        if (!line.startsWith("data:")) return
+        try {
+            const event = JSON.parse(line.slice(5)) as {
+                type?: string
+                response?: { usage?: Record<string, unknown> }
+                message?: { usage?: Record<string, unknown> }
+                usage?: Record<string, unknown>
+            }
+            if (claude) {
+                // `message_start` carries the prompt and its cache split; `message_delta` the output.
+                // The runtime's prompt is input + cache read + cache write, so the record's is too.
+                if (event.type === "message_start") {
+                    const u = event.message?.usage ?? {}
+                    const read = n(u.cache_read_input_tokens) ?? 0
+                    const write = n(u.cache_creation_input_tokens) ?? 0
+                    usage = {
+                        ...usage,
+                        prompt: (n(u.input_tokens) ?? 0) + read + write,
+                        cached: read,
+                        cacheWrite: write,
+                    }
+                } else if (event.type === "message_delta") {
+                    usage = { ...usage, ...optional("completion", n(event.usage?.output_tokens)) }
+                }
+                return
+            }
+            if (event.type !== "response.completed" && event.type !== "response.incomplete") return
+            const u = event.response?.usage ?? {}
+            const details = (u.input_tokens_details ?? {}) as Record<string, unknown>
+            const out = (u.output_tokens_details ?? {}) as Record<string, unknown>
+            usage = {
+                ...optional("prompt", n(u.input_tokens)),
+                ...optional("completion", n(u.output_tokens)),
+                ...optional("cached", n(details.cached_tokens)),
+                ...optional("reasoning", n(out.reasoning_tokens)),
+            }
+        } catch {
+            // A partial line, or an event this does not read.
+        }
+    }
+    // Once: the stream ends *and* is cancelled when the client stops reading at the terminal event.
+    let recorded = false
+    const finish = () => {
+        if (recorded) return
+        recorded = true
+        options.record({
+            ...base,
+            mode: "upstream",
+            modelSent: model.id,
+            status: upstream.status,
+            ...optional("firstByteMs", firstByteMs),
+            durationMs: now() - started,
+            ...(usage === undefined ? {} : { usage }),
+            responseTail: tail,
+        })
+    }
+    const relay = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            const chunk = await reader?.read()
+            if (chunk === undefined || chunk.done) {
+                take(pending)
+                finish()
+                controller.close()
+                return
+            }
+            firstByteMs ??= now() - started
+            const text = decoder.decode(chunk.value, { stream: true })
+            tail = (tail + text).slice(-USAGE_TAIL)
+            const lines = (pending + text).split("\n")
+            pending = lines.pop() ?? ""
+            for (const line of lines) take(line)
+            controller.enqueue(chunk.value)
+        },
+        cancel() {
+            finish()
+            return reader?.cancel()
+        },
+    })
+    return new Response(relay, {
+        status: upstream.status,
+        headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
+    })
 }
 
 if (import.meta.main) {

@@ -77,7 +77,7 @@
             "key": "kimi-k3",
             "tier": "open-large",
             "id": "moonshotai/kimi-k3",
-            "provider": "moonshotai/mxfp4",
+            "provider": "moonshotai",
             "openWeight": true,
             "params": 2800
         },
@@ -112,6 +112,241 @@
             "provider": "google-vertex/global",
             "openWeight": true,
             "params": 26
+        },
+        {
+            "key": "nemotron-3.5-lightning",
+            "tier": "open-small",
+            "id": "nvidia/nemotron-3.5-lightning",
+            "provider": "deepinfra/bf16",
+            "openWeight": true,
+            "params": 30
+        },
+        {
+            "key": "nemotron-3.5-super",
+            "tier": "open-large",
+            "id": "nvidia/nemotron-3.5-super-vl",
+            "provider": "crusoe/bf16",
+            "openWeight": true,
+            "params": 120
+        },
+        {
+            "key": "nemotron-3-ultra",
+            "tier": "open-large",
+            "id": "nvidia/nemotron-3-ultra-550b-a55b",
+            "provider": "coreweave/bf16",
+            "openWeight": true,
+            "params": 550
+        },
+        {
+            "key": "gpt-oss-120b",
+            "tier": "open-large",
+            "id": "openai/gpt-oss-120b",
+            "provider": "deepinfra/bf16",
+            "openWeight": true,
+            "params": 117
+        },
+        {
+            "key": "qwen3.8-27b",
+            "tier": "open-small",
+            "id": "qwen/qwen3.8-27b",
+            "provider": "alibaba",
+            "openWeight": true,
+            "params": 27
+        },
+        {
+            "key": "granite-4.2-8b",
+            "tier": "open-small",
+            "id": "ibm-granite/granite-4.2-8b",
+            "provider": "deepinfra/bf16",
+            "openWeight": true,
+            "params": 8
+        },
+        {
+            "key": "mistral-large-4",
+            "tier": "open-large",
+            "id": "mistralai/mistral-large-4-0",
+            "provider": "mistral/zdr",
+            "openWeight": true
+        },
+        {
+            "key": "deepseek-v4.1-flash",
+            "tier": "open-large",
+            "id": "deepseek/deepseek-v4.1-flash-1017",
+            "provider": "deepseek",
+            "openWeight": true
+        },
+        {
+            "key": "kimi-k3.1-pro",
+            "tier": "open-large",
+            "id": "moonshotai/kimi-k3.1-pro",
+            "provider": "moonshotai/mxfp4",
+            "openWeight": true
+        },
+        {
+            "key": "minimax-m3.1-flash",
+            "tier": "open-large",
+            "id": "minimax/minimax-m3.1-flash",
+            "provider": "parasail/fp8",
+            "openWeight": true
+        },
+        {
+            "key": "llama-4-maverick",
+            "tier": "open-large",
+            "id": "meta-llama/llama-4-maverick",
+            "provider": "parasail/fp8",
+            "openWeight": true,
+            "params": 400
+        },
+        {
+            "key": "gemma4-31b",
+            "tier": "open-small",
+            "id": "google/gemma-4-31b-it",
+            "provider": "crusoe/bf16",
+            "openWeight": true,
+            "params": 31
+        },
+        {
+            "key": "gpt-6.2-sol-plan",
+            "tier": "frontier",
+            "id": "gpt-6.2-sol",
+            "host": "chatgpt-plan",
+            "openWeight": false,
+            "price": {
+                "input": 2,
+                "output": 10,
+                "cachedInput": 0.1
+            }
+        },
+        {
+            "key": "gpt-6.1-sol-plan",
+            "tier": "frontier",
+            "id": "gpt-6.1-sol",
+            "host": "chatgpt-plan",
+            "openWeight": false,
+            "price": {
+                "input": 2,
+                "output": 10,
+                "cachedInput": 0.1
+            }
+        },
+        {
+            "key": "gpt-6.1-terra-plan",
+            "tier": "frontier",
+            "id": "gpt-6.1-terra",
+            "host": "chatgpt-plan",
+            "openWeight": false,
+            "price": {
+                "input": 1,
+                "output": 5,
+                "cachedInput": 0.05
+            }
+        },
+        {
+            "key": "gpt-6.2-astra-plan",
+            "tier": "frontier",
+            "id": "gpt-6.2-astra",
+            "host": "chatgpt-plan",
+            "openWeight": false,
+            "price": {
+                "input": 8,
+                "output": 40,
+                "cachedInput": 0.4
+            }
+        },
+        {
+            "key": "gpt-6-luna-plan",
+            "tier": "cheap",
+            "id": "gpt-6-luna",
+            "host": "chatgpt-plan",
+            "openWeight": false,
+            "price": {
+                "input": 0.1,
+                "output": 0.5,
+                "cachedInput": 0.01
+            }
+        },
+        {
+            "key": "opus-5.5-direct",
+            "tier": "frontier",
+            "id": "claude-opus-5-5",
+            "host": "anthropic",
+            "openWeight": false,
+            "price": {
+                "input": 4,
+                "output": 20,
+                "cachedInput": 0.2,
+                "cacheWrite": 5
+            }
+        },
+        {
+            "key": "sonnet-5.5-direct",
+            "tier": "frontier",
+            "id": "claude-sonnet-5-5",
+            "host": "anthropic",
+            "openWeight": false,
+            "price": {
+                "input": 2,
+                "output": 10,
+                "cachedInput": 0.1,
+                "cacheWrite": 2.5
+            }
+        },
+        {
+            "key": "haiku-5.5-direct",
+            "tier": "cheap",
+            "id": "claude-haiku-5-5",
+            "host": "anthropic",
+            "openWeight": false,
+            "price": {
+                "input": 0.1,
+                "output": 0.5,
+                "cachedInput": 0.01,
+                "cacheWrite": 0.125
+            }
+        },
+        {
+            "key": "gemini-4-neon-direct",
+            "tier": "frontier",
+            "id": "gemini-4-neon",
+            "host": "gemini",
+            "openWeight": false,
+            "price": {
+                "input": 3,
+                "output": 15
+            }
+        },
+        {
+            "key": "gemini-4-hydrogen-direct",
+            "tier": "frontier",
+            "id": "gemini-4-hydrogen",
+            "host": "gemini",
+            "openWeight": false,
+            "price": {
+                "input": 1.5,
+                "output": 7.5
+            }
+        },
+        {
+            "key": "gemini-4-carbon-direct",
+            "tier": "frontier",
+            "id": "gemini-4-carbon",
+            "host": "gemini",
+            "openWeight": false,
+            "price": {
+                "input": 2,
+                "output": 10
+            }
+        },
+        {
+            "key": "gemini-3.5-flash-lite-direct",
+            "tier": "cheap",
+            "id": "gemini-3.5-flash-lite",
+            "host": "gemini",
+            "openWeight": false,
+            "price": {
+                "input": 0.3,
+                "output": 2.5
+            }
         },
         {
             "key": "qwen3.5-9b-local",

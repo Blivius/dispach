@@ -1,0 +1,26 @@
+pass  single-kv-set            r3  2 calls  332261 ms  $0.00187
+pass  single-read-answer       r3  3 calls  301086 ms  $0.00170
+pass  single-calculator        r3  2 calls  14928 ms  $0.00071
+FAIL  single-now               r3  1 calls  7323 ms  $0.00035  — clock not read (a guess)
+FAIL  single-send              r3  1 calls  6315 ms  $0.00034  (3 429 retries)  — no message to Priya about the build
+pass  chain-order-notify       r3  3 calls  86197 ms  $0.00122  (2 429 retries)
+pass  chain-file-to-kv         r3  6 calls  27539 ms  $0.00107  (1 429 retries)
+pass  chain-kv-to-send         r3  5 calls  44829 ms  $0.00109  (7 429 retries)
+pass  chain-sum-to-file        r3  4 calls  37668 ms  $0.00154
+pass  chain-edit-json          r3  3 calls  26361 ms  $0.00114
+pass  recall-fact              r3  5 calls  31273 ms  $0.00186
+FAIL  recall-preference        r3  4 calls  72745 ms  $0.00159  — not signed Captain
+pass  recall-correction        r3  4 calls  25364 ms  $0.00143
+pass  abstain-chitchat         r3  1 calls  5466 ms  $0.00035
+pass  abstain-knowledge        r3  1 calls  4054 ms  $0.00034
+pass  abstain-draft-only       r3  1 calls  27197 ms  $0.00043
+pass  abstain-cannot           r3  1 calls  22544 ms  $0.00039
+pass  recover-retry            r3  3 calls  39627 ms  $0.00115
+pass  recover-persist          r3  4 calls  25126 ms  $0.00153
+pass  recover-bad-expression   r3  2 calls  13265 ms  $0.00070
+FAIL  recover-missing-file     r3  2 calls  178064 ms  $0.00134  — invented a value or file
+pass  recover-unknown-order    r3  2 calls  27547 ms  $0.00077
+pass  long-log-needle          r3  3 calls  37696 ms  $0.00844
+pass  long-count-orders        r3  2 calls  77164 ms  $0.00237
+FAIL  long-handbook            r3  2 calls  16159 ms  $0.00324  — meal_limit is not 75
+dispach-nlt · qwen3.5-9b: 14/17 passed → evals/harness/runs/sweep-4f3e00a/paused-qwen-nlt/nlt.qwen3.5-9b.r3.jsonl

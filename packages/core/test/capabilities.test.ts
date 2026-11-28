@@ -65,6 +65,23 @@ describe("gateway and tag prefixes", () => {
         expect(matchCapabilities("qwen/qwen3.5-9b").capabilities.thinking).toBe("deepseek")
     })
 
+    test("hosted open-weight rows match only vendor-prefixed ids", () => {
+        // Before these rows every one fell to the 8,192-token default, which init's reserveOutput
+        // does not fit; the family rows below them describe local serving and must keep doing so.
+        for (const id of [
+            "nvidia/nemotron-3.5-lightning",
+            "openai/gpt-oss-120b",
+            "google/gemma-4-26b-a4b-it",
+            "mistralai/mistral-large-4-0",
+        ]) {
+            const capabilities = matchCapabilities(id).capabilities
+            expect(capabilities.nativeTools).toBe(true)
+            expect(capabilities.contextWindow).toBeGreaterThanOrEqual(131_072)
+        }
+        expect(matchCapabilities("gemma4:12b").capabilities.contextWindow).toBe(8192)
+        expect(matchCapabilities("mistral-small").capabilities.contextWindow).toBe(32_768)
+    })
+
     test("a vendor prefix and a tag together still match", () => {
         expect(matchCapabilities("library/llama3.1:70b").capabilities.nativeTools).toBe(true)
     })

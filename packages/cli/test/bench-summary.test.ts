@@ -20,10 +20,10 @@ describe("bench summary", () => {
         expect(() => readme("no markers here\n", summary)).toThrow(/benchmark:start/)
     })
 
-    test("a paused arm is never published as a rate", () => {
+    test("qwen's NLT arm, paused at 52 runs until 2026-11-28, is published as a full rate", () => {
         const qwen = summary.models.find((m) => m.key === "qwen3.5-9b")
-        expect(qwen?.nlt?.paused).toBe(true)
-        expect(qwen?.native?.paused).toBeUndefined()
+        expect(qwen?.nlt?.paused).toBeUndefined()
+        expect(qwen?.nlt?.n).toBe(125)
     })
 
     test("pass^k: one task failed once in five counts as 24 of 25, throttled row excluded", () => {

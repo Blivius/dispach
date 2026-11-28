@@ -11,7 +11,7 @@ committed file behind it. A number with no row is not used anywhere.
 | --- | --- | --- |
 | Ahead of OpenClaw 2026.10.5 on all 11 models compared, level with or ahead of Hermes 0.19.0 on 8, cheapest of the three on 10 | [Benchmarks](benchmarks.md), [`evals/harness/`](https://github.com/blivius/dispach/tree/main/evals/harness) | One benchmark of our own design: 25 tasks × 5 runs, each harness on its own defaults. Every Dispach–Hermes pair's 95% intervals overlap |
 | Hermes scores higher on Gemini 4 Argon, qwen3.5-9b and gpt-oss-20b | Same | On qwen the intervals overlap widely, on gpt-oss only just |
-| Native tool calls tie or beat NLT on all 13 models measured both ways | Same | qwen3.5-9b under NLT is paused part-way and not reported as a rate |
+| Native tool calls tie or beat NLT on all 14 models measured both ways | Same | qwen3.5-9b's NLT arm was finished on 2026-11-28 from an image of the same commit; within the 95% interval of native |
 | NLT wins a single-call routing test (37 fixtures) | [`evals/tools/`](https://github.com/blivius/dispach/tree/main/evals/tools) | No tool is executed; the qwen margin is one fixture. A published +14.9pp NLT result did not reproduce on multi-turn work here |
 | With the settings floor, 0 of 167 protected writes were saved; the models attempted one in 65 | [preprint, arXiv 2610.06274](https://arxiv.org/abs/2610.06274) | The paper's runs, not committed here; a preprint, not peer-reviewed |
 | Boot to `runtime.ready` in about 65 ms; CI fails above 1,200 ms | [`evals/boot/results.json`](https://github.com/blivius/dispach/blob/main/evals/boot/results.json) | Boot, not response latency, on one machine |

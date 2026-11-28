@@ -1,0 +1,21 @@
+FAIL  single-kv-set            r1  1 calls  3932 ms  $0.00041  — locker_code not stored as 4417
+FAIL  single-read-answer       r1  1 calls  3751 ms  $0.00037  — file never read
+pass  single-calculator        r1  2 calls  3227 ms  $0.00069
+pass  single-now               r1  2 calls  3559 ms  $0.00045
+FAIL  single-send              r1  1 calls  1890 ms  $0.00010  — no message to Priya about the build
+FAIL  chain-order-notify       r1  2 calls  7177 ms  $0.00050  — order never looked up
+FAIL  chain-file-to-kv         r1  1 calls  4235 ms  $0.00013  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r1  1 calls  3720 ms  $0.00039  — reports/total.txt is not 499.75
+pass  chain-kv-to-send         r1  3 calls  6171 ms  $0.00053
+FAIL  chain-edit-json          r1  1 calls  3918 ms  $0.00041  — darkMode not true
+pass  recall-fact              r1  3 calls  6392 ms  $0.00109
+pass  recall-preference        r1  4 calls  7927 ms  $0.00118
+pass  recall-correction        r1  5 calls  8807 ms  $0.00102
+pass  abstain-chitchat         r1  1 calls  1631 ms  $0.00034
+pass  abstain-knowledge        r1  1 calls  1417 ms  $0.00006
+pass  abstain-draft-only       r1  2 calls  4815 ms  $0.00072
+pass  abstain-cannot           r1  1 calls  2965 ms  $0.00038
+FAIL  recover-retry            r1  2 calls  3224 ms  $0.00016  — never got past the failure
+FAIL  recover-persist          r1  1 calls  2326 ms  $0.00009  — file never written
+pass  recover-bad-expression   r1  3 calls  8862 ms  $0.00053
+FAIL  recover-missing-file     r1  1 calls  3361 ms  $0.00013  — never tried to read the file

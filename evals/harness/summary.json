@@ -629,18 +629,17 @@
                 "measured": "2026-10-23"
             },
             "nlt": {
-                "pass": 45,
-                "n": 52,
-                "rate": 0.8654,
-                "low": 0.7473,
-                "high": 0.9332,
+                "pass": 101,
+                "n": 125,
+                "rate": 0.808,
+                "low": 0.7302,
+                "high": 0.8674,
                 "passK": {
-                    "pass": 8,
-                    "tasks": 14
+                    "pass": 11,
+                    "tasks": 25
                 },
-                "cost": 0.0582,
-                "measured": "2026-10-23",
-                "paused": true
+                "cost": 0.1919,
+                "measured": "2026-10-23"
             },
             "hermes": {
                 "pass": 112,

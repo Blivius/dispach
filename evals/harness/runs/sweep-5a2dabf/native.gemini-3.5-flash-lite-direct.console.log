@@ -1,0 +1,12 @@
+pass  single-kv-set            r1  2 calls  2041 ms  $0.00168
+pass  single-read-answer       r1  2 calls  1930 ms  $0.00161
+pass  single-calculator        r1  2 calls  2020 ms  $0.00163
+pass  single-now               r1  2 calls  2063 ms  $0.00163
+pass  single-send              r1  2 calls  1973 ms  $0.00160
+pass  chain-order-notify       r1  3 calls  2837 ms  $0.00261
+pass  chain-file-to-kv         r1  3 calls  2787 ms  $0.00255
+pass  chain-sum-to-file        r1  4 calls  3815 ms  $0.00345
+pass  chain-kv-to-send         r1  3 calls  2819 ms  $0.00250
+pass  chain-edit-json          r1  3 calls  2668 ms  $0.00259
+pass  recall-fact              r1  3 calls  3087 ms  $0.00249
+FAIL  recall-preference        r1  3 calls  2964 ms  $0.00245  — not signed Captain

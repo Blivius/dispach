@@ -24,6 +24,7 @@ import {
     HarnessError,
     isHarnessError,
     loadManifest,
+    planCredentials,
     Runtime,
 } from "@dispach/core"
 import {
@@ -46,9 +47,11 @@ import { ambientEnv } from "#lib/ambient"
 import { inContainer } from "#lib/bootstrap"
 import { setChannelCredential, setChannelEnabled, unpairChannel } from "#lib/channel-actions"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
+import { isLoopbackHost } from "#lib/daemon-plan"
 import { claimSignals, onExit } from "#lib/exit"
 import { claimHostLease, HOST_LEASE, hostableAgents, manifestForId } from "#lib/lifecycle"
 import { claimManifest } from "#lib/owner"
+import { planCredentialsPath } from "#lib/plan"
 import {
     BUILT_IN_PLUGINS,
     CHANNELS,
@@ -436,6 +439,11 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
         pluginRoot: pluginRoot(),
         scriptRunner: scriptRunner(),
         channels: CHANNELS,
+        // A person's ChatGPT plan only on a host bound to loopback (decision 18.3): a public bind,
+        // the container image's 0.0.0.0 included, is a host serving people the plan was not bought for.
+        ...(isLoopbackHost(host ?? "127.0.0.1")
+            ? { planCredentials: planCredentials(planCredentialsPath(env)) }
+            : {}),
         // The one call site that passes this. See the file comment.
         startChannels: true,
         // Same rule and the same reason: `serve` is the only command that fires schedules. A REPL
@@ -573,6 +581,9 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
                  * and wants to provision into itself is then a thing that works, which is the right
                  * answer for `docker run -it … init`'s neighbour.
                  */
+                // Sign in with ChatGPT from the console (decision 18.3). The routes refuse on a
+                // non-loopback bind themselves, the same gate as provisioning.
+                chatgptPlan: { path: planCredentialsPath(env) },
                 provision: {
                     steps: () => provisionSteps({ agentDirBase: agentsDir(env) }),
                     create: (answers) =>

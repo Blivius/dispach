@@ -45,7 +45,32 @@ model:
 
 Keep the secret in the named environment variable. A literal key in the manifest fails validation.
 
-The model's tool dialect is explicit configuration. The schema default is `nlt`, but `init` writes `native` where the capability registry knows the model calls tools natively, and `nlt` otherwise. Use `native` for those models: on the multi-turn harness benchmark it tied or beat `nlt` on all 13 models measured both ways. Dispach does not change dialect when the model ID changes.
+### Your ChatGPT plan instead of a key
+
+Sign in once, then point a role at OpenAI's Responses API with `auth: chatgpt`:
+
+```sh
+dispach auth chatgpt login
+```
+
+```yaml
+model:
+  main:
+    id: gpt-6.1-sol
+    api: openai-responses
+    options: { auth: chatgpt }
+    fallbacks:
+      - id: gpt-6.1-sol
+        api: openai-responses
+        apiKeyEnv: OPENAI_API_KEY
+```
+
+The plan pays only for your own turns on this machine: `run`, or `serve` bound to `127.0.0.1`. A
+channel peer's turn, a public server, or a plan at its usage limit moves to `fallbacks`, so add one
+on a key if the agent must keep answering. `temperature` and `topP` are not sent on the plan. Claude
+and Gemini subscriptions may not be used by other apps, so those models use API keys.
+
+The model's tool dialect is explicit configuration. The schema default is `nlt`, but `init` writes `native` where the capability registry knows the model calls tools natively, and `nlt` otherwise. Use `native` for those models: on the multi-turn harness benchmark it tied or beat `nlt` on all 14 models measured both ways. Dispach does not change dialect when the model ID changes.
 
 The binding field reference is the Agent manifest specification. The generated starter at
 `examples/reference/agent.yaml` shows a complete current manifest.

@@ -7,6 +7,7 @@ What 0.2.1 through the current 0.2.x release added on top of [0.2.0](whats-new-0
 - **Tool groups:** `tools.groups` keeps pinned tools out of the request until a conversation needs them, loaded by keyword or by the model's own `tools_load`.
 - **History cache points:** each request marks two cache points in the conversation, so a long session reads its history from the provider's cache. Measured on Haiku 5.5: session cost −52%.
 - **Out-of-credit fallback:** a 402, Anthropic's empty-balance 400 or its spend-cap 429 moves to the role's `fallbacks` at once. A 403 still stops the chain.
+- **Sign in with ChatGPT:** `auth chatgpt login`, then `api: openai-responses` with `options: { auth: chatgpt }` spends your ChatGPT plan for your own turns on this machine.
 - **The terminal shows a fallback** answering, and NLT repairs two more invented call formats.
 
 ## 0.2.14

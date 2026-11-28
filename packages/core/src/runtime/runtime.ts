@@ -36,6 +36,7 @@ import {
 import { resolveProviders } from "../manifest/providers.ts"
 import type { AgentManifest, TeamMemberConfig } from "../manifest/schema.ts"
 import type { MediaProviderFactory } from "../media/provider.ts"
+import type { PlanCredentials } from "../model/chatgpt-plan.ts"
 import type { FetchLike } from "../model/provider.ts"
 import { BUILT_IN_TRANSPORTS, type ModelTransport } from "../model/transport.ts"
 import {
@@ -203,6 +204,12 @@ export interface RuntimeOptions {
      * (Bedrock's SDK) is supplied by the host, or by a plugin through `defineModelTransport`.
      */
     readonly modelTransports?: Readonly<Record<string, ModelTransport>>
+    /**
+     * The signed-in ChatGPT plan (decision 18.3). A host passes it only when it is local — `run`, or
+     * `serve` bound to loopback — so a public or shared host never spends one person's plan. Absent,
+     * a role on `options.auth: chatgpt` fails over to its fallbacks.
+     */
+    readonly planCredentials?: PlanCredentials
     /**
      * Media providers beyond the built-in `openai`, by the name `media.*.provider` selects. Supplied
      * by the host or by a plugin through `defineMediaProvider` — `aws` from media-aws.
@@ -2713,6 +2720,9 @@ function instantiateAgent(input: {
             : { pluginRoutes: supply.routes }),
         // Built-in first, so a plugin may replace `chat-completions` — the manifest named it.
         transports: new Map([...BUILT_IN_TRANSPORTS, ...Object.entries(supply.modelTransports)]),
+        ...(options.planCredentials === undefined
+            ? {}
+            : { planCredentials: options.planCredentials }),
         mediaProviders: new Map(Object.entries(supply.mediaProviders)),
         // The manifest's live env, not the ambient one: it layers the real environment
         // over any `.env` beside the manifest, which is what the load-time key check

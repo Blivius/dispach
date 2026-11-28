@@ -1,0 +1,19 @@
+14:30:29 start balance $45.86; 60 jobs; ceiling $43 of spend
+14:30:29 start native.nemotron-3.5-lightning
+14:30:29 start nlt.nemotron-3.5-lightning
+14:30:29 start native.nemotron-3.5-super
+14:30:29 start nlt.nemotron-3.5-super
+14:36:06 done  native.nemotron-3.5-lightning exit 0 rows 125/125
+14:36:06 start native.nemotron-3-ultra
+14:36:47 done  nlt.nemotron-3.5-lightning exit 0 rows 125/125
+14:36:47 start nlt.nemotron-3-ultra
+14:40:58 done  native.nemotron-3.5-super exit 0 rows 125/125
+14:40:58 start native.gpt-oss-120b
+14:42:42 done  native.nemotron-3-ultra exit 0 rows 125/125
+14:42:42 start nlt.gpt-oss-120b
+14:43:34 done  nlt.nemotron-3-ultra exit 0 rows 125/125
+14:43:34 start native.glm-5.3
+15:03:29 done  nlt.nemotron-3.5-super exit 0 rows 125/125
+15:03:29 start nlt.glm-5.3
+15:03:50 done  native.glm-5.3 exit 0 rows 125/125
+15:03:50 start native.gemma4-26b-a4b

@@ -854,6 +854,23 @@ export interface EventStreamOptions {
 }
 
 /**
+ * Sign in with ChatGPT, as `GET /v1/auth/chatgpt` serves it.
+ */
+export interface ChatGPTPlanLike {
+    /** `false` on a non-loopback bind or a host that offered no sign-in file. */
+    readonly available: boolean
+    readonly accounts: readonly {
+        readonly account: string
+        readonly active: boolean
+        /** Whether plan usage was granted, without which the sign-in pays for nothing. */
+        readonly plan: boolean
+        readonly signedInAt: string
+    }[]
+    /** OpenAI's usage page, which their guideline says to link beside the plan. */
+    readonly manageUrl: string
+}
+
+/**
  * One provisioning question, as `GET /v1/provision` serves it.
  *
  * Structural rather than imported from `@dispach/server`: the client talks to a wire, and a type
@@ -1169,6 +1186,12 @@ export interface DispachClient {
      * cannot.
      */
     provision(): Promise<ProvisionOfferLike>
+    /** Sign in with ChatGPT (decision 18.3): offered only by a loopback host the CLI started. */
+    chatgptPlan(): Promise<ChatGPTPlanLike>
+    /** Start a ChatGPT sign-in; open the returned URL. OpenAI returns the browser to this server. */
+    chatgptSignIn(): Promise<{ readonly url: string }>
+    /** Revoke and forget the active ChatGPT account. */
+    chatgptSignOut(): Promise<{ readonly signedOut: boolean; readonly revoked: boolean }>
     /**
      * Create an agent and adopt it into this host.
      *
@@ -1788,6 +1811,13 @@ export function createClient(options: ClientOptions): DispachClient {
         },
 
         provision: () => json<ProvisionOfferLike>("GET", "/v1/provision"),
+        chatgptPlan: () => json<ChatGPTPlanLike>("GET", "/v1/auth/chatgpt"),
+        chatgptSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/chatgpt/login"),
+        chatgptSignOut: () =>
+            json<{ readonly signedOut: boolean; readonly revoked: boolean }>(
+                "POST",
+                "/v1/auth/chatgpt/logout",
+            ),
         /**
          * The credential routes, which this package declared none of.
          *

@@ -51,7 +51,7 @@ on every trial (pass^k): what a user who repeats a task cares about, beside the 
 | DeepSeek V4 Pro | 125/125 (100%) | 25/25 | 124/125 (99%) | 24/25 |
 | Kimi K3 | 115/125 (92%) | 19/25 | 71/125 (57%) | 6/25 |
 | Gemma 4 26B-A4B | 112/125 (90%) | 18/25 | 75/125 (60%) | 10/25 |
-| qwen3.5-9b | 104/125 (83%) | 13/25 | paused at 45/52 | paused |
+| qwen3.5-9b | 104/125 (83%) | 13/25 | 101/125 (81%) | 11/25 |
 | gpt-oss-20b | 97/125 (78%) | 12/25 | 89/125 (71%) | 11/25 |
 
 ## How it is run

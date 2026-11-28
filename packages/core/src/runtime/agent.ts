@@ -1838,6 +1838,8 @@ export class Agent {
             meter,
             ...(this.#onPinned === undefined ? {} : { onPinned: this.#onPinned }),
             ...(options.from?.id === undefined ? {} : { sender: options.from.id }),
+            // An operator turn (no participant) or the owner on any surface (decision 18.3).
+            forOwner: participant === null || actsForOwner,
             ...(this.#middleware.length === 0 ? {} : { middleware: this.#middleware }),
             sessionKey,
             turnId,

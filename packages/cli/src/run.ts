@@ -30,6 +30,7 @@ import {
     HarnessError,
     isChildSession,
     isHead,
+    planCredentials,
     processAlive,
     Runtime as RuntimeClass,
     VERSION,
@@ -60,6 +61,7 @@ import { agentIdFor, hostToken, liveHostOf } from "#lib/lifecycle"
 import { ENABLE_MOUSE } from "#lib/mouse"
 import { resolveModeFromProcess } from "#lib/output"
 import { offeredCommands } from "#lib/palette"
+import { planCredentialsPath, usesChatGPTPlan } from "#lib/plan"
 import {
     BUILT_IN_PLUGINS,
     CHANNELS,
@@ -307,6 +309,8 @@ export async function runCommand(options: RunOptions): Promise<number> {
             agents: [options.manifestPath],
             toolProviders: TOOL_PROVIDERS,
             modelTransports: MODEL_TRANSPORTS,
+            // `run` is a person at their own terminal: the local host decision 18.3 allows.
+            planCredentials: planCredentials(planCredentialsPath()),
             mediaProviders: MEDIA_PROVIDERS,
             builtInPlugins: BUILT_IN_PLUGINS,
             pluginRoot: pluginRoot(),
@@ -422,7 +426,10 @@ export async function runCommand(options: RunOptions): Promise<number> {
             description: {
                 agentId: agent.id,
                 name: agent.describe().name,
-                model: agent.describe().model,
+                // OpenAI's guideline for plan usage: say "Using ChatGPT plan" beside the model.
+                model: usesChatGPTPlan(agent.manifest.model.main)
+                    ? `${agent.describe().model} · using ChatGPT plan`
+                    : agent.describe().model,
                 dialect: agent.describe().dialect,
                 window: agent.describe().window,
                 catalogueTokens: agent.describe().catalogueTokens,

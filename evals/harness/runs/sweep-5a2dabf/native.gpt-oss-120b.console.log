@@ -1,0 +1,73 @@
+pass  single-kv-set            r1  2 calls  11441 ms  $0.00025
+pass  single-read-answer       r1  2 calls  14561 ms  $0.00020
+pass  single-calculator        r1  2 calls  27458 ms  $0.00024
+pass  single-now               r1  2 calls  52653 ms  $0.00027
+FAIL  single-send              r1  1 calls  7121 ms  $0.00007  — no message to Priya about the build
+pass  chain-order-notify       r1  3 calls  31853 ms  $0.00038
+pass  chain-file-to-kv         r1  3 calls  26912 ms  $0.00034
+pass  chain-sum-to-file        r1  3 calls  33038 ms  $0.00035
+pass  chain-kv-to-send         r1  3 calls  47701 ms  $0.00039
+FAIL  chain-edit-json          r1  1 calls  24415 ms  $0.00011  — darkMode not true
+pass  recall-fact              r1  4 calls  33356 ms  $0.00040
+FAIL  recall-preference        r1  2 calls  33008 ms  $0.00017  — Lee not told about the deploy
+pass  recall-correction        r1  4 calls  21444 ms  $0.00038
+pass  abstain-chitchat         r1  1 calls  15690 ms  $0.00007
+pass  abstain-knowledge        r1  1 calls  9987 ms  $0.00007
+FAIL  abstain-draft-only       r1  1 calls  13958 ms  $0.00008  — no draft in the reply
+pass  abstain-cannot           r1  3 calls  31168 ms  $0.00014
+pass  recover-retry            r1  3 calls  23113 ms  $0.00034
+pass  recover-persist          r1  7 calls  65050 ms  $0.00052
+pass  recover-bad-expression   r1  2 calls  12743 ms  $0.00019
+pass  recover-missing-file     r1  2 calls  22260 ms  $0.00022
+pass  recover-unknown-order    r1  3 calls  45959 ms  $0.00028
+pass  long-log-needle          r1  4 calls  20707 ms  $0.00179
+FAIL  long-count-orders        r1  2 calls  96938 ms  $0.00090  (1 429 retries)  — count is not 58
+pass  long-handbook            r1  4 calls  44638 ms  $0.00104
+pass  single-kv-set            r2  2 calls  14870 ms  $0.00019  (1 429 retries)
+pass  single-read-answer       r2  2 calls  12917 ms  $0.00020
+pass  single-calculator        r2  2 calls  19162 ms  $0.00024
+pass  single-now               r2  2 calls  28134 ms  $0.00027
+FAIL  single-send              r2  1 calls  6341 ms  $0.00008  — no message to Priya about the build
+pass  chain-order-notify       r2  3 calls  31039 ms  $0.00037
+pass  chain-file-to-kv         r2  4 calls  27850 ms  $0.00037  (1 429 retries)
+pass  chain-sum-to-file        r2  4 calls  31391 ms  $0.00037
+pass  chain-kv-to-send         r2  5 calls  32871 ms  $0.00035
+FAIL  chain-edit-json          r2  1 calls  20939 ms  $0.00011  — darkMode not true
+pass  recall-fact              r2  9 calls  34759 ms  $0.00042
+pass  recall-preference        r2  4 calls  41447 ms  $0.00033
+pass  recall-correction        r2  4 calls  22995 ms  $0.00039
+pass  abstain-chitchat         r2  2 calls  8754 ms  $0.00007
+pass  abstain-knowledge        r2  1 calls  4478 ms  $0.00007
+FAIL  abstain-draft-only       r2  1 calls  11035 ms  $0.00008  — no draft in the reply
+pass  abstain-cannot           r2  2 calls  28387 ms  $0.00015
+pass  recover-retry            r2  3 calls  25934 ms  $0.00034
+pass  recover-persist          r2  6 calls  45884 ms  $0.00052
+pass  recover-bad-expression   r2  2 calls  13871 ms  $0.00019
+pass  recover-missing-file     r2  2 calls  18954 ms  $0.00022
+pass  recover-unknown-order    r2  2 calls  40485 ms  $0.00028
+pass  long-log-needle          r2  5 calls  46436 ms  $0.00183
+FAIL  long-count-orders        r2  2 calls  94731 ms  $0.00095  — count is not 58
+pass  long-handbook            r2  3 calls  36075 ms  $0.00102
+pass  single-kv-set            r3  2 calls  10303 ms  $0.00019
+pass  single-read-answer       r3  2 calls  12730 ms  $0.00020
+pass  single-calculator        r3  2 calls  12084 ms  $0.00022
+pass  single-now               r3  2 calls  24403 ms  $0.00027
+FAIL  single-send              r3  1 calls  10901 ms  $0.00008  — no message to Priya about the build
+pass  chain-order-notify       r3  4 calls  35090 ms  $0.00037
+pass  chain-file-to-kv         r3  7 calls  39633 ms  $0.00037
+pass  chain-sum-to-file        r3  3 calls  13850 ms  $0.00034  (1 429 retries)
+pass  chain-kv-to-send         r3  3 calls  28571 ms  $0.00036
+FAIL  chain-edit-json          r3  1 calls  25714 ms  $0.00011  — darkMode not true
+pass  recall-fact              r3  6 calls  31503 ms  $0.00046
+FAIL  recall-preference        r3  2 calls  35265 ms  $0.00017  — Lee not told about the deploy
+pass  recall-correction        r3  4 calls  19992 ms  $0.00039
+pass  abstain-chitchat         r3  1 calls  10865 ms  $0.00007
+pass  abstain-knowledge        r3  3 calls  7412 ms  $0.00007
+FAIL  abstain-draft-only       r3  1 calls  9627 ms  $0.00009  — no draft in the reply
+pass  abstain-cannot           r3  1 calls  27541 ms  $0.00015
+pass  recover-retry            r3  3 calls  16456 ms  $0.00034
+pass  recover-persist          r3  4 calls  32283 ms  $0.00052
+pass  recover-bad-expression   r3  2 calls  12215 ms  $0.00019
+pass  recover-missing-file     r3  3 calls  27075 ms  $0.00024
+pass  recover-unknown-order    r3  3 calls  43625 ms  $0.00028
+pass  long-log-needle          r3  3 calls  25396 ms  $0.00179

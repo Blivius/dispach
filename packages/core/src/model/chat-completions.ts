@@ -88,6 +88,8 @@ interface WireToolCall {
     index?: unknown
     id?: unknown
     function?: { name?: unknown; arguments?: unknown }
+    /** Google's compat endpoint: `{google: {thought_signature}}`, required back on the next step. */
+    extra_content?: unknown
 }
 
 interface WireDelta {
@@ -181,6 +183,7 @@ function wireMessage(message: ChatMessage, marked = false): Record<string, unkno
                       id: call.id,
                       type: "function",
                       function: { name: call.name, arguments: call.arguments },
+                      ...(call.extra === undefined ? {} : { extra_content: call.extra }),
                   })),
               }),
     }
@@ -235,17 +238,25 @@ function wireMessages(
  * calls in one step interleave.
  */
 class ToolCallBuffer {
-    #calls = new Map<number, { id: string; name: string; args: string }>()
+    #calls = new Map<
+        number,
+        { id: string; name: string; args: string; extra?: Readonly<Record<string, unknown>> }
+    >()
 
     add(entries: readonly WireToolCall[]): void {
         for (const [position, entry] of entries.entries()) {
             // A non-streaming response carries no `index`; position in the array is the identity.
             const index = asNumber(entry.index) ?? position
             const existing = this.#calls.get(index) ?? { id: "", name: "", args: "" }
+            const extra =
+                typeof entry.extra_content === "object" && entry.extra_content !== null
+                    ? (entry.extra_content as Readonly<Record<string, unknown>>)
+                    : existing.extra
             this.#calls.set(index, {
                 id: asString(entry.id) ?? existing.id,
                 name: asString(entry.function?.name) ?? existing.name,
                 args: existing.args + (asStringLoose(entry.function?.arguments) ?? ""),
+                ...(extra === undefined ? {} : { extra }),
             })
         }
     }
@@ -260,6 +271,7 @@ class ToolCallBuffer {
             id: call.id === "" ? `call_${index}` : call.id,
             name: call.name,
             arguments: call.args,
+            ...(call.extra === undefined ? {} : { extra: call.extra }),
         }))
     }
 }

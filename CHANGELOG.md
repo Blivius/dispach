@@ -4,6 +4,8 @@
 
 ### Added
 
+- Sign in with ChatGPT: `auth chatgpt login` signs in through the browser, and a role with `api: openai-responses` and `options: { auth: chatgpt }` then spends your ChatGPT plan instead of an API key. Only your own turns, and only on this machine (`run`, or `serve` bound to loopback); anything else, or a plan at its limit, moves to the role's fallbacks. The console's models page has a Continue with ChatGPT button. `openai-responses` also takes an ordinary OpenAI key.
+- Registry rows for hosted Nemotron 3.5 Lightning and Super, Nemotron 3 Ultra, gpt-oss, Kimi K3, Qwen 3.8, Granite 4, Mistral Large 4, DeepSeek V4.1 Flash, MiniMax M3, Llama 4 and Gemma 4. Before, each fell to the 8,192-token default, which `init`'s own reserve does not fit.
 - `tools.groups`: pinned tools kept out of the request until a conversation needs them. A group loads when the person's message mentions one of its keywords and stays loaded for the session; `tools_load` loads one the keywords missed, from the next step of the same turn, and a reply that says it has nothing, without having looked, while a set is unloaded is nudged once to load it and look. Schedules, subagents, handoffs, peer asks and a turn with an explicit allowlist get every tool.
 
 ### Changed
@@ -14,6 +16,7 @@
 ### Fixed
 
 - A request also marks two cache points in the history: the end of the history and the end of the turn before the last. Before, only the static prefix and the skill were marked, so nothing in the conversation was a prefix the next turn could read from a provider's cache (Haiku 5.5: session cost −52%, `evals/history-cache`). The prompt is unchanged. On Nova, no cache point is placed in a message that carries a tool result.
+- Gemini on Google's own OpenAI-compatible endpoint runs tool loops. Google attaches a `thought_signature` to each tool call and refuses the next step without it (a 400); chat-completions now sends a call's `extra_content` back with it. Through OpenRouter this already worked.
 - The terminal says when a role's fallback answered, on both the rich and `--plain` paths. The status bar names the configured model, so a reply from the fallback read as the primary's.
 - Under `dialect: nlt`, a call wrapped in a start/end marker (`<##action_start##>`) or written as fields and `END` with no `ACTION:` line gets a repair. Both were delivered as the reply.
 

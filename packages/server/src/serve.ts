@@ -108,6 +108,7 @@ export async function serve(options: ServeOptions): Promise<RunningServer> {
         // whose caller had supplied the actions, and the only symptom was a browser button that did
         // nothing. `serve.test.ts` walks this literal against `HandlerOptions` now.
         ...(options.channels === undefined ? {} : { channels: options.channels }),
+        ...(options.chatgptPlan === undefined ? {} : { chatgptPlan: options.chatgptPlan }),
         ...(options.remover === undefined ? {} : { remover: options.remover }),
         ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
         ...(options.home === undefined ? {} : { home: options.home }),

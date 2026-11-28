@@ -25,6 +25,13 @@ export interface ToolCallRequest {
     readonly id: string
     readonly name: string
     readonly arguments: string
+    /**
+     * Provider data the endpoint attached to this call, sent back verbatim with it and never read.
+     * Google's OpenAI-compatible endpoint puts Gemini's `thought_signature` here (`extra_content`) and
+     * refuses the next step of a tool loop with a 400 when it is missing (measured 2026-11-28 on
+     * gemini-4-hydrogen). Stored with the call, so a later turn replays it too.
+     */
+    readonly extra?: Readonly<Record<string, unknown>>
 }
 
 /**
@@ -148,6 +155,13 @@ export interface ChatRequest {
     readonly reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
     /** Omitted entirely under a text dialect, so the request body is unchanged from Phase 1. */
     readonly tools?: readonly ToolDefinition[]
+    /**
+     * Whether this call serves the agent's owner: an operator turn (CLI, local API) or a turn the
+     * owner sent on any surface. Harness metadata, never sent. Read by a transport paid for by one
+     * person (the ChatGPT plan, decision 18.3), which refuses `false`. Absent means a call no turn
+     * made on anyone's behalf (a compactor's digest), which such a transport allows.
+     */
+    readonly forOwner?: boolean
 }
 
 /** Streamed output. `text` accumulates into the reply; `reasoning` is kept separate. */

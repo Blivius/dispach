@@ -515,6 +515,15 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             })
         }
 
+        case "auth": {
+            const { authCommand } = await import("#auth")
+            return await authCommand({
+                provider: manifestPath ?? "",
+                action: positionals[1] ?? "",
+                ...(flags.bool("no-open") ? { noOpen: true } : {}),
+                ...(flags.bool("json") ? { json: true } : {}),
+            })
+        }
         case "credential": {
             const { credentialCommand } = await import("#credential")
             return await credentialCommand({

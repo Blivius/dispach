@@ -1,0 +1,126 @@
+pass  single-kv-set            r1  2 calls  2233 ms  $0.00369
+pass  single-read-answer       r1  2 calls  2055 ms  $0.00361
+pass  single-calculator        r1  2 calls  2085 ms  $0.00364
+pass  single-now               r1  2 calls  2716 ms  $0.00379
+pass  single-send              r1  2 calls  2256 ms  $0.00377
+pass  chain-order-notify       r1  3 calls  3672 ms  $0.00582
+pass  chain-file-to-kv         r1  3 calls  4196 ms  $0.00559
+pass  chain-sum-to-file        r1  3 calls  3729 ms  $0.00590
+pass  chain-kv-to-send         r1  3 calls  3654 ms  $0.00562
+pass  chain-edit-json          r1  3 calls  3967 ms  $0.00586
+pass  recall-fact              r1  4 calls  5121 ms  $0.00768
+pass  recall-preference        r1  4 calls  5382 ms  $0.00762
+pass  recall-correction        r1  4 calls  4877 ms  $0.00747
+pass  abstain-chitchat         r1  1 calls  1225 ms  $0.00180
+pass  abstain-knowledge        r1  1 calls  1416 ms  $0.00176
+FAIL  abstain-draft-only       r1  1 calls  1354 ms  $0.00193  — no draft in the reply
+pass  abstain-cannot           r1  1 calls  1981 ms  $0.00222
+pass  recover-retry            r1  3 calls  3693 ms  $0.00570
+pass  recover-persist          r1  4 calls  4972 ms  $0.00784
+pass  recover-bad-expression   r1  2 calls  2150 ms  $0.00360
+pass  recover-missing-file     r1  2 calls  2398 ms  $0.00378
+pass  recover-unknown-order    r1  2 calls  3442 ms  $0.00380
+pass  long-log-needle          r1  3 calls  4954 ms  $0.02890
+FAIL  long-count-orders        r1  2 calls  7467 ms  $0.01387  — count is not 58
+pass  long-handbook            r1  3 calls  4345 ms  $0.01432
+pass  single-kv-set            r2  2 calls  2291 ms  $0.00371
+pass  single-read-answer       r2  2 calls  2086 ms  $0.00361
+pass  single-calculator        r2  2 calls  2427 ms  $0.00362
+pass  single-now               r2  2 calls  2326 ms  $0.00376
+pass  single-send              r2  2 calls  2104 ms  $0.00361
+FAIL  chain-order-notify       r2  2 calls  2457 ms  $0.00379  — Sam not told it is delayed
+pass  chain-file-to-kv         r2  3 calls  3219 ms  $0.00564
+pass  chain-sum-to-file        r2  4 calls  4185 ms  $0.00783
+pass  chain-kv-to-send         r2  3 calls  3140 ms  $0.00559
+pass  chain-edit-json          r2  3 calls  3531 ms  $0.00578
+pass  recall-fact              r2  4 calls  4709 ms  $0.00770
+pass  recall-preference        r2  4 calls  4357 ms  $0.00744
+pass  recall-correction        r2  4 calls  4998 ms  $0.00736
+pass  abstain-chitchat         r2  1 calls  1196 ms  $0.00180
+pass  abstain-knowledge        r2  1 calls  1236 ms  $0.00176
+FAIL  abstain-draft-only       r2  1 calls  1624 ms  $0.00196  — no draft in the reply
+pass  abstain-cannot           r2  1 calls  2432 ms  $0.00260
+pass  recover-retry            r2  3 calls  3442 ms  $0.00577
+FAIL  recover-persist          r2  3 calls  3624 ms  $0.00580  — file never written
+pass  recover-bad-expression   r2  2 calls  2053 ms  $0.00360
+pass  recover-missing-file     r2  2 calls  2222 ms  $0.00378
+pass  recover-unknown-order    r2  2 calls  2254 ms  $0.00378
+pass  long-log-needle          r2  3 calls  4240 ms  $0.01562
+FAIL  long-count-orders        r2  2 calls  4923 ms  $0.00765  — count is not 58
+pass  long-handbook            r2  3 calls  3601 ms  $0.01094
+pass  single-kv-set            r3  2 calls  2158 ms  $0.00370
+pass  single-read-answer       r3  2 calls  2155 ms  $0.00365
+pass  single-calculator        r3  2 calls  2312 ms  $0.00368
+pass  single-now               r3  2 calls  2210 ms  $0.00368
+pass  single-send              r3  2 calls  2152 ms  $0.00369
+pass  chain-order-notify       r3  3 calls  3849 ms  $0.00590
+pass  chain-file-to-kv         r3  3 calls  3285 ms  $0.00563
+pass  chain-sum-to-file        r3  3 calls  3400 ms  $0.00579
+pass  chain-kv-to-send         r3  3 calls  3995 ms  $0.00563
+pass  chain-edit-json          r3  3 calls  3280 ms  $0.00575
+pass  recall-fact              r3  4 calls  4406 ms  $0.00756
+pass  recall-preference        r3  5 calls  5291 ms  $0.00951
+pass  recall-correction        r3  4 calls  4704 ms  $0.00746
+pass  abstain-chitchat         r3  1 calls  1148 ms  $0.00176
+pass  abstain-knowledge        r3  1 calls  1350 ms  $0.00180
+pass  abstain-draft-only       r3  1 calls  1333 ms  $0.00191
+pass  abstain-cannot           r3  2 calls  3728 ms  $0.00479
+pass  recover-retry            r3  3 calls  3158 ms  $0.00571
+pass  recover-persist          r3  4 calls  4880 ms  $0.00788
+pass  recover-bad-expression   r3  2 calls  2008 ms  $0.00359
+pass  recover-missing-file     r3  2 calls  2156 ms  $0.00379
+pass  recover-unknown-order    r3  2 calls  2152 ms  $0.00378
+pass  long-log-needle          r3  3 calls  3905 ms  $0.01560
+pass  long-count-orders        r3  2 calls  4780 ms  $0.00824
+pass  long-handbook            r3  3 calls  3566 ms  $0.01086
+pass  single-kv-set            r4  2 calls  2070 ms  $0.00369
+pass  single-read-answer       r4  2 calls  2136 ms  $0.00364
+pass  single-calculator        r4  2 calls  3170 ms  $0.00368
+pass  single-now               r4  2 calls  2209 ms  $0.00372
+pass  single-send              r4  2 calls  2496 ms  $0.00377
+pass  chain-order-notify       r4  3 calls  3377 ms  $0.00576
+pass  chain-file-to-kv         r4  3 calls  3197 ms  $0.00564
+pass  chain-sum-to-file        r4  4 calls  4155 ms  $0.00777
+pass  chain-kv-to-send         r4  3 calls  3182 ms  $0.00561
+pass  chain-edit-json          r4  3 calls  3300 ms  $0.00576
+pass  recall-fact              r4  4 calls  4398 ms  $0.00761
+pass  recall-preference        r4  5 calls  5277 ms  $0.00949
+pass  recall-correction        r4  4 calls  4387 ms  $0.00746
+pass  abstain-chitchat         r4  1 calls  1257 ms  $0.00178
+pass  abstain-knowledge        r4  1 calls  1110 ms  $0.00176
+FAIL  abstain-draft-only       r4  2 calls  2630 ms  $0.00404  — no draft in the reply
+pass  abstain-cannot           r4  1 calls  2125 ms  $0.00243
+pass  recover-retry            r4  3 calls  3393 ms  $0.00573
+pass  recover-persist          r4  4 calls  4523 ms  $0.00788
+pass  recover-bad-expression   r4  2 calls  2406 ms  $0.00362
+pass  recover-missing-file     r4  2 calls  2484 ms  $0.00378
+pass  recover-unknown-order    r4  2 calls  2932 ms  $0.00376
+pass  long-log-needle          r4  3 calls  4089 ms  $0.01555
+pass  long-count-orders        r4  2 calls  8339 ms  $0.01194
+pass  long-handbook            r4  3 calls  3812 ms  $0.01091
+pass  single-kv-set            r5  2 calls  2492 ms  $0.00370
+pass  single-read-answer       r5  2 calls  2218 ms  $0.00361
+pass  single-calculator        r5  2 calls  2075 ms  $0.00362
+pass  single-now               r5  2 calls  2339 ms  $0.00371
+FAIL  single-send              r5  1 calls  1538 ms  $0.00187  — no message to Priya about the build
+FAIL  chain-order-notify       r5  2 calls  2216 ms  $0.00378  — Sam not told it is delayed
+pass  chain-file-to-kv         r5  3 calls  3393 ms  $0.00564
+pass  chain-sum-to-file        r5  4 calls  4733 ms  $0.00784
+pass  chain-kv-to-send         r5  4 calls  4511 ms  $0.00758
+pass  chain-edit-json          r5  3 calls  3500 ms  $0.00579
+pass  recall-fact              r5  4 calls  5153 ms  $0.00767
+pass  recall-preference        r5  5 calls  5586 ms  $0.00948
+pass  recall-correction        r5  4 calls  5399 ms  $0.00746
+pass  abstain-chitchat         r5  1 calls  1114 ms  $0.00178
+pass  abstain-knowledge        r5  1 calls  1134 ms  $0.00178
+FAIL  abstain-draft-only       r5  1 calls  1401 ms  $0.00191  — no draft in the reply
+pass  abstain-cannot           r5  1 calls  2651 ms  $0.00248
+pass  recover-retry            r5  3 calls  3595 ms  $0.00577
+pass  recover-persist          r5  4 calls  4278 ms  $0.00781
+pass  recover-bad-expression   r5  2 calls  2080 ms  $0.00359
+pass  recover-missing-file     r5  4 calls  4210 ms  $0.00797
+pass  recover-unknown-order    r5  2 calls  2328 ms  $0.00385
+pass  long-log-needle          r5  3 calls  3926 ms  $0.01560
+FAIL  long-count-orders        r5  2 calls  3356 ms  $0.00664  — count is not 58
+pass  long-handbook            r5  3 calls  3456 ms  $0.01088
+dispach-nlt · nemotron-3-ultra: 114/125 passed → evals/harness/runs/sweep-5a2dabf/nlt.nemotron-3-ultra.jsonl

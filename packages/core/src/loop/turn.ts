@@ -154,6 +154,8 @@ export interface TurnInput {
     readonly meter?: (usage: StepUsage) => void
     /** Who sent this turn, onto every `model.result` it produces. Absent for the operator. */
     readonly sender?: string
+    /** Whether the turn serves the agent's owner, onto every request (`ChatRequest.forOwner`). */
+    readonly forOwner?: boolean
     readonly sessionKey: string
     readonly input: string
     readonly history: readonly ChatMessage[]
@@ -1120,7 +1122,10 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
 
             steps += 1
             const stepContext = { ...context, stepId: newStepId() }
-            const params = requestParamsFor(input.role, input.window)
+            const params = {
+                ...requestParamsFor(input.role, input.window),
+                ...(input.forOwner === undefined ? {} : { forOwner: input.forOwner }),
+            }
 
             // The last thing that happens to the prompt before it is sent, which is the only honest
             // place for it: applied after compaction, so a middleware sees the blocks the model will

@@ -62,6 +62,9 @@ import {
     ChannelPatchBody,
     ChannelPatched,
     ChannelUnpaired,
+    ChatGPTPlanLogin,
+    ChatGPTPlanLogout,
+    ChatGPTPlanStatus,
     CompactBody,
     CompactResult,
     ConfigApplied,
@@ -357,6 +360,27 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
             },
             { code: 400, when: "a team member, which has no manifest of its own" },
             { code: 409, when: "the runtime refused to hold the swap behind a running turn" },
+        ],
+    },
+    "GET /v1/auth/chatgpt": {
+        responses: { 200: ChatGPTPlanStatus },
+        summary: "Whether Sign in with ChatGPT is offered here, and which accounts are signed in.",
+    },
+    "POST /v1/auth/chatgpt/login": {
+        summary:
+            "Start a ChatGPT sign-in: the URL to open. OpenAI sends the browser back to /auth/callback.",
+        responses: { 200: ChatGPTPlanLogin },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host did not offer the sign-in file" },
+        ],
+    },
+    "POST /v1/auth/chatgpt/logout": {
+        summary: "Revoke and forget the active ChatGPT account.",
+        responses: { 200: ChatGPTPlanLogout },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host did not offer the sign-in file" },
         ],
     },
     "GET /v1/provision": {

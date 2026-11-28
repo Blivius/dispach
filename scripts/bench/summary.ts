@@ -33,7 +33,7 @@ const RIVAL_DIRS = ["sweep-bfaf549", "h2h-cachefix", "sweep-552660a"]
 /** The iterate family's run: each model on its vendor's own API, so the arms are `native.<key>@direct`. */
 const ITERATE = { dir: "iterate-190d093", commit: "190d093" }
 /** An arm stopped before it finished: shown as partial, never as a rate. */
-const PAUSED: Record<string, string> = { "nlt.qwen3.5-9b": "paused-qwen-nlt" }
+const PAUSED: Record<string, string> = {}
 
 /** Display names, in the order the tables list them. */
 const MODELS: readonly [key: string, name: string][] = [

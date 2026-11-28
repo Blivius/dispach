@@ -97,6 +97,8 @@ and WebSocket surfaces can return:
 | `reload_pending` | — | Returned *inside* a `200` as `pending`: the manifest was written and applies when the running turns finish. Not an error. |
 | `agent_not_replaceable` | 400 | `reload` on a team member, which has no manifest of its own — replace its supervisor, which reloads the team as one unit. |
 | `provisioning_not_supported` | 501 | This server was built with no provisioner — an embedder over its own agent store. The container has one. |
+| `chatgpt_plan_not_local` | 403 | A `/v1/auth/chatgpt` route on a server not bound to loopback. A ChatGPT plan pays for one person's own turns on their own machine (decision 18.3). |
+| `chatgpt_plan_not_supported` | 501 | A `/v1/auth/chatgpt` route on a server whose host offered no sign-in file — an embedder's handler. |
 | `provisioning_not_local` | 403 | `POST /v1/agents` with neither a loopback bind nor a credential carrying `admin`. What is refused is a filesystem write on a server that required **no** credential and is reachable from the network — the bind-only version of this refused the safer case, since a token-less loopback server was allowed while an authenticated public one was not. |
 | `request_body_invalid` | 400 | A body failed its schema and the failing field declared no code of its own. Carries the field. |
 | `agent_stop_invalid` | 400 | `stop` was sent a `reason` that is not a string. |
@@ -360,6 +362,16 @@ GET  /v1/backup?include=env,git,home
 
 GET  /v1/openapi.json    → the generated OpenAPI 3.1 document
 GET  /docs               → a browser reference over it
+
+GET  /v1/auth/chatgpt          → { available, accounts[{ account, active, plan, signedInAt }], manageUrl }
+POST /v1/auth/chatgpt/login    → { url }   open it; OpenAI returns the browser to GET /auth/callback
+POST /v1/auth/chatgpt/logout   → { signedOut, revoked }
+GET  /auth/callback            → an HTML page: OpenAI returns the browser here. Open (a redirect
+                                 carries no header); completes only the sign-in this server started,
+                                 matched on that attempt's state
+                                 Sign in with ChatGPT (decision 18.3): loopback binds only (403
+                                 chatgpt_plan_not_local), and only where the host offered the sign-in
+                                 file (501 chatgpt_plan_not_supported)
 
 GET  /v1/provision       → { available, local, allowed, steps[] }
 POST /v1/agents            { answers: {step: value, …} }
@@ -1032,6 +1044,7 @@ here that the server does not register, or a registered route missing from here,
 | `GET /assets/app.css` | `open` |
 | `GET /assets/app.js` | `open` |
 | `GET /docs` | `open` |
+| `GET /auth/callback` | `open` |
 | `POST /v1/channels/:channelId/webhook/:agentId` | `open` |
 | `GET /v1/health` | `open` |
 | `GET /v1/openapi.json` | `open` |
@@ -1071,6 +1084,9 @@ here that the server does not register, or a registered route missing from here,
 | `POST /v1/agents/:id/sessions/resolve` | `chat` |
 | `POST /v1/agents/:id/sessions/rotate` | `chat` |
 | `POST /v1/agents` | `admin` |
+| `GET /v1/auth/chatgpt` | `admin` |
+| `POST /v1/auth/chatgpt/login` | `admin` |
+| `POST /v1/auth/chatgpt/logout` | `admin` |
 | `POST /v1/agents/:id/reload` | `admin` |
 | `POST /v1/agents/:id/tools/refresh` | `admin` |
 | `GET /v1/agents/:id/vars` | `admin` |

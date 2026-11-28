@@ -1139,6 +1139,21 @@ export const ProvisionSteps = z.looseObject({
     steps: z.array(ProvisionStep),
 })
 
+/** `GET /v1/auth/chatgpt`. */
+export const ChatGPTPlanStatus = z.looseObject({
+    available: z.boolean(),
+    accounts: z.array(
+        z.looseObject({ account: str, active: z.boolean(), plan: z.boolean(), signedInAt: str }),
+    ),
+    manageUrl: str,
+})
+
+/** `POST /v1/auth/chatgpt/login`. */
+export const ChatGPTPlanLogin = z.looseObject({ url: str })
+
+/** `POST /v1/auth/chatgpt/logout`. */
+export const ChatGPTPlanLogout = z.looseObject({ signedOut: z.boolean(), revoked: z.boolean() })
+
 /** `TemplateWire` in the handler. */
 export const TemplateList = z.looseObject({
     templates: z.array(

@@ -8,6 +8,7 @@
  * every container). Harnesses decide things from that name: this runtime and Hermes both send Claude's
  * `cache_control` only to `openrouter.ai`, and behind a loopback address neither did.
  */
+import { homedir } from "node:os"
 import { join } from "node:path"
 import { BRAND } from "../../packages/core/src/brand.ts"
 import type { RosterModel } from "../lib/roster.ts"
@@ -72,6 +73,8 @@ interface Contained {
     readonly entrypoint?: string
     /** Passed to every exec. */
     readonly env?: Readonly<Record<string, string>>
+    /** Extra `docker run` arguments for this model, e.g. a bind mount. */
+    readonly mounts?: (model: RosterModel) => readonly string[]
     /** Set the harness up the way its own docs say to. `sh` runs one shell command in the container. */
     setup(
         context: HarnessContext,
@@ -120,6 +123,7 @@ function containedHarness(name: string, spec: Contained): Harness {
                 "host.docker.internal:host-gateway",
                 ...(host === "host.docker.internal" ? [] : ["--add-host", `${host}:host-gateway`]),
                 ...(spec.entrypoint === undefined ? [] : ["--entrypoint", spec.entrypoint]),
+                ...(spec.mounts?.(context.model) ?? []),
                 spec.image,
                 ...(spec.entrypoint === undefined ? [] : ["infinity"]),
             ])
@@ -191,7 +195,16 @@ function runtimeSpec(name: string, variant: Variant): Contained {
     const bin = BRAND.slug
     const set = (path: string, value: string) =>
         `${bin} config set ${MANIFEST} ${path} ${quote(value)} --plain --yes`
+    // A model on the ChatGPT plan (decision 18.3): the proxy's URL for this run, set at setup.
+    let planUrl: string | undefined
     return {
+        // The sign-in directory, at `/plan`: outside `home`, because `reset` deletes everything under
+        // home, and through a bind mount that would delete the person's real sign-in. Read-write,
+        // because a refresh rotates the token and both copies must see the new one.
+        mounts: (model) =>
+            model.api === "openai-responses"
+                ? ["-v", `${join(homedir(), BRAND.stateDir, "credentials")}:/plan`]
+                : [],
         // The image this runtime ships as, built from the working tree; or, for an A/B, a variant image
         // built beforehand from a patched copy and named here, so the working tree cannot overwrite it.
         ...(process.env.BENCH_RUNTIME_IMAGE === undefined
@@ -211,6 +224,50 @@ function runtimeSpec(name: string, variant: Variant): Contained {
                 `--system none --web none --server none --skills none --dir ${AGENT}`,
             ].join(" ")
             const first = await sh(init)
+            if (context.model.api === "anthropic-messages") {
+                // Claude on its own API (18.1's cache marks reach it here): the agent calls the proxy,
+                // which holds the real key, so the container never sees it.
+                if (!first.ok)
+                    throw new Error(
+                        `${name} setup failed at init:\n${first.stderr || first.stdout}`,
+                    )
+                await steps(
+                    name,
+                    [
+                        set(
+                            "model.main",
+                            JSON.stringify({
+                                id: context.model.id,
+                                api: "anthropic-messages",
+                                baseUrl: modelUrl,
+                                apiKeyEnv: "BENCH_KEY",
+                            }),
+                        ),
+                    ],
+                    sh,
+                )
+            }
+            if (context.model.api === "openai-responses") {
+                planUrl = modelUrl
+                if (!first.ok)
+                    throw new Error(
+                        `${name} setup failed at init:\n${first.stderr || first.stdout}`,
+                    )
+                await steps(
+                    name,
+                    [
+                        set(
+                            "model.main",
+                            JSON.stringify({
+                                id: context.model.id,
+                                api: "openai-responses",
+                                options: { auth: "chatgpt" },
+                            }),
+                        ),
+                    ],
+                    sh,
+                )
+            }
             // A model the capability registry does not know gets an 8k window, which init's own
             // reserveOutput does not fit, so the agent it wrote does not load. Do what the error tells
             // a person to: declare the window — the pinned endpoint's published one.
@@ -272,6 +329,14 @@ function runtimeSpec(name: string, variant: Variant): Contained {
             )
         },
         turn: (text, session) => [
+            // Plan runs: OpenAI's calls through the recording proxy, and the sign-in at `/plan`.
+            ...(planUrl === undefined
+                ? []
+                : [
+                      "env",
+                      `${BRAND.envPrefix}PLAN_BASE_URL=${planUrl}`,
+                      `${BRAND.envPrefix}CHATGPT_CREDENTIALS=/plan/chatgpt.json`,
+                  ]),
             bin,
             "run",
             MANIFEST,
