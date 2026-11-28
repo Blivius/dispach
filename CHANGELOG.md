@@ -16,6 +16,7 @@
 ### Fixed
 
 - A request also marks two cache points in the history: the end of the history and the end of the turn before the last. Before, only the static prefix and the skill were marked, so nothing in the conversation was a prefix the next turn could read from a provider's cache (Haiku 5.5: session cost −52%, `evals/history-cache`). The prompt is unchanged. On Nova, no cache point is placed in a message that carries a tool result.
+- Gemini on Google's own OpenAI-compatible endpoint sees the whole prompt. That endpoint keeps only the last system message, so an agent there ran on its configuration block alone: no soul, and under `nlt` no tool protocol, with nothing failing. Each run of system messages is now sent to it as one.
 - Gemini on Google's own OpenAI-compatible endpoint runs tool loops. Google attaches a `thought_signature` to each tool call and refuses the next step without it (a 400); chat-completions now sends a call's `extra_content` back with it. Through OpenRouter this already worked.
 - The terminal says when a role's fallback answered, on both the rich and `--plain` paths. The status bar names the configured model, so a reply from the fallback read as the primary's.
 - Under `dialect: nlt`, a call wrapped in a start/end marker (`<##action_start##>`) or written as fields and `END` with no `ACTION:` line gets a repair. Both were delivered as the reply.

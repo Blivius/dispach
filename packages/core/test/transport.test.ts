@@ -43,10 +43,13 @@ function textOf(chunks: ChatChunk[]): string {
 const REQUEST: ChatRequest = { model: "m", messages: [{ role: "user", content: "hi" }] }
 
 /** The JSON body one request produced, for asserting what does and does not reach the wire. */
-async function captureBody(over: Partial<ChatRequest>): Promise<Record<string, unknown>> {
+async function captureBody(
+    over: Partial<ChatRequest>,
+    baseUrl = "https://api.example.com/v1",
+): Promise<Record<string, unknown>> {
     let body: Record<string, unknown> = {}
     const provider = createChatCompletionsProvider({
-        baseUrl: "https://api.example.com/v1",
+        baseUrl,
         fetch: async (_url, init) => {
             body = JSON.parse(String(init?.body)) as Record<string, unknown>
             return sseResponse(["data: [DONE]\n\n"])
@@ -199,6 +202,37 @@ describe("request shape", () => {
         await drain(provider.chat(REQUEST, new AbortController().signal))
         expect("temperature" in body).toBe(false)
         expect("max_tokens" in body).toBe(false)
+    })
+})
+
+describe("an endpoint that keeps one system message", () => {
+    // Google's compat endpoint keeps only the last (measured 2026-11-28): unmerged, a Gemini agent
+    // lost its soul and, under NLT, its whole tool protocol, with nothing failing anywhere.
+    const messages: ChatRequest["messages"] = [
+        { role: "system", content: "soul" },
+        { role: "system", content: "tools" },
+        { role: "system", content: "config" },
+        { role: "user", content: "hi" },
+        { role: "system", content: "late" },
+        { role: "system", content: "later" },
+    ]
+    const roles = (body: Record<string, unknown>) =>
+        (body.messages as { role: string; content: string }[]).map((m) => `${m.role}:${m.content}`)
+
+    test("Google's endpoint gets each run of system messages as one, in place", async () => {
+        const body = await captureBody(
+            { messages },
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+        )
+        expect(roles(body)).toEqual([
+            "system:soul\n\ntools\n\nconfig",
+            "user:hi",
+            "system:late\n\nlater",
+        ])
+    })
+
+    test("every other endpoint gets them as they were", async () => {
+        expect(roles(await captureBody({ messages })).length).toBe(6)
     })
 })
 

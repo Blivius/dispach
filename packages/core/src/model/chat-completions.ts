@@ -221,13 +221,51 @@ export function sendsCacheControl(baseUrl: string, model: string): boolean {
 function wireMessages(
     messages: readonly ChatMessage[],
     markers: boolean,
+    oneSystem = false,
 ): Record<string, unknown>[] {
+    if (oneSystem) messages = foldSystemRuns(messages)
     return messages.map((message, index) =>
         wireMessage(
             message,
             markers && (message.cacheBreakpoint === true || index === messages.length - 1),
         ),
     )
+}
+
+/**
+ * Whether this endpoint keeps only the **last** system message of a request.
+ *
+ * Google's OpenAI-compatible endpoint does, silently. Measured 2026-11-28 on gemini-4-hydrogen: a
+ * codename in the first of two system messages was unknown to the model (77 prompt tokens billed);
+ * the same text merged into one, or placed last, was answered. Dispach sends the soul, the tool
+ * catalogue and the configuration as three system messages, so a Gemini agent there ran on its
+ * configuration block alone — an NLT agent without its tool protocol, claiming work it never called
+ * a tool for, with nothing failing anywhere.
+ */
+export function keepsOneSystemMessage(baseUrl: string): boolean {
+    try {
+        return new URL(baseUrl).hostname === "generativelanguage.googleapis.com"
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Each consecutive run of system messages as one, joined in order. A merge rather than a reorder:
+ * the runs stay where they were, so the cache-stable prefix keeps its order and bytes per turn.
+ */
+export function foldSystemRuns(messages: readonly ChatMessage[]): ChatMessage[] {
+    const out: ChatMessage[] = []
+    for (const message of messages) {
+        const last = out.at(-1)
+        if (message.role === "system" && last?.role === "system") {
+            out[out.length - 1] = {
+                ...last,
+                content: [last.content, message.content].filter((part) => part !== "").join("\n\n"),
+            }
+        } else out.push(message)
+    }
+    return out
 }
 
 /**
@@ -469,6 +507,7 @@ export function createChatCompletionsProvider(config: ChatCompletionsConfig): Mo
                 messages: wireMessages(
                     request.messages,
                     sendsCacheControl(config.baseUrl, request.model),
+                    keepsOneSystemMessage(config.baseUrl),
                 ),
                 stream: true,
                 // Absent entirely under NLT, so a text-dialect request is byte-for-byte what Phase 1
