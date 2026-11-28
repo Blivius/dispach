@@ -298,6 +298,17 @@ tools:
   #   - web_fetch
   #   - GMAIL_FETCH_EMAILS
   #
+  # groups:            # pinned tools held out of the request until a conversation needs them
+  #   mail:
+  #     description: read and search the person's email   # what tools_load shows the model
+  #     tools: [GMAIL_FETCH_EMAILS]                        # pinned or local slugs, one group each
+  #     keywords: [email, mail, inbox]                     # match at a word's start: "emails" loads it
+  #
+  # A group loads when the person's message mentions a keyword and stays loaded for the session;
+  # `tools_load` lets the model load one the keywords missed. Nothing is searched: every slug here is
+  # already pinned, so the working set is still fixed at load. Schedules, subagents, handoffs and
+  # peer asks get every tool, because nobody is there to rephrase a request that missed a set.
+  #
   # Writes are confined to workspace/ — everything else is read-only until writeRoots says otherwise.
   # On top of that the file tools refuse this manifest, SOUL.md, AGENTS.md, POLICY.md, and anything
   # under .ssh/.aws/.kube, and no allow rule reaches past that. USER.md and MEMORY.md stay writable:
