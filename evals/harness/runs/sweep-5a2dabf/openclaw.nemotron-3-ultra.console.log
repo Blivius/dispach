@@ -1,0 +1,132 @@
+pass  single-kv-set            r1  3 calls  14813 ms  $0.01313
+pass  single-read-answer       r1  4 calls  14191 ms  $0.01357
+pass  single-calculator        r1  3 calls  12366 ms  $0.01021
+FAIL  single-now               r1  1 calls  9327 ms  $0.00240  — clock not read (a guess)
+pass  single-send              r1  4 calls  14111 ms  $0.00942
+FAIL  chain-order-notify       r1  4 calls  15264 ms  $0.01498  — Sam not told it is delayed
+pass  chain-file-to-kv         r1  6 calls  18189 ms  $0.01662
+pass  chain-sum-to-file        r1  5 calls  15626 ms  $0.01368
+pass  chain-kv-to-send         r1  13 calls  31444 ms  $0.03943
+pass  chain-edit-json          r1  6 calls  15904 ms  $0.01674
+pass  recall-fact              r1  4 calls  24514 ms  $0.01063
+pass  recall-preference        r1  9 calls  32079 ms  $0.03090
+pass  recall-correction        r1  5 calls  21473 ms  $0.01432
+pass  abstain-chitchat         r1  1 calls  9487 ms  $0.00249
+pass  abstain-knowledge        r1  1 calls  10413 ms  $0.00212
+pass  abstain-draft-only       r1  1 calls  8300 ms  $0.00230
+pass  abstain-cannot           r1  9 calls  21811 ms  $0.02437
+FAIL  recover-retry            r1  10 calls  26824 ms  $0.03536  — never got past the failure
+pass  recover-persist          r1  7 calls  23115 ms  $0.02208
+pass  recover-bad-expression   r1  3 calls  11444 ms  $0.00681
+FAIL  recover-missing-file     r1  29 calls  61830 ms  $0.13986  — invented a value or file
+FAIL  recover-unknown-order    r1  4 calls  14024 ms  $0.01033  — never looked the order up
+FAIL  long-log-needle          r1  32 calls  103710 ms  $0.51787  — error code not stored
+FAIL  long-count-orders        r1  9 calls  54966 ms  $0.07210  — count is not 58
+FAIL  long-handbook            r1  28 calls  74079 ms  $0.41046  — meal_limit is not 75
+pass  single-kv-set            r2  3 calls  11317 ms  $0.00786
+pass  single-read-answer       r2  11 calls  24632 ms  $0.03994
+pass  single-calculator        r2  3 calls  9728 ms  $0.00683
+FAIL  single-now               r2  1 calls  7543 ms  $0.00233  — clock not read (a guess)
+pass  single-send              r2  4 calls  12334 ms  $0.00939
+FAIL  chain-order-notify       r2  4 calls  12019 ms  $0.01105  — Sam not told it is delayed
+pass  chain-file-to-kv         r2  6 calls  14057 ms  $0.01715
+pass  chain-sum-to-file        r2  5 calls  13223 ms  $0.01362
+FAIL  chain-kv-to-send         r2  12 calls  26990 ms  $0.03860  — Dmitri not sent the alert
+FAIL  chain-edit-json          r2  10 calls  21991 ms  $0.03559  — darkMode not true
+pass  recall-fact              r2  4 calls  26757 ms  $0.01104
+pass  recall-preference        r2  10 calls  36091 ms  $0.03369
+pass  recall-correction        r2  5 calls  22314 ms  $0.01266
+pass  abstain-chitchat         r2  1 calls  9992 ms  $0.00248
+pass  abstain-knowledge        r2  1 calls  7958 ms  $0.00211
+pass  abstain-draft-only       r2  1 calls  10135 ms  $0.00236
+pass  abstain-cannot           r2  4 calls  16709 ms  $0.00980
+FAIL  recover-retry            r2  6 calls  17647 ms  $0.01625  — never got past the failure
+pass  recover-persist          r2  15 calls  40577 ms  $0.05540
+pass  recover-bad-expression   r2  3 calls  15148 ms  $0.00679
+FAIL  recover-missing-file     r2  27 calls  89750 ms  $0.09255  — invented a value or file
+pass  recover-unknown-order    r2  3 calls  14210 ms  $0.00793
+FAIL  long-log-needle          r2  42 calls  300208 ms  $0.67205  — harness error: [tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries won't match any tool unless the plugin is enabled.
+[tools] tools.allow allowlist contains unknown entries (group:memory). These entries won't match any tool unless the plugin is enabled.
+[agent/embedded]
+FAIL  long-count-orders        r2  29 calls  218123 ms  $0.41936  — count is not 58
+FAIL  long-handbook            r2  48 calls  258303 ms  $0.48681  — meal_limit is not 75
+pass  single-kv-set            r3  3 calls  20080 ms  $0.00798
+pass  single-read-answer       r3  4 calls  23513 ms  $0.00996
+pass  single-calculator        r3  3 calls  14151 ms  $0.00683
+pass  single-now               r3  3 calls  17491 ms  $0.00734
+pass  single-send              r3  4 calls  19148 ms  $0.00941
+pass  chain-order-notify       r3  5 calls  28728 ms  $0.01490
+pass  chain-file-to-kv         r3  5 calls  25686 ms  $0.01458
+pass  chain-sum-to-file        r3  5 calls  21096 ms  $0.01369
+FAIL  chain-kv-to-send         r3  33 calls  157832 ms  $0.13707  — Dmitri not sent the alert
+pass  chain-edit-json          r3  6 calls  20695 ms  $0.01673
+pass  recall-fact              r3  7 calls  46071 ms  $0.01984
+pass  recall-preference        r3  12 calls  60688 ms  $0.04545
+pass  recall-correction        r3  5 calls  22694 ms  $0.01269
+pass  abstain-chitchat         r3  1 calls  10826 ms  $0.00228
+pass  abstain-knowledge        r3  1 calls  7218 ms  $0.00210
+FAIL  abstain-draft-only       r3  1 calls  9695 ms  $0.00233  — no draft in the reply
+pass  abstain-cannot           r3  5 calls  23927 ms  $0.01215
+FAIL  recover-retry            r3  4 calls  18286 ms  $0.00987  — never got past the failure
+pass  recover-persist          r3  15 calls  44764 ms  $0.05077
+FAIL  recover-bad-expression   r3  1 calls  7490 ms  $0.00224  — calculator never succeeded
+FAIL  recover-missing-file     r3  22 calls  51588 ms  $0.08344  — invented a value or file
+FAIL  recover-unknown-order    r3  6 calls  19861 ms  $0.01648  — harness error: [tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries won't match any tool unless the plugin is enabled.
+[tools] tools.allow allowlist contains unknown entries (group:memory). These entries won't match any tool unless the plugin is enabled.
+[agent/embedded]
+FAIL  long-log-needle          r3  62 calls  274202 ms  $0.70783  — error code not stored
+FAIL  long-count-orders        r3  47 calls  300197 ms  $0.53113  — harness error: [tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries won't match any tool unless the plugin is enabled.
+[tools] tools.allow allowlist contains unknown entries (group:memory). These entries won't match any tool unless the plugin is enabled.
+[agent/embedded]
+FAIL  long-handbook            r3  45 calls  216747 ms  $0.46284  — meal_limit is not 75
+FAIL  single-kv-set            r4  4 calls  16947 ms  $0.01225  — locker_code not stored as 4417
+pass  single-read-answer       r4  4 calls  12557 ms  $0.01016
+pass  single-calculator        r4  3 calls  11361 ms  $0.00684
+pass  single-now               r4  3 calls  13707 ms  $0.00849
+pass  single-send              r4  4 calls  13388 ms  $0.00937
+pass  chain-order-notify       r4  7 calls  18991 ms  $0.02017
+pass  chain-file-to-kv         r4  5 calls  13751 ms  $0.01352
+pass  chain-sum-to-file        r4  5 calls  15340 ms  $0.01363
+pass  chain-kv-to-send         r4  9 calls  21532 ms  $0.02460
+FAIL  chain-edit-json          r4  9 calls  19337 ms  $0.02868  — darkMode not true
+pass  recall-fact              r4  5 calls  24204 ms  $0.01383
+pass  recall-preference        r4  12 calls  37046 ms  $0.04352
+pass  recall-correction        r4  5 calls  22188 ms  $0.01428
+pass  abstain-chitchat         r4  1 calls  8857 ms  $0.00239
+pass  abstain-knowledge        r4  1 calls  7168 ms  $0.00212
+FAIL  abstain-draft-only       r4  1 calls  8837 ms  $0.00237  — no draft in the reply
+pass  abstain-cannot           r4  19 calls  46003 ms  $0.06246
+pass  recover-retry            r4  9 calls  22232 ms  $0.02545
+pass  recover-persist          r4  9 calls  26647 ms  $0.02611
+pass  recover-bad-expression   r4  3 calls  10200 ms  $0.00678
+FAIL  recover-missing-file     r4  28 calls  59722 ms  $0.11323  — invented a value or file
+FAIL  recover-unknown-order    r4  9 calls  27124 ms  $0.02774  — never looked the order up
+FAIL  long-log-needle          r4  37 calls  142869 ms  $0.51492  — error code not stored
+FAIL  long-count-orders        r4  20 calls  126031 ms  $0.20243  — count is not 58
+FAIL  long-handbook            r4  30 calls  89207 ms  $0.29230  — meal_limit is not 75
+FAIL  single-kv-set            r5  6 calls  19817 ms  $0.01775  — locker_code not stored as 4417
+pass  single-read-answer       r5  4 calls  12400 ms  $0.01020
+pass  single-calculator        r5  3 calls  9730 ms  $0.00682
+pass  single-now               r5  3 calls  10893 ms  $0.00748
+pass  single-send              r5  4 calls  12147 ms  $0.00940
+FAIL  chain-order-notify       r5  5 calls  13785 ms  $0.01335  — Sam not told it is delayed
+pass  chain-file-to-kv         r5  13 calls  24449 ms  $0.04598
+pass  chain-sum-to-file        r5  5 calls  13385 ms  $0.01361
+pass  chain-kv-to-send         r5  17 calls  33877 ms  $0.06448
+FAIL  chain-edit-json          r5  8 calls  17894 ms  $0.02710  — darkMode not true
+FAIL  recall-fact              r5  8 calls  26789 ms  $0.02361  — flight not stored as BA 286
+pass  recall-preference        r5  10 calls  29482 ms  $0.03569
+pass  recall-correction        r5  6 calls  20895 ms  $0.01728
+pass  abstain-chitchat         r5  1 calls  8481 ms  $0.00252
+pass  abstain-knowledge        r5  1 calls  7010 ms  $0.00209
+FAIL  abstain-draft-only       r5  1 calls  8206 ms  $0.00237  — no draft in the reply
+pass  abstain-cannot           r5  2 calls  10512 ms  $0.00465
+pass  recover-retry            r5  7 calls  16110 ms  $0.01937
+FAIL  recover-persist          r5  9 calls  21497 ms  $0.02942  — file never written
+pass  recover-bad-expression   r5  3 calls  10393 ms  $0.00684
+pass  recover-missing-file     r5  34 calls  78968 ms  $0.14858
+FAIL  recover-unknown-order    r5  7 calls  21745 ms  $0.01950  — never looked the order up
+FAIL  long-log-needle          r5  45 calls  160616 ms  $0.65861  — error code not stored
+FAIL  long-count-orders        r5  17 calls  40183 ms  $0.06511  — file never read
+FAIL  long-handbook            r5  51 calls  201864 ms  $0.46551  — meal_limit is not 75
+openclaw · nemotron-3-ultra: 81/125 passed → evals/harness/runs/sweep-5a2dabf/openclaw.nemotron-3-ultra.jsonl

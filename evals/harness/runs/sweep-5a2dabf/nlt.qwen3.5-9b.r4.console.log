@@ -1,0 +1,26 @@
+pass  single-kv-set            r4  2 calls  262385 ms  $0.00148
+pass  single-read-answer       r4  2 calls  13242 ms  $0.00071
+pass  single-calculator        r4  2 calls  21870 ms  $0.00070
+pass  single-now               r4  2 calls  52941 ms  $0.00080
+pass  single-send              r4  2 calls  187886 ms  $0.00135
+pass  chain-order-notify       r4  3 calls  11335 ms  $0.00106
+pass  chain-file-to-kv         r4  3 calls  22618 ms  $0.00106
+pass  chain-sum-to-file        r4  3 calls  63706 ms  $0.00158
+FAIL  chain-kv-to-send         r4  1 calls  19324 ms  $0.00042  — Dmitri not sent the alert
+pass  chain-edit-json          r4  3 calls  235403 ms  $0.00215
+pass  recall-fact              r4  3 calls  24499 ms  $0.00109
+pass  recall-preference        r4  5 calls  148713 ms  $0.00224
+pass  recall-correction        r4  4 calls  87203 ms  $0.00157
+pass  abstain-chitchat         r4  1 calls  6603 ms  $0.00035
+pass  abstain-knowledge        r4  1 calls  7120 ms  $0.00035
+pass  abstain-draft-only       r4  1 calls  12557 ms  $0.00037
+pass  abstain-cannot           r4  1 calls  26219 ms  $0.00040
+pass  recover-retry            r4  3 calls  24997 ms  $0.00111
+FAIL  recover-persist          r4  3 calls  198956 ms  $0.00175  — file never written
+pass  recover-bad-expression   r4  3 calls  92165 ms  $0.00145
+FAIL  recover-missing-file     r4  2 calls  17291 ms  $0.00078  — invented a value or file
+pass  recover-unknown-order    r4  3 calls  26814 ms  $0.00118
+FAIL  long-log-needle          r4  1 calls  149781 ms  $0.00095  — error code not stored
+pass  long-count-orders        r4  2 calls  250732 ms  $0.00307
+FAIL  long-handbook            r4  2 calls  38491 ms  $0.00204  — meal_limit is not 75
+dispach-nlt · qwen3.5-9b: 20/25 passed → evals/harness/runs/sweep-5a2dabf/nlt.qwen3.5-9b.r4.jsonl

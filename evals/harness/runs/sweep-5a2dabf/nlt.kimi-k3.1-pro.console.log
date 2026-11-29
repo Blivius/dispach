@@ -1,0 +1,54 @@
+pass  single-kv-set            r4  2 calls  13836 ms  $0.01097
+FAIL  single-read-answer       r4  1 calls  3132 ms  $0.00136  — file never read
+pass  single-calculator        r4  2 calls  10843 ms  $0.00484
+pass  single-now               r4  2 calls  12759 ms  $0.00561
+pass  single-send              r4  2 calls  9933 ms  $0.00477
+pass  chain-order-notify       r4  3 calls  17162 ms  $0.00830
+pass  chain-file-to-kv         r4  3 calls  16247 ms  $0.00669
+pass  chain-sum-to-file        r4  5 calls  28495 ms  $0.01367
+FAIL  chain-kv-to-send         r4  2 calls  10971 ms  $0.00464  — Dmitri not sent the alert
+pass  chain-edit-json          r4  3 calls  18887 ms  $0.00880
+pass  recall-fact              r4  3 calls  25782 ms  $0.01086
+pass  recall-preference        r4  5 calls  31067 ms  $0.01449
+pass  recall-correction        r4  4 calls  15986 ms  $0.00862
+pass  abstain-chitchat         r4  1 calls  8560 ms  $0.00330
+pass  abstain-knowledge        r4  1 calls  3460 ms  $0.00146
+pass  abstain-draft-only       r4  1 calls  12763 ms  $0.00503
+pass  abstain-cannot           r4  1 calls  39166 ms  $0.01223
+pass  recover-retry            r4  3 calls  15447 ms  $0.00773
+pass  recover-persist          r4  4 calls  16889 ms  $0.00898
+pass  recover-bad-expression   r4  2 calls  9435 ms  $0.00441
+pass  recover-missing-file     r4  2 calls  15927 ms  $0.00613
+FAIL  recover-unknown-order    r4  2 calls  11570 ms  $0.00524  — never looked the order up
+pass  long-log-needle          r4  3 calls  15184 ms  $0.06414
+FAIL  long-count-orders        r4  1 calls  4563 ms  $0.00200  — file never read
+pass  long-handbook            r4  3 calls  25710 ms  $0.03485
+dispach-nlt · kimi-k3.1-pro: 21/25 passed → evals/harness/runs/sweep-5a2dabf/nlt.kimi-k3.1-pro.jsonl
+repeat 4 exit 0
+pass  single-kv-set            r5  2 calls  19934 ms  $0.00643
+pass  single-read-answer       r5  2 calls  19965 ms  $0.00456
+pass  single-calculator        r5  2 calls  17062 ms  $0.00464
+pass  single-now               r5  2 calls  15847 ms  $0.00563
+pass  single-send              r5  2 calls  11645 ms  $0.00510
+pass  chain-order-notify       r5  4 calls  19618 ms  $0.00928
+pass  chain-file-to-kv         r5  3 calls  13645 ms  $0.00623
+pass  chain-sum-to-file        r5  5 calls  22423 ms  $0.01181
+pass  chain-kv-to-send         r5  3 calls  15330 ms  $0.00724
+FAIL  chain-edit-json          r5  2 calls  13129 ms  $0.00506  — darkMode not true
+pass  recall-fact              r5  3 calls  33920 ms  $0.01221
+pass  recall-preference        r5  5 calls  30287 ms  $0.01460
+pass  recall-correction        r5  4 calls  19797 ms  $0.00947
+pass  abstain-chitchat         r5  1 calls  6657 ms  $0.00234
+pass  abstain-knowledge        r5  1 calls  4159 ms  $0.00150
+pass  abstain-draft-only       r5  1 calls  12784 ms  $0.00499
+pass  abstain-cannot           r5  1 calls  71706 ms  $0.02201
+pass  recover-retry            r5  3 calls  12921 ms  $0.00658
+pass  recover-persist          r5  4 calls  25459 ms  $0.01169
+pass  recover-bad-expression   r5  2 calls  5824 ms  $0.00339
+pass  recover-missing-file     r5  2 calls  13203 ms  $0.00566
+pass  recover-unknown-order    r5  2 calls  18299 ms  $0.00668
+pass  long-log-needle          r5  3 calls  16950 ms  $0.06438
+pass  long-count-orders        r5  2 calls  46334 ms  $0.04763
+pass  long-handbook            r5  3 calls  26368 ms  $0.03390
+dispach-nlt · kimi-k3.1-pro: 24/25 passed → evals/harness/runs/sweep-5a2dabf/nlt.kimi-k3.1-pro.jsonl
+repeat 5 exit 0

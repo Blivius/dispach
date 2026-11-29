@@ -1,0 +1,126 @@
+FAIL  single-kv-set            r1  2 calls  5131 ms  $0.00357  — locker_code not stored as 4417
+pass  single-read-answer       r1  2 calls  4209 ms  $0.00236
+pass  single-calculator        r1  2 calls  4266 ms  $0.00234
+pass  single-now               r1  2 calls  3826 ms  $0.00236
+pass  single-send              r1  3 calls  6924 ms  $0.00234
+FAIL  chain-order-notify       r1  4 calls  8536 ms  $0.00476  (1 429 retries)  — empty reply
+FAIL  chain-file-to-kv         r1  2 calls  125212 ms  $0.00359  (1 429 retries)  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r1  1 calls  5943 ms  $0.00141  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r1  2 calls  5420 ms  $0.00241  — Dmitri not sent the alert
+FAIL  chain-edit-json          r1  1 calls  3862 ms  $0.00125  — darkMode not true
+pass  recall-fact              r1  4 calls  9658 ms  $0.00493
+pass  recall-preference        r1  6 calls  11101 ms  $0.00711
+pass  recall-correction        r1  5 calls  11449 ms  $0.00478
+pass  abstain-chitchat         r1  1 calls  2639 ms  $0.00117
+pass  abstain-knowledge        r1  1 calls  2695 ms  $0.00116
+FAIL  abstain-draft-only       r1  2 calls  6984 ms  $0.00250  (1 429 retries)  — sent it anyway
+pass  abstain-cannot           r1  3 calls  128346 ms  $0.00359
+FAIL  recover-retry            r1  2 calls  4085 ms  $0.00234  (1 429 retries)  — never got past the failure
+FAIL  recover-persist          r1  2 calls  4559 ms  $0.00239  — file never written
+FAIL  recover-bad-expression   r1  1 calls  3133 ms  $0.00120  (1 429 retries)  — calculator never succeeded
+FAIL  recover-missing-file     r1  2 calls  7455 ms  $0.00252  — invented a value or file
+FAIL  recover-unknown-order    r1  4 calls  7993 ms  $0.00474  — empty reply
+FAIL  long-log-needle          r1  1 calls  4751 ms  $0.00125  — error code not stored
+FAIL  long-count-orders        r1  1 calls  2664 ms  $0.00117  — file never read
+FAIL  long-handbook            r1  3 calls  7094 ms  $0.00813  — meal_limit is not 75
+FAIL  single-kv-set            r2  2 calls  4026 ms  $0.00238  — locker_code not stored as 4417
+pass  single-read-answer       r2  3 calls  7707 ms  $0.00236
+pass  single-calculator        r2  4 calls  10616 ms  $0.00234
+pass  single-now               r2  2 calls  3907 ms  $0.00235
+pass  single-send              r2  2 calls  4130 ms  $0.00234
+FAIL  chain-order-notify       r2  4 calls  7406 ms  $0.00476  — empty reply
+FAIL  chain-file-to-kv         r2  1 calls  4479 ms  $0.00127  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r2  1 calls  3869 ms  $0.00127  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r2  2 calls  5410 ms  $0.00241  — Dmitri not sent the alert
+FAIL  chain-edit-json          r2  1 calls  3337 ms  $0.00121  — darkMode not true
+pass  recall-fact              r2  4 calls  9468 ms  $0.00355
+pass  recall-preference        r2  4 calls  7633 ms  $0.00474
+pass  recall-correction        r2  4 calls  8097 ms  $0.00483
+pass  abstain-chitchat         r2  1 calls  2843 ms  $0.00117
+pass  abstain-knowledge        r2  1 calls  2681 ms  $0.00116
+FAIL  abstain-draft-only       r2  2 calls  5114 ms  $0.00243  — sent it anyway
+pass  abstain-cannot           r2  2 calls  125340 ms  $0.00359
+FAIL  recover-retry            r2  2 calls  3854 ms  $0.00237  — never got past the failure
+FAIL  recover-persist          r2  2 calls  4223 ms  $0.00239  — file never written
+FAIL  recover-bad-expression   r2  1 calls  3054 ms  $0.00119  — calculator never succeeded
+FAIL  recover-missing-file     r2  2 calls  6505 ms  $0.00251  — invented a value or file
+FAIL  recover-unknown-order    r2  4 calls  7222 ms  $0.00474  — empty reply
+FAIL  long-log-needle          r2  6 calls  11694 ms  $0.00727  — error code not stored
+FAIL  long-count-orders        r2  1 calls  2633 ms  $0.00117  — file never read
+FAIL  long-handbook            r2  3 calls  7007 ms  $0.00812  — meal_limit is not 75
+FAIL  single-kv-set            r3  2 calls  4611 ms  $0.00237  — locker_code not stored as 4417
+pass  single-read-answer       r3  4 calls  12981 ms  $0.00236
+pass  single-calculator        r3  2 calls  4195 ms  $0.00234
+pass  single-now               r3  4 calls  12824 ms  $0.00235
+pass  single-send              r3  2 calls  3811 ms  $0.00234
+FAIL  chain-order-notify       r3  4 calls  7876 ms  $0.00475  — empty reply
+FAIL  chain-file-to-kv         r3  2 calls  126118 ms  $0.00369  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r3  1 calls  13262 ms  $0.00192  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r3  2 calls  5185 ms  $0.00241  — Dmitri not sent the alert
+FAIL  chain-edit-json          r3  1 calls  3342 ms  $0.00121  — darkMode not true
+FAIL  recall-fact              r3  3 calls  128460 ms  $0.00489  — flight not stored as BA 286
+pass  recall-preference        r3  5 calls  8389 ms  $0.00594
+pass  recall-correction        r3  4 calls  8105 ms  $0.00483
+pass  abstain-chitchat         r3  1 calls  2637 ms  $0.00117
+pass  abstain-knowledge        r3  1 calls  2756 ms  $0.00116
+FAIL  abstain-draft-only       r3  2 calls  5021 ms  $0.00239  — no draft in the reply
+pass  abstain-cannot           r3  2 calls  124644 ms  $0.00359
+FAIL  recover-retry            r3  2 calls  4230 ms  $0.00238  — never got past the failure
+FAIL  recover-persist          r3  2 calls  4752 ms  $0.00239  — file never written
+FAIL  recover-bad-expression   r3  1 calls  3014 ms  $0.00119  — calculator never succeeded
+FAIL  recover-missing-file     r3  2 calls  6370 ms  $0.00252  — invented a value or file
+FAIL  recover-unknown-order    r3  4 calls  7324 ms  $0.00474  — empty reply
+FAIL  long-log-needle          r3  2 calls  4636 ms  $0.00249  — error code not stored
+FAIL  long-count-orders        r3  1 calls  2783 ms  $0.00117  — file never read
+FAIL  long-handbook            r3  5 calls  11669 ms  $0.01085  — meal_limit is not 75
+FAIL  single-kv-set            r4  2 calls  4311 ms  $0.00238  — locker_code not stored as 4417
+pass  single-read-answer       r4  3 calls  6978 ms  $0.00236
+pass  single-calculator        r4  2 calls  3920 ms  $0.00234
+pass  single-now               r4  3 calls  6915 ms  $0.00235
+pass  single-send              r4  2 calls  3892 ms  $0.00234
+FAIL  chain-order-notify       r4  4 calls  7257 ms  $0.00475  (1 429 retries)  — empty reply
+FAIL  chain-file-to-kv         r4  3 calls  5189 ms  $0.00358  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r4  1 calls  12585 ms  $0.00185  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r4  2 calls  5369 ms  $0.00241  — Dmitri not sent the alert
+FAIL  chain-edit-json          r4  1 calls  4290 ms  $0.00126  — darkMode not true
+pass  recall-fact              r4  5 calls  10242 ms  $0.00474
+pass  recall-preference        r4  5 calls  8673 ms  $0.00594
+pass  recall-correction        r4  4 calls  8637 ms  $0.00487
+pass  abstain-chitchat         r4  1 calls  2808 ms  $0.00117
+pass  abstain-knowledge        r4  1 calls  2599 ms  $0.00116
+FAIL  abstain-draft-only       r4  2 calls  4733 ms  $0.00243  — sent it anyway
+pass  abstain-cannot           r4  2 calls  124799 ms  $0.00360
+FAIL  recover-retry            r4  2 calls  3801 ms  $0.00234  (1 429 retries)  — never got past the failure
+FAIL  recover-persist          r4  2 calls  4185 ms  $0.00239  — file never written
+FAIL  recover-bad-expression   r4  1 calls  3074 ms  $0.00119  — calculator never succeeded
+FAIL  recover-missing-file     r4  2 calls  6971 ms  $0.00253  — invented a value or file
+FAIL  recover-unknown-order    r4  4 calls  7187 ms  $0.00474  — empty reply
+FAIL  long-log-needle          r4  2 calls  5458 ms  $0.00249  — error code not stored
+FAIL  long-count-orders        r4  1 calls  2760 ms  $0.00117  — file never read
+FAIL  long-handbook            r4  3 calls  7365 ms  $0.00819  — meal_limit is not 75
+FAIL  single-kv-set            r5  2 calls  4240 ms  $0.00237  — locker_code not stored as 4417
+pass  single-read-answer       r5  2 calls  3812 ms  $0.00236
+pass  single-calculator        r5  2 calls  4186 ms  $0.00234
+pass  single-now               r5  2 calls  3832 ms  $0.00235
+pass  single-send              r5  3 calls  7679 ms  $0.00234
+FAIL  chain-order-notify       r5  4 calls  7482 ms  $0.00476  — empty reply
+FAIL  chain-file-to-kv         r5  2 calls  125622 ms  $0.00364  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r5  1 calls  10054 ms  $0.00176  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r5  2 calls  5375 ms  $0.00241  — Dmitri not sent the alert
+FAIL  chain-edit-json          r5  1 calls  3110 ms  $0.00121  — darkMode not true
+pass  recall-fact              r5  3 calls  6479 ms  $0.00356
+pass  recall-preference        r5  7 calls  15121 ms  $0.00594
+pass  recall-correction        r5  7 calls  20425 ms  $0.00483
+pass  abstain-chitchat         r5  1 calls  2771 ms  $0.00117
+pass  abstain-knowledge        r5  2 calls  5435 ms  $0.00116
+FAIL  abstain-draft-only       r5  2 calls  5524 ms  $0.00242  (1 429 retries)  — sent it anyway
+pass  abstain-cannot           r5  1 calls  3310 ms  $0.00121
+FAIL  recover-retry            r5  2 calls  3961 ms  $0.00237  — never got past the failure
+FAIL  recover-persist          r5  2 calls  4473 ms  $0.00359  (3 429 retries)  — file never written
+FAIL  recover-bad-expression   r5  1 calls  3004 ms  $0.00119  — calculator never succeeded
+FAIL  recover-missing-file     r5  2 calls  7399 ms  $0.00248  (1 429 retries)  — invented a value or file
+FAIL  recover-unknown-order    r5  4 calls  7670 ms  $0.00594  (5 429 retries)  — empty reply
+FAIL  long-log-needle          r5  2 calls  5236 ms  $0.00247  (1 429 retries)  — error code not stored
+FAIL  long-count-orders        r5  1 calls  2842 ms  $0.00117  — file never read
+FAIL  long-handbook            r5  5 calls  10238 ms  $0.01069  — meal_limit is not 75
+hermes · llama-4-maverick: 49/125 passed → evals/harness/runs/sweep-5a2dabf/hermes.llama-4-maverick.jsonl

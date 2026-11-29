@@ -17,3 +17,107 @@
 15:03:29 start nlt.glm-5.3
 15:03:50 done  native.glm-5.3 exit 0 rows 125/125
 15:03:50 start native.gemma4-26b-a4b
+15:22:48 done  native.gemma4-26b-a4b exit 0 rows 125/125
+15:22:48 start nlt.gemma4-26b-a4b
+15:29:04 done  nlt.glm-5.3 exit 0 rows 125/125
+15:29:04 start native.gpt-oss-20b
+15:30:34 done  nlt.gemma4-26b-a4b exit 0 rows 125/125
+15:30:34 start nlt.gpt-oss-20b
+15:40:34 done  native.gpt-oss-20b exit 0 rows 125/125
+15:40:34 start native.qwen3.5-9b.r1
+15:41:40 done  nlt.gpt-oss-20b exit 0 rows 125/125
+15:41:40 start native.qwen3.5-9b.r2
+15:50:02 done  native.gpt-oss-120b exit 0 rows 125/125
+15:50:02 start native.qwen3.5-9b.r3
+15:50:35 done  native.qwen3.5-9b.r2 exit 0 rows 25/25
+15:50:35 start native.qwen3.5-9b.r4
+15:51:10 done  native.qwen3.5-9b.r1 exit 0 rows 25/25
+15:51:10 start native.qwen3.5-9b.r5
+15:59:24 done  nlt.gpt-oss-120b exit 0 rows 125/125
+15:59:24 start nlt.qwen3.5-9b.r1
+16:05:00 done  native.qwen3.5-9b.r3 exit 0 rows 25/25
+16:05:00 start nlt.qwen3.5-9b.r2
+16:05:42 done  native.qwen3.5-9b.r4 exit 0 rows 25/25
+16:05:43 start nlt.qwen3.5-9b.r3
+16:06:51 done  native.qwen3.5-9b.r5 exit 0 rows 25/25
+16:06:51 start nlt.qwen3.5-9b.r4
+16:26:57 done  nlt.qwen3.5-9b.r1 exit 0 rows 25/25
+16:26:57 start nlt.qwen3.5-9b.r5
+16:40:16 done  nlt.qwen3.5-9b.r4 exit 0 rows 25/25
+16:40:16 start native.qwen3.8-27b
+16:44:08 done  nlt.qwen3.5-9b.r3 exit 0 rows 25/25
+16:44:08 start nlt.qwen3.8-27b
+16:48:35 done  nlt.qwen3.5-9b.r2 exit 0 rows 25/25
+16:48:36 start native.granite-4.2-8b
+16:51:58 done  nlt.qwen3.5-9b.r5 exit 0 rows 25/25
+16:51:58 start nlt.granite-4.2-8b
+17:05:58 done  native.qwen3.8-27b exit 0 rows 125/125
+17:05:58 start native.mistral-large-4
+17:14:27 done  nlt.qwen3.8-27b exit 0 rows 125/125
+17:14:27 start nlt.mistral-large-4
+17:27:49 done  native.mistral-large-4 exit 0 rows 125/125
+17:27:49 start native.minimax-m3.1-flash
+17:30:07 done  nlt.mistral-large-4 exit 0 rows 125/125
+17:30:07 start nlt.minimax-m3.1-flash
+18:01:55 done  nlt.minimax-m3.1-flash exit 0 rows 125/125
+18:01:56 start native.llama-4-maverick
+18:02:52 done  native.minimax-m3.1-flash exit 0 rows 125/125
+18:02:52 start nlt.llama-4-maverick
+18:13:03 done  native.granite-4.2-8b exit 0 rows 125/125
+18:13:03 start native.gemma4-31b
+18:13:58 done  native.llama-4-maverick exit 0 rows 125/125
+18:13:58 start nlt.gemma4-31b
+18:20:25 done  nlt.llama-4-maverick exit 0 rows 125/125
+18:20:25 start hermes.nemotron-3.5-lightning
+18:29:39 done  nlt.granite-4.2-8b exit 0 rows 125/125
+18:29:39 start hermes.nemotron-3.5-super
+18:43:26 done  hermes.nemotron-3.5-lightning exit 0 rows 125/125
+18:43:26 start hermes.nemotron-3-ultra
+18:44:49 done  hermes.nemotron-3.5-super exit 0 rows 125/125
+18:44:49 start hermes.gpt-oss-120b
+18:46:27 done  nlt.gemma4-31b exit 0 rows 125/125
+18:46:27 start hermes.qwen3.8-27b
+18:51:38 done  native.gemma4-31b exit 0 rows 125/125
+18:51:38 start hermes.granite-4.2-8b
+19:09:24 done  hermes.nemotron-3-ultra exit 0 rows 125/125
+19:09:24 start hermes.mistral-large-4
+20:04:16 done  hermes.mistral-large-4 exit 0 rows 125/125
+20:04:16 start hermes.minimax-m3.1-flash
+20:05:45 done  hermes.qwen3.8-27b exit 0 rows 125/125
+20:05:45 start hermes.llama-4-maverick
+20:31:26 done  hermes.gpt-oss-120b exit 0 rows 125/125
+20:31:26 start hermes.gemma4-31b
+20:32:55 done  hermes.granite-4.2-8b exit 0 rows 125/125
+20:32:55 start hermes.kimi-k3.1-pro
+20:45:06 done  hermes.llama-4-maverick exit 0 rows 125/125
+20:45:06 defer hermes.deepseek-v4.1-flash: ping fails (privacy setting?)
+20:45:06 start native.kimi-k3
+20:55:07 done  hermes.gemma4-31b exit 0 rows 125/125
+20:55:07 start nlt.kimi-k3
+21:20:00 done  native.kimi-k3 exit 0 rows 125/125
+21:20:00 start native.kimi-k3.1-pro
+21:24:29 done  nlt.kimi-k3 exit 0 rows 125/125
+21:24:29 start nlt.kimi-k3.1-pro
+21:26:10 done  hermes.kimi-k3.1-pro exit 0 rows 125/125
+21:26:11 start openclaw.nemotron-3.5-lightning
+21:55:44 done  native.kimi-k3.1-pro exit 0 rows 125/125
+21:55:44 start openclaw.nemotron-3.5-super
+21:56:11 done  nlt.kimi-k3.1-pro exit 1 rows 99/125
+21:56:11 start openclaw.nemotron-3-ultra
+22:10:09 done  openclaw.nemotron-3.5-lightning exit 0 rows 125/125
+22:10:09 start openclaw.gpt-oss-120b
+22:34:38 done  hermes.minimax-m3.1-flash exit 0 rows 125/125
+22:34:38 defer native.deepseek-v4-pro: ping fails (privacy setting?)
+22:34:38 defer nlt.deepseek-v4-pro: ping fails (privacy setting?)
+22:34:38 defer native.deepseek-v4.1-flash: ping fails (privacy setting?)
+22:34:38 defer nlt.deepseek-v4.1-flash: ping fails (privacy setting?)
+23:06:15 done  openclaw.nemotron-3.5-super exit 0 rows 125/125
+23:20:26 done  openclaw.nemotron-3-ultra exit 0 rows 125/125
+00:14:52 done  openclaw.gpt-oss-120b exit 0 rows 125/125
+00:14:52 retrying 5 deferred jobs
+00:14:52 defer hermes.deepseek-v4.1-flash: ping fails (privacy setting?)
+00:14:53 defer native.deepseek-v4-pro: ping fails (privacy setting?)
+00:14:53 defer nlt.deepseek-v4-pro: ping fails (privacy setting?)
+00:14:53 defer native.deepseek-v4.1-flash: ping fails (privacy setting?)
+00:14:53 defer nlt.deepseek-v4.1-flash: ping fails (privacy setting?)
+00:14:53 all done; spent $36.53 (balance $9.33); deferred left: deepseek-v4.1-flash, deepseek-v4-pro, deepseek-v4-pro, deepseek-v4.1-flash, deepseek-v4.1-flash

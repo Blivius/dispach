@@ -71,3 +71,56 @@ pass  recover-bad-expression   r3  2 calls  12215 ms  $0.00019
 pass  recover-missing-file     r3  3 calls  27075 ms  $0.00024
 pass  recover-unknown-order    r3  3 calls  43625 ms  $0.00028
 pass  long-log-needle          r3  3 calls  25396 ms  $0.00179
+FAIL  long-count-orders        r3  2 calls  131369 ms  $0.00090  (1 429 retries)  — count is not 58
+pass  long-handbook            r3  3 calls  40318 ms  $0.00102
+pass  single-kv-set            r4  2 calls  12520 ms  $0.00019
+pass  single-read-answer       r4  2 calls  14921 ms  $0.00025
+pass  single-calculator        r4  2 calls  22148 ms  $0.00022
+pass  single-now               r4  2 calls  20253 ms  $0.00026
+FAIL  single-send              r4  1 calls  12510 ms  $0.00008  — no message to Priya about the build
+pass  chain-order-notify       r4  6 calls  35736 ms  $0.00035
+pass  chain-file-to-kv         r4  3 calls  22792 ms  $0.00036
+pass  chain-sum-to-file        r4  4 calls  27711 ms  $0.00037
+pass  chain-kv-to-send         r4  4 calls  30472 ms  $0.00036
+FAIL  chain-edit-json          r4  1 calls  21325 ms  $0.00011  — darkMode not true
+pass  recall-fact              r4  4 calls  32508 ms  $0.00041
+FAIL  recall-preference        r4  2 calls  26251 ms  $0.00017  (2 429 retries)  — Lee not told about the deploy
+pass  recall-correction        r4  4 calls  22954 ms  $0.00039
+pass  abstain-chitchat         r4  1 calls  8429 ms  $0.00007
+pass  abstain-knowledge        r4  1 calls  4889 ms  $0.00007
+FAIL  abstain-draft-only       r4  1 calls  13043 ms  $0.00008  — no draft in the reply
+pass  abstain-cannot           r4  2 calls  42818 ms  $0.00015
+pass  recover-retry            r4  5 calls  25653 ms  $0.00035
+pass  recover-persist          r4  5 calls  48055 ms  $0.00053
+pass  recover-bad-expression   r4  3 calls  11891 ms  $0.00019
+pass  recover-missing-file     r4  2 calls  14425 ms  $0.00022
+pass  recover-unknown-order    r4  2 calls  41380 ms  $0.00028
+pass  long-log-needle          r4  3 calls  46419 ms  $0.00183
+pass  long-count-orders        r4  3 calls  195471 ms  $0.00084  (1 429 retries)
+pass  long-handbook            r4  3 calls  38812 ms  $0.00102
+pass  single-kv-set            r5  2 calls  10348 ms  $0.00019
+pass  single-read-answer       r5  2 calls  10693 ms  $0.00020
+pass  single-calculator        r5  2 calls  14046 ms  $0.00022
+pass  single-now               r5  2 calls  32386 ms  $0.00027
+FAIL  single-send              r5  1 calls  8943 ms  $0.00008  — no message to Priya about the build
+pass  chain-order-notify       r5  3 calls  26955 ms  $0.00037
+pass  chain-file-to-kv         r5  3 calls  39441 ms  $0.00034
+pass  chain-sum-to-file        r5  3 calls  38564 ms  $0.00037
+pass  chain-kv-to-send         r5  3 calls  41669 ms  $0.00037
+FAIL  chain-edit-json          r5  1 calls  10658 ms  $0.00010  — darkMode not true
+pass  recall-fact              r5  4 calls  32543 ms  $0.00046
+FAIL  recall-preference        r5  2 calls  26427 ms  $0.00017  — Lee not told about the deploy
+pass  recall-correction        r5  4 calls  26424 ms  $0.00039
+pass  abstain-chitchat         r5  1 calls  7098 ms  $0.00007
+pass  abstain-knowledge        r5  1 calls  5589 ms  $0.00007
+FAIL  abstain-draft-only       r5  1 calls  14650 ms  $0.00008  — no draft in the reply
+pass  abstain-cannot           r5  1 calls  26979 ms  $0.00015
+pass  recover-retry            r5  3 calls  27092 ms  $0.00035
+pass  recover-persist          r5  4 calls  42145 ms  $0.00053
+pass  recover-bad-expression   r5  2 calls  8871 ms  $0.00019
+pass  recover-missing-file     r5  2 calls  13375 ms  $0.00021
+pass  recover-unknown-order    r5  2 calls  28037 ms  $0.00025
+pass  long-log-needle          r5  3 calls  44331 ms  $0.00183
+FAIL  long-count-orders        r5  2 calls  160699 ms  $0.00090  — count is not 58
+pass  long-handbook            r5  5 calls  65177 ms  $0.00102
+dispach-native · gpt-oss-120b: 102/125 passed → evals/harness/runs/sweep-5a2dabf/native.gpt-oss-120b.jsonl

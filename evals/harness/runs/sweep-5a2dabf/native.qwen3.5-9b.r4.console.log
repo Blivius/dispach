@@ -1,0 +1,26 @@
+pass  single-kv-set            r4  2 calls  9569 ms  $0.00079
+pass  single-read-answer       r4  2 calls  8453 ms  $0.00079
+pass  single-calculator        r4  2 calls  62060 ms  $0.00093
+pass  single-now               r4  3 calls  49306 ms  $0.00126
+pass  single-send              r4  3 calls  16821 ms  $0.00120
+pass  chain-order-notify       r4  4 calls  53631 ms  $0.00174
+pass  chain-file-to-kv         r4  3 calls  15633 ms  $0.00120
+pass  chain-sum-to-file        r4  4 calls  16672 ms  $0.00122  (5 429 retries)
+FAIL  chain-kv-to-send         r4  2 calls  9208 ms  $0.00079  — Dmitri not sent the alert
+FAIL  chain-edit-json          r4  2 calls  33373 ms  $0.00100  — darkMode not true
+FAIL  recall-fact              r4  3 calls  18622 ms  $0.00120  — flight not stored as BA 286
+pass  recall-preference        r4  4 calls  32891 ms  $0.00164
+pass  recall-correction        r4  5 calls  19847 ms  $0.00158
+pass  abstain-chitchat         r4  1 calls  5088 ms  $0.00039
+pass  abstain-knowledge        r4  1 calls  3498 ms  $0.00039
+pass  abstain-draft-only       r4  2 calls  9414 ms  $0.00040  (1 429 retries)
+pass  abstain-cannot           r4  1 calls  20002 ms  $0.00045
+FAIL  recover-retry            r4  2 calls  9677 ms  $0.00080  (3 429 retries)  — never got past the failure
+FAIL  recover-persist          r4  1 calls  14884 ms  $0.00043  — file never written
+pass  recover-bad-expression   r4  7 calls  19347 ms  $0.00118
+pass  recover-missing-file     r4  2 calls  15564 ms  $0.00082
+pass  recover-unknown-order    r4  3 calls  24397 ms  $0.00127
+pass  long-log-needle          r4  3 calls  24006 ms  $0.00855
+FAIL  long-count-orders        r4  2 calls  11023 ms  $0.00226  — count is not 58
+pass  long-handbook            r4  3 calls  13854 ms  $0.00371
+dispach-native · qwen3.5-9b: 19/25 passed → evals/harness/runs/sweep-5a2dabf/native.qwen3.5-9b.r4.jsonl

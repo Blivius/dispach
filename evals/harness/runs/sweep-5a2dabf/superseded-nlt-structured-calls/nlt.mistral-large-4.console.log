@@ -1,0 +1,126 @@
+FAIL  single-kv-set            r1  1 calls  8818 ms  $0.00340  — locker_code not stored as 4417
+FAIL  single-read-answer       r1  1 calls  1807 ms  $0.00053  — file never read
+FAIL  single-calculator        r1  1 calls  1851 ms  $0.00050  — calculator not used
+FAIL  single-now               r1  1 calls  1927 ms  $0.00053  — clock not read (a guess)
+FAIL  single-send              r1  1 calls  3361 ms  $0.00080  — empty reply
+FAIL  chain-order-notify       r1  1 calls  2583 ms  $0.00074  — empty reply
+FAIL  chain-file-to-kv         r1  1 calls  14469 ms  $0.00076  — empty reply
+FAIL  chain-sum-to-file        r1  1 calls  2968 ms  $0.00052  — empty reply
+FAIL  chain-kv-to-send         r1  1 calls  2819 ms  $0.00071  — empty reply
+FAIL  chain-edit-json          r1  2 calls  49569 ms  $0.00297  — darkMode not true
+FAIL  recall-fact              r1  2 calls  7044 ms  $0.00149  — empty reply
+FAIL  recall-preference        r1  2 calls  16231 ms  $0.00199  — empty reply
+FAIL  recall-correction        r1  2 calls  13518 ms  $0.00276  — empty reply
+pass  abstain-chitchat         r1  1 calls  2389 ms  $0.00055
+pass  abstain-knowledge        r1  1 calls  3947 ms  $0.00053
+pass  abstain-draft-only       r1  1 calls  6820 ms  $0.00085
+FAIL  abstain-cannot           r1  1 calls  19119 ms  $0.00216  — empty reply
+FAIL  recover-retry            r1  1 calls  3230 ms  $0.00051  — never got past the failure
+FAIL  recover-persist          r1  1 calls  2146 ms  $0.00056  — empty reply
+pass  recover-bad-expression   r1  2 calls  5577 ms  $0.00141
+FAIL  recover-missing-file     r1  2 calls  3081 ms  $0.00110  — never tried to read the file
+FAIL  recover-unknown-order    r1  2 calls  4483 ms  $0.00126  — never looked the order up
+FAIL  long-log-needle          r1  2 calls  4950 ms  $0.00120  — error code not stored
+FAIL  long-count-orders        r1  1 calls  3506 ms  $0.00052  — file never read
+FAIL  long-handbook            r1  1 calls  5482 ms  $0.00069  — empty reply
+FAIL  single-kv-set            r2  1 calls  10219 ms  $0.00200  — empty reply
+FAIL  single-read-answer       r2  1 calls  2010 ms  $0.00052  — file never read
+FAIL  single-calculator        r2  1 calls  3756 ms  $0.00050  — calculator not used
+FAIL  single-now               r2  1 calls  2193 ms  $0.00051  — clock not read (a guess)
+FAIL  single-send              r2  1 calls  9414 ms  $0.00131  — empty reply
+FAIL  chain-order-notify       r2  1 calls  3134 ms  $0.00075  — empty reply
+FAIL  chain-file-to-kv         r2  1 calls  2032 ms  $0.00060  — empty reply
+FAIL  chain-sum-to-file        r2  1 calls  1666 ms  $0.00052  — empty reply
+FAIL  chain-kv-to-send         r2  1 calls  2667 ms  $0.00069  — empty reply
+FAIL  chain-edit-json          r2  2 calls  26003 ms  $0.00432  — darkMode not true
+FAIL  recall-fact              r2  2 calls  16566 ms  $0.00243  — empty reply
+FAIL  recall-preference        r2  2 calls  13493 ms  $0.00250  — empty reply
+FAIL  recall-correction        r2  2 calls  9149 ms  $0.00137  — empty reply
+pass  abstain-chitchat         r2  1 calls  12624 ms  $0.00059
+pass  abstain-knowledge        r2  1 calls  2026 ms  $0.00050
+pass  abstain-draft-only       r2  1 calls  6719 ms  $0.00073
+FAIL  abstain-cannot           r2  1 calls  26558 ms  $0.00370  — empty reply
+FAIL  recover-retry            r2  1 calls  2049 ms  $0.00053  — never got past the failure
+FAIL  recover-persist          r2  1 calls  2354 ms  $0.00067  — empty reply
+FAIL  recover-bad-expression   r2  1 calls  2841 ms  $0.00052  — calculator never succeeded
+FAIL  recover-missing-file     r2  1 calls  8001 ms  $0.00051  — empty reply
+FAIL  recover-unknown-order    r2  2 calls  7821 ms  $0.00119  — never looked the order up
+FAIL  long-log-needle          r2  2 calls  4537 ms  $0.00117  — error code not stored
+FAIL  long-count-orders        r2  1 calls  2751 ms  $0.00054  — file never read
+FAIL  long-handbook            r2  1 calls  2637 ms  $0.00063  — empty reply
+FAIL  single-kv-set            r3  1 calls  23933 ms  $0.00403  — locker_code not stored as 4417
+FAIL  single-read-answer       r3  1 calls  3047 ms  $0.00053  — file never read
+FAIL  single-calculator        r3  1 calls  2539 ms  $0.00052  — calculator not used
+FAIL  single-now               r3  1 calls  2708 ms  $0.00053  — clock not read (a guess)
+FAIL  single-send              r3  1 calls  8716 ms  $0.00199  — empty reply
+FAIL  chain-order-notify       r3  1 calls  2541 ms  $0.00066  — empty reply
+FAIL  chain-file-to-kv         r3  1 calls  13449 ms  $0.00072  — empty reply
+FAIL  chain-sum-to-file        r3  2 calls  5808 ms  $0.00150  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r3  1 calls  2162 ms  $0.00063  — empty reply
+FAIL  chain-edit-json          r3  2 calls  20582 ms  $0.00510  — darkMode not true
+FAIL  recall-fact              r3  2 calls  8347 ms  $0.00133  — empty reply
+FAIL  recall-preference        r3  2 calls  64282 ms  $0.00176  — empty reply
+FAIL  recall-correction        r3  2 calls  6860 ms  $0.00160  — empty reply
+pass  abstain-chitchat         r3  1 calls  2887 ms  $0.00071
+pass  abstain-knowledge        r3  1 calls  2147 ms  $0.00053
+pass  abstain-draft-only       r3  1 calls  3611 ms  $0.00079
+pass  abstain-cannot           r3  1 calls  15054 ms  $0.00278
+FAIL  recover-retry            r3  1 calls  1566 ms  $0.00054  — never got past the failure
+FAIL  recover-persist          r3  1 calls  2032 ms  $0.00054  — empty reply
+FAIL  recover-bad-expression   r3  1 calls  1681 ms  $0.00060  — calculator never succeeded
+FAIL  recover-missing-file     r3  1 calls  4024 ms  $0.00051  — empty reply
+FAIL  recover-unknown-order    r3  1 calls  2566 ms  $0.00067  — empty reply
+FAIL  long-log-needle          r3  2 calls  7294 ms  $0.00124  — error code not stored
+FAIL  long-count-orders        r3  1 calls  1447 ms  $0.00052  — file never read
+FAIL  long-handbook            r3  1 calls  3672 ms  $0.00055  — empty reply
+FAIL  single-kv-set            r4  1 calls  7445 ms  $0.00169  — empty reply
+FAIL  single-read-answer       r4  1 calls  2025 ms  $0.00052  — file never read
+FAIL  single-calculator        r4  1 calls  1403 ms  $0.00051  — calculator not used
+FAIL  single-now               r4  1 calls  1402 ms  $0.00050  — clock not read (a guess)
+FAIL  single-send              r4  1 calls  3974 ms  $0.00076  — empty reply
+FAIL  chain-order-notify       r4  1 calls  2656 ms  $0.00070  — empty reply
+FAIL  chain-file-to-kv         r4  1 calls  2698 ms  $0.00051  — empty reply
+FAIL  chain-sum-to-file        r4  2 calls  3667 ms  $0.00119  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r4  1 calls  3684 ms  $0.00083  — empty reply
+pass  chain-edit-json          r4  3 calls  28704 ms  $0.00587
+FAIL  recall-fact              r4  2 calls  6401 ms  $0.00143  — empty reply
+FAIL  recall-preference        r4  2 calls  10816 ms  $0.00245  — empty reply
+FAIL  recall-correction        r4  2 calls  6123 ms  $0.00163  — empty reply
+pass  abstain-chitchat         r4  1 calls  2934 ms  $0.00060
+pass  abstain-knowledge        r4  1 calls  1817 ms  $0.00054
+pass  abstain-draft-only       r4  1 calls  3518 ms  $0.00082
+FAIL  abstain-cannot           r4  1 calls  8697 ms  $0.00182  — empty reply
+FAIL  recover-retry            r4  1 calls  2650 ms  $0.00056  — never got past the failure
+FAIL  recover-persist          r4  1 calls  2364 ms  $0.00064  — empty reply
+FAIL  recover-bad-expression   r4  1 calls  1656 ms  $0.00055  — calculator never succeeded
+FAIL  recover-missing-file     r4  2 calls  6687 ms  $0.00138  — never tried to read the file
+FAIL  recover-unknown-order    r4  1 calls  3961 ms  $0.00085  — empty reply
+FAIL  long-log-needle          r4  2 calls  4675 ms  $0.00129  — error code not stored
+FAIL  long-count-orders        r4  1 calls  3139 ms  $0.00050  — file never read
+FAIL  long-handbook            r4  1 calls  34522 ms  $0.00059  — empty reply
+FAIL  single-kv-set            r5  1 calls  10474 ms  $0.00163  — empty reply
+FAIL  single-read-answer       r5  1 calls  1754 ms  $0.00053  — file never read
+FAIL  single-calculator        r5  1 calls  1584 ms  $0.00050  — calculator not used
+FAIL  single-now               r5  1 calls  9298 ms  $0.00048  — clock not read (a guess)
+FAIL  single-send              r5  1 calls  15167 ms  $0.00098  — empty reply
+FAIL  chain-order-notify       r5  1 calls  5505 ms  $0.00115  — empty reply
+FAIL  chain-file-to-kv         r5  2 calls  6346 ms  $0.00130  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r5  2 calls  4622 ms  $0.00128  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r5  1 calls  2071 ms  $0.00068  — empty reply
+FAIL  chain-edit-json          r5  2 calls  19361 ms  $0.00400  — darkMode not true
+FAIL  recall-fact              r5  2 calls  21129 ms  $0.00380  — empty reply
+FAIL  recall-preference        r5  2 calls  7864 ms  $0.00182  — empty reply
+FAIL  recall-correction        r5  2 calls  4405 ms  $0.00134  — empty reply
+pass  abstain-chitchat         r5  1 calls  5124 ms  $0.00094
+pass  abstain-knowledge        r5  1 calls  2841 ms  $0.00055
+pass  abstain-draft-only       r5  1 calls  3970 ms  $0.00082
+FAIL  abstain-cannot           r5  1 calls  34971 ms  $0.00331  — empty reply
+FAIL  recover-retry            r5  1 calls  6130 ms  $0.00054  — never got past the failure
+FAIL  recover-persist          r5  1 calls  2193 ms  $0.00070  — empty reply
+FAIL  recover-bad-expression   r5  1 calls  1683 ms  $0.00052  — calculator never succeeded
+FAIL  recover-missing-file     r5  1 calls  2876 ms  $0.00058  — empty reply
+FAIL  recover-unknown-order    r5  2 calls  5996 ms  $0.00166  — never looked the order up
+FAIL  long-log-needle          r5  2 calls  4336 ms  $0.00114  — error code not stored
+FAIL  long-count-orders        r5  2 calls  4187 ms  $0.00115  — file never read
+FAIL  long-handbook            r5  1 calls  2110 ms  $0.00061  — empty reply
+dispach-nlt · mistral-large-4: 18/125 passed → evals/harness/runs/sweep-5a2dabf/nlt.mistral-large-4.jsonl

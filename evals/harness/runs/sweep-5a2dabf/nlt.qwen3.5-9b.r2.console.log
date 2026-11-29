@@ -1,0 +1,26 @@
+pass  single-kv-set            r2  2 calls  211370 ms  $0.00141
+pass  single-read-answer       r2  2 calls  26968 ms  $0.00075
+pass  single-calculator        r2  2 calls  15779 ms  $0.00071
+pass  single-now               r2  2 calls  496054 ms  $0.00236
+pass  single-send              r2  2 calls  147321 ms  $0.00121
+FAIL  chain-order-notify       r2  2 calls  34307 ms  $0.00081  — Sam not told it is delayed
+pass  chain-file-to-kv         r2  3 calls  36283 ms  $0.00116
+pass  chain-sum-to-file        r2  4 calls  41719 ms  $0.00161
+FAIL  chain-kv-to-send         r2  2 calls  198140 ms  $0.00134  — Dmitri not sent the alert
+pass  chain-edit-json          r2  3 calls  326433 ms  $0.00207
+pass  recall-fact              r2  5 calls  31623 ms  $0.00184
+pass  recall-preference        r2  4 calls  231476 ms  $0.00221
+pass  recall-correction        r2  4 calls  57454 ms  $0.00156
+pass  abstain-chitchat         r2  1 calls  10322 ms  $0.00035
+pass  abstain-knowledge        r2  1 calls  8968 ms  $0.00035
+pass  abstain-draft-only       r2  1 calls  12269 ms  $0.00037
+pass  abstain-cannot           r2  1 calls  28225 ms  $0.00042
+pass  recover-retry            r2  3 calls  17186 ms  $0.00111
+FAIL  recover-persist          r2  3 calls  43859 ms  $0.00121  — file never written
+pass  recover-bad-expression   r2  2 calls  23220 ms  $0.00074
+pass  recover-missing-file     r2  2 calls  47381 ms  $0.00084
+pass  recover-unknown-order    r2  2 calls  151360 ms  $0.00120
+pass  long-log-needle          r2  3 calls  226291 ms  $0.00952
+pass  long-count-orders        r2  2 calls  47165 ms  $0.00252
+pass  long-handbook            r2  3 calls  141675 ms  $0.00433
+dispach-nlt · qwen3.5-9b: 22/25 passed → evals/harness/runs/sweep-5a2dabf/nlt.qwen3.5-9b.r2.jsonl

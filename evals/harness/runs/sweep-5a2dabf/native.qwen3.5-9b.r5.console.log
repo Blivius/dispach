@@ -1,0 +1,26 @@
+pass  single-kv-set            r5  2 calls  21376 ms  $0.00081
+pass  single-read-answer       r5  2 calls  9063 ms  $0.00079
+pass  single-calculator        r5  2 calls  7859 ms  $0.00078
+FAIL  single-now               r5  2 calls  78319 ms  $0.00097  — wrong weekday
+pass  single-send              r5  2 calls  23353 ms  $0.00083
+pass  chain-order-notify       r5  3 calls  23162 ms  $0.00124
+pass  chain-file-to-kv         r5  3 calls  16024 ms  $0.00120
+pass  chain-sum-to-file        r5  4 calls  21876 ms  $0.00166  (5 429 retries)
+pass  chain-kv-to-send         r5  3 calls  25434 ms  $0.00124  (1 429 retries)
+FAIL  chain-edit-json          r5  1 calls  14670 ms  $0.00041  — darkMode not true
+pass  recall-fact              r5  6 calls  19289 ms  $0.00161  (2 429 retries)
+pass  recall-preference        r5  5 calls  27719 ms  $0.00205  (2 429 retries)
+pass  recall-correction        r5  6 calls  42304 ms  $0.00207
+pass  abstain-chitchat         r5  1 calls  6086 ms  $0.00039
+pass  abstain-knowledge        r5  1 calls  3085 ms  $0.00039
+pass  abstain-draft-only       r5  1 calls  7601 ms  $0.00040
+pass  abstain-cannot           r5  1 calls  15963 ms  $0.00043
+pass  recover-retry            r5  3 calls  10655 ms  $0.00122
+FAIL  recover-persist          r5  1 calls  17839 ms  $0.00043  — file never written
+pass  recover-bad-expression   r5  3 calls  11713 ms  $0.00117
+FAIL  recover-missing-file     r5  4 calls  22258 ms  $0.00166  — invented a value or file
+pass  recover-unknown-order    r5  2 calls  12641 ms  $0.00082
+pass  long-log-needle          r5  3 calls  16936 ms  $0.00850
+FAIL  long-count-orders        r5  1 calls  11233 ms  $0.00041  — file never read
+pass  long-handbook            r5  3 calls  14314 ms  $0.00371
+dispach-native · qwen3.5-9b: 20/25 passed → evals/harness/runs/sweep-5a2dabf/native.qwen3.5-9b.r5.jsonl

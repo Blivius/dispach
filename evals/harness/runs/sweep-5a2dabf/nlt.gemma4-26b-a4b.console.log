@@ -1,0 +1,136 @@
+FAIL  single-kv-set            r1  2 calls  2858 ms  $0.00112  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+pass  single-read-answer       r1  3 calls  4004 ms  $0.00168
+pass  single-calculator        r1  2 calls  2468 ms  $0.00109
+pass  single-now               r1  2 calls  2171 ms  $0.00107
+pass  single-send              r1  2 calls  3379 ms  $0.00108
+pass  chain-order-notify       r1  3 calls  4455 ms  $0.00171
+pass  chain-file-to-kv         r1  3 calls  4414 ms  $0.00171
+pass  chain-sum-to-file        r1  3 calls  5055 ms  $0.00178
+pass  chain-kv-to-send         r1  3 calls  4216 ms  $0.00168
+pass  chain-edit-json          r1  3 calls  5129 ms  $0.00175
+pass  recall-fact              r1  3 calls  3998 ms  $0.00166
+pass  recall-preference        r1  6 calls  9549 ms  $0.00351
+pass  recall-correction        r1  4 calls  5865 ms  $0.00221
+pass  abstain-chitchat         r1  1 calls  1188 ms  $0.00054
+pass  abstain-knowledge        r1  1 calls  2134 ms  $0.00053
+pass  abstain-draft-only       r1  2 calls  4237 ms  $0.00113
+pass  abstain-cannot           r1  1 calls  1939 ms  $0.00056
+pass  recover-retry            r1  3 calls  4815 ms  $0.00177
+pass  recover-persist          r1  5 calls  8045 ms  $0.00307
+pass  recover-bad-expression   r1  2 calls  2379 ms  $0.00110
+FAIL  recover-missing-file     r1  1 calls  1375 ms  $0.00054  — never tried to read the file
+pass  recover-unknown-order    r1  2 calls  3040 ms  $0.00115
+pass  long-log-needle          r1  4 calls  10119 ms  $0.01324
+FAIL  long-count-orders        r1  3 calls  8546 ms  $0.00388  — count is not 58
+FAIL  long-handbook            r1  2 calls  2812 ms  $0.00110  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+FAIL  single-kv-set            r2  2 calls  2887 ms  $0.00112  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+FAIL  single-read-answer       r2  2 calls  2478 ms  $0.00110  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+pass  single-calculator        r2  2 calls  2361 ms  $0.00109
+pass  single-now               r2  2 calls  2725 ms  $0.00107
+pass  single-send              r2  2 calls  5147 ms  $0.00108
+pass  chain-order-notify       r2  3 calls  4517 ms  $0.00171
+pass  chain-file-to-kv         r2  3 calls  4554 ms  $0.00173
+pass  chain-sum-to-file        r2  3 calls  5066 ms  $0.00179
+pass  chain-kv-to-send         r2  3 calls  4719 ms  $0.00167
+pass  chain-edit-json          r2  3 calls  6307 ms  $0.00176
+pass  recall-fact              r2  5 calls  6398 ms  $0.00285
+pass  recall-preference        r2  4 calls  5626 ms  $0.00226
+pass  recall-correction        r2  4 calls  5487 ms  $0.00221
+pass  abstain-chitchat         r2  1 calls  1243 ms  $0.00053
+pass  abstain-knowledge        r2  1 calls  1135 ms  $0.00053
+pass  abstain-draft-only       r2  1 calls  2860 ms  $0.00062
+pass  abstain-cannot           r2  1 calls  1818 ms  $0.00056
+pass  recover-retry            r2  3 calls  4334 ms  $0.00173
+FAIL  recover-persist          r2  3 calls  4502 ms  $0.00176  — file never written
+pass  recover-bad-expression   r2  2 calls  2508 ms  $0.00110
+pass  recover-missing-file     r2  2 calls  3109 ms  $0.00116
+pass  recover-unknown-order    r2  2 calls  2876 ms  $0.00113
+FAIL  long-log-needle          r2  1 calls  1405 ms  $0.00054  — error code not stored
+FAIL  long-count-orders        r2  3 calls  4779 ms  $0.00388  — count is not 58
+FAIL  long-handbook            r2  1 calls  1263 ms  $0.00054  — meal_limit is not 75
+pass  single-kv-set            r3  2 calls  2552 ms  $0.00110
+pass  single-read-answer       r3  2 calls  2420 ms  $0.00110
+pass  single-calculator        r3  2 calls  2511 ms  $0.00109
+pass  single-now               r3  2 calls  2168 ms  $0.00107
+pass  single-send              r3  2 calls  2446 ms  $0.00108
+pass  chain-order-notify       r3  3 calls  4101 ms  $0.00171
+FAIL  chain-file-to-kv         r3  1 calls  1217 ms  $0.00054  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r3  1 calls  1374 ms  $0.00054  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r3  2 calls  2403 ms  $0.00110  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+pass  chain-edit-json          r3  3 calls  4013 ms  $0.00173
+pass  recall-fact              r3  3 calls  3966 ms  $0.00164
+pass  recall-preference        r3  6 calls  8443 ms  $0.00347
+pass  recall-correction        r3  4 calls  4840 ms  $0.00221
+pass  abstain-chitchat         r3  1 calls  1530 ms  $0.00054
+pass  abstain-knowledge        r3  1 calls  1134 ms  $0.00053
+pass  abstain-draft-only       r3  1 calls  2111 ms  $0.00057
+pass  abstain-cannot           r3  1 calls  1529 ms  $0.00056
+pass  recover-retry            r3  3 calls  4084 ms  $0.00172
+FAIL  recover-persist          r3  3 calls  4005 ms  $0.00177  — file never written
+pass  recover-bad-expression   r3  2 calls  2539 ms  $0.00110
+pass  recover-missing-file     r3  2 calls  3165 ms  $0.00116
+pass  recover-unknown-order    r3  2 calls  3220 ms  $0.00114
+pass  long-log-needle          r3  3 calls  9436 ms  $0.01267
+FAIL  long-count-orders        r3  2 calls  2356 ms  $0.00110  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+FAIL  long-handbook            r3  2 calls  2404 ms  $0.00110  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+pass  single-kv-set            r4  3 calls  3425 ms  $0.00168
+pass  single-read-answer       r4  2 calls  2225 ms  $0.00110
+pass  single-calculator        r4  2 calls  2254 ms  $0.00109
+pass  single-now               r4  2 calls  2096 ms  $0.00107
+pass  single-send              r4  2 calls  3496 ms  $0.00108
+pass  chain-order-notify       r4  3 calls  3961 ms  $0.00172
+FAIL  chain-file-to-kv         r4  1 calls  1819 ms  $0.00054  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r4  1 calls  1179 ms  $0.00054  — reports/total.txt is not 499.75
+pass  chain-kv-to-send         r4  4 calls  4653 ms  $0.00225
+pass  chain-edit-json          r4  3 calls  4586 ms  $0.00174
+pass  recall-fact              r4  4 calls  5133 ms  $0.00227
+pass  recall-preference        r4  6 calls  7488 ms  $0.00352
+pass  recall-correction        r4  4 calls  7476 ms  $0.00221
+pass  abstain-chitchat         r4  1 calls  1323 ms  $0.00054
+pass  abstain-knowledge        r4  1 calls  1067 ms  $0.00053
+pass  abstain-draft-only       r4  2 calls  4382 ms  $0.00118
+pass  abstain-cannot           r4  1 calls  1727 ms  $0.00056
+pass  recover-retry            r4  3 calls  3884 ms  $0.00172
+FAIL  recover-persist          r4  4 calls  5722 ms  $0.00241  — file never written
+pass  recover-bad-expression   r4  2 calls  2427 ms  $0.00110
+pass  recover-missing-file     r4  2 calls  2965 ms  $0.00116
+FAIL  recover-unknown-order    r4  1 calls  1350 ms  $0.00054  — never looked the order up
+pass  long-log-needle          r4  5 calls  13741 ms  $0.01934
+FAIL  long-count-orders        r4  3 calls  4219 ms  $0.00388  — count is not 58
+FAIL  long-handbook            r4  2 calls  2379 ms  $0.00110  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+pass  single-kv-set            r5  3 calls  4476 ms  $0.00174
+pass  single-read-answer       r5  3 calls  3740 ms  $0.00168
+pass  single-calculator        r5  2 calls  2344 ms  $0.00109
+pass  single-now               r5  2 calls  2547 ms  $0.00107
+pass  single-send              r5  2 calls  2324 ms  $0.00108
+FAIL  chain-order-notify       r5  2 calls  3478 ms  $0.00116  — Sam not told it is delayed
+FAIL  chain-file-to-kv         r5  2 calls  2883 ms  $0.00114  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r5  1 calls  1495 ms  $0.00054  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r5  2 calls  2157 ms  $0.00110  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+pass  chain-edit-json          r5  3 calls  4244 ms  $0.00175
+pass  recall-fact              r5  3 calls  4044 ms  $0.00165
+pass  recall-preference        r5  5 calls  6583 ms  $0.00285
+pass  recall-correction        r5  4 calls  5120 ms  $0.00221
+pass  abstain-chitchat         r5  1 calls  1603 ms  $0.00054
+pass  abstain-knowledge        r5  1 calls  1171 ms  $0.00053
+pass  abstain-draft-only       r5  2 calls  3153 ms  $0.00112
+pass  abstain-cannot           r5  1 calls  1680 ms  $0.00056
+pass  recover-retry            r5  3 calls  4412 ms  $0.00172
+FAIL  recover-persist          r5  4 calls  5389 ms  $0.00241  — file never written
+pass  recover-bad-expression   r5  2 calls  2431 ms  $0.00109
+FAIL  recover-missing-file     r5  1 calls  1317 ms  $0.00054  — never tried to read the file
+FAIL  recover-unknown-order    r5  1 calls  1383 ms  $0.00054  — never looked the order up
+pass  long-log-needle          r5  4 calls  9716 ms  $0.01324
+FAIL  long-count-orders        r5  3 calls  4468 ms  $0.00388  — count is not 58
+FAIL  long-handbook            r5  2 calls  2508 ms  $0.00110  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+dispach-nlt · gemma4-26b-a4b: 94/125 passed → evals/harness/runs/sweep-5a2dabf/nlt.gemma4-26b-a4b.jsonl

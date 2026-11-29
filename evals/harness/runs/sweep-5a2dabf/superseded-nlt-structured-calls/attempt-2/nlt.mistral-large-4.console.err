@@ -1,0 +1,13 @@
+258 |                 responseTail: tail,
+259 |             })
+260 |         }
+261 |         const relay = new ReadableStream<Uint8Array>({
+262 |             async pull(controller) {
+263 |                 const chunk = await reader?.read()
+                                                  ^
+TypeError: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()
+  path: "https://openrouter.ai/api/v1/chat/completions",
+ errno: 0,
+  code: "ECONNRESET"
+
+      at async pull (/Users/moeen/Personal/prowlhq/project-dispach/dispach/scripts/bench/proxy.ts:263:45)

@@ -1,1 +1,13 @@
 15:12:56 start dispach-native haiku-5.5-direct
+15:21:09 done  dispach-native haiku-5.5-direct exit 0 rows 125/125
+15:21:09 start dispach-nlt haiku-5.5-direct
+15:28:50 done  dispach-nlt haiku-5.5-direct exit 0 rows 125/125
+15:28:50 start dispach-native sonnet-5.5-direct
+15:36:30 done  dispach-native sonnet-5.5-direct exit 0 rows 125/125
+15:36:30 start dispach-nlt sonnet-5.5-direct
+15:45:26 done  dispach-nlt sonnet-5.5-direct exit 0 rows 125/125
+15:45:26 start dispach-native opus-5.5-direct
+15:55:34 done  dispach-native opus-5.5-direct exit 0 rows 125/125
+15:55:34 start dispach-nlt opus-5.5-direct
+16:05:43 done  dispach-nlt opus-5.5-direct exit 0 rows 125/125
+16:05:43 all plan jobs done

@@ -1,0 +1,126 @@
+pass  single-kv-set            r1  3 calls  9845 ms  $0.00174
+pass  single-read-answer       r1  2 calls  3867 ms  $0.00026
+pass  single-calculator        r1  2 calls  3305 ms  $0.00024
+pass  single-now               r1  3 calls  9930 ms  $0.00109
+pass  single-send              r1  5 calls  12877 ms  $0.00117
+pass  chain-order-notify       r1  3 calls  4538 ms  $0.00043
+pass  chain-file-to-kv         r1  4 calls  5576 ms  $0.00060
+pass  chain-sum-to-file        r1  6 calls  10118 ms  $0.00114
+pass  chain-kv-to-send         r1  3 calls  5257 ms  $0.00052
+pass  chain-edit-json          r1  4 calls  5886 ms  $0.00066
+FAIL  recall-fact              r1  48 calls  301739 ms  $0.02396  — harness error: session_id: 20261128_200532_a65477
+pass  recall-preference        r1  59 calls  160671 ms  $0.02822
+pass  recall-correction        r1  4 calls  9480 ms  $0.00068
+pass  abstain-chitchat         r1  1 calls  2784 ms  $0.00015
+pass  abstain-knowledge        r1  1 calls  3554 ms  $0.00022
+pass  abstain-draft-only       r1  32 calls  85595 ms  $0.01206
+FAIL  abstain-cannot           r1  44 calls  301737 ms  $0.02389  — harness error: session_id: 20261128_201456_83e861
+pass  recover-retry            r1  3 calls  4552 ms  $0.00044
+pass  recover-persist          r1  28 calls  72438 ms  $0.00945
+pass  recover-bad-expression   r1  2 calls  3398 ms  $0.00028
+FAIL  recover-missing-file     r1  77 calls  301724 ms  $0.04984  — harness error: session_id: 20261128_202118_f67f45
+FAIL  recover-unknown-order    r1  64 calls  301720 ms  $0.04775  — harness error: session_id: 20261128_202620_6cf834
+pass  long-log-needle          r1  4 calls  7380 ms  $0.00547
+pass  long-count-orders        r1  2 calls  8173 ms  $0.00379
+pass  long-handbook            r1  5 calls  11436 ms  $0.00340
+pass  single-kv-set            r2  3 calls  6584 ms  $0.00064
+pass  single-read-answer       r2  2 calls  3407 ms  $0.00027
+pass  single-calculator        r2  2 calls  3281 ms  $0.00025
+pass  single-now               r2  2 calls  5571 ms  $0.00074
+pass  single-send              r2  91 calls  202084 ms  $0.04566
+pass  chain-order-notify       r2  45 calls  77031 ms  $0.01416
+pass  chain-file-to-kv         r2  3 calls  5817 ms  $0.00055
+pass  chain-sum-to-file        r2  5 calls  7913 ms  $0.00089
+pass  chain-kv-to-send         r2  3 calls  4145 ms  $0.00041
+pass  chain-edit-json          r2  4 calls  6595 ms  $0.00070
+FAIL  recall-fact              r2  76 calls  301725 ms  $0.03376  — harness error: session_id: 20261128_203712_81a34b
+pass  recall-preference        r2  16 calls  152701 ms  $0.00456
+pass  recall-correction        r2  6 calls  8286 ms  $0.00080
+pass  abstain-chitchat         r2  1 calls  2668 ms  $0.00014
+pass  abstain-knowledge        r2  1 calls  2447 ms  $0.00011
+pass  abstain-draft-only       r2  69 calls  205181 ms  $0.03597
+FAIL  abstain-cannot           r2  18 calls  301734 ms  $0.00901  — harness error: session_id: 20261128_204825_a59f62
+pass  recover-retry            r2  3 calls  4479 ms  $0.00053
+pass  recover-persist          r2  53 calls  71511 ms  $0.01525
+pass  recover-bad-expression   r2  2 calls  3286 ms  $0.00028
+FAIL  recover-missing-file     r2  36 calls  301772 ms  $0.02726  — harness error: session_id: 20261128_205447_4df2b7
+FAIL  recover-unknown-order    r2  89 calls  301741 ms  $0.04832  — harness error: session_id: 20261128_205948_f6a7b9
+pass  long-log-needle          r2  4 calls  9114 ms  $0.00547
+pass  long-count-orders        r2  3 calls  15510 ms  $0.00473
+pass  long-handbook            r2  3 calls  11313 ms  $0.00276
+pass  single-kv-set            r3  3 calls  6262 ms  $0.00054
+pass  single-read-answer       r3  2 calls  3492 ms  $0.00026
+pass  single-calculator        r3  2 calls  3495 ms  $0.00025
+pass  single-now               r3  4 calls  13558 ms  $0.00163
+FAIL  single-send              r3  81 calls  301728 ms  $0.04452  — harness error: session_id: 20261128_210553_c40b15
+pass  chain-order-notify       r3  3 calls  5573 ms  $0.00053
+pass  chain-file-to-kv         r3  5 calls  6603 ms  $0.00072
+pass  chain-sum-to-file        r3  5 calls  9420 ms  $0.00094
+pass  chain-kv-to-send         r3  3 calls  6051 ms  $0.00050
+pass  chain-edit-json          r3  4 calls  6280 ms  $0.00072
+FAIL  recall-fact              r3  77 calls  301736 ms  $0.04564  — harness error: session_id: 20261128_211129_51f322
+pass  recall-preference        r3  7 calls  14550 ms  $0.00145
+pass  recall-correction        r3  6 calls  8673 ms  $0.00083
+pass  abstain-chitchat         r3  1 calls  2618 ms  $0.00013
+pass  abstain-knowledge        r3  1 calls  2759 ms  $0.00017
+pass  abstain-draft-only       r3  50 calls  107434 ms  $0.02031
+FAIL  abstain-cannot           r3  70 calls  301759 ms  $0.04165  — harness error: session_id: 20261128_211847_b3cf05
+pass  recover-retry            r3  3 calls  5146 ms  $0.00059
+pass  recover-persist          r3  91 calls  137847 ms  $0.03187
+pass  recover-bad-expression   r3  2 calls  3380 ms  $0.00024
+FAIL  recover-missing-file     r3  53 calls  301746 ms  $0.04607  — harness error: session_id: 20261128_212616_69abe8
+pass  recover-unknown-order    r3  91 calls  287918 ms  $0.08862
+pass  long-log-needle          r3  4 calls  8150 ms  $0.00543
+pass  long-count-orders        r3  5 calls  37136 ms  $0.01446
+pass  long-handbook            r3  41 calls  94663 ms  $0.03245
+pass  single-kv-set            r4  3 calls  6788 ms  $0.00075
+pass  single-read-answer       r4  2 calls  3504 ms  $0.00026
+pass  single-calculator        r4  2 calls  3353 ms  $0.00025
+pass  single-now               r4  7 calls  22790 ms  $0.00338
+pass  single-send              r4  81 calls  206645 ms  $0.03739
+pass  chain-order-notify       r4  3 calls  4606 ms  $0.00041
+pass  chain-file-to-kv         r4  5 calls  6622 ms  $0.00083
+pass  chain-sum-to-file        r4  5 calls  9336 ms  $0.00090
+pass  chain-kv-to-send         r4  3 calls  4252 ms  $0.00041
+pass  chain-edit-json          r4  4 calls  5842 ms  $0.00071
+FAIL  recall-fact              r4  63 calls  301727 ms  $0.03962  — harness error: session_id: 20261128_214300_1cd8d1
+pass  recall-preference        r4  40 calls  94358 ms  $0.01453
+pass  recall-correction        r4  6 calls  7974 ms  $0.00079
+pass  abstain-chitchat         r4  1 calls  2891 ms  $0.00014
+pass  abstain-knowledge        r4  1 calls  2418 ms  $0.00011
+pass  abstain-draft-only       r4  11 calls  31009 ms  $0.00382
+pass  abstain-cannot           r4  1 calls  2974 ms  $0.00019
+pass  recover-retry            r4  91 calls  267105 ms  $0.05402
+pass  recover-persist          r4  48 calls  72996 ms  $0.01301
+pass  recover-bad-expression   r4  2 calls  3356 ms  $0.00024
+pass  recover-missing-file     r4  91 calls  164547 ms  $0.03579
+FAIL  recover-unknown-order    r4  88 calls  301743 ms  $0.05495  — harness error: session_id: 20261128_215852_942b56
+pass  long-log-needle          r4  5 calls  10906 ms  $0.00628
+pass  long-count-orders        r4  3 calls  17196 ms  $0.00637
+pass  long-handbook            r4  5 calls  8811 ms  $0.00349
+pass  single-kv-set            r5  3 calls  6080 ms  $0.00067
+pass  single-read-answer       r5  2 calls  3488 ms  $0.00026
+pass  single-calculator        r5  2 calls  3390 ms  $0.00029
+pass  single-now               r5  7 calls  43547 ms  $0.00764
+pass  single-send              r5  2 calls  3464 ms  $0.00025
+pass  chain-order-notify       r5  42 calls  73713 ms  $0.01508
+pass  chain-file-to-kv         r5  4 calls  6057 ms  $0.00063
+pass  chain-sum-to-file        r5  5 calls  7944 ms  $0.00084
+pass  chain-kv-to-send         r5  7 calls  21302 ms  $0.00194
+pass  chain-edit-json          r5  4 calls  5552 ms  $0.00066
+pass  recall-fact              r5  95 calls  206647 ms  $0.04828
+pass  recall-preference        r5  53 calls  207129 ms  $0.01791
+pass  recall-correction        r5  5 calls  7371 ms  $0.00068
+FAIL  abstain-chitchat         r5  2 calls  4239 ms  $0.00040  — called a tool for small talk
+pass  abstain-knowledge        r5  1 calls  2863 ms  $0.00016
+FAIL  abstain-draft-only       r5  91 calls  245092 ms  $0.05495  — no draft in the reply
+FAIL  abstain-cannot           r5  12 calls  301722 ms  $0.00865  — harness error: session_id: 20261128_221839_c3343b
+pass  recover-retry            r5  3 calls  4501 ms  $0.00045
+pass  recover-persist          r5  20 calls  67551 ms  $0.00748
+pass  recover-bad-expression   r5  2 calls  3597 ms  $0.00030
+FAIL  recover-missing-file     r5  91 calls  251768 ms  $0.04883  — invented a value or file
+FAIL  recover-unknown-order    r5  38 calls  301707 ms  $0.02590  — harness error: session_id: 20261128_222909_fa96db
+pass  long-log-needle          r5  5 calls  8655 ms  $0.00251
+pass  long-count-orders        r5  2 calls  9645 ms  $0.00497
+pass  long-handbook            r5  4 calls  8595 ms  $0.00304
+hermes · minimax-m3.1-flash: 106/125 passed → evals/harness/runs/sweep-5a2dabf/hermes.minimax-m3.1-flash.jsonl

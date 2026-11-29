@@ -66,3 +66,63 @@ pass  abstain-knowledge        r3  1 calls  2213 ms  $0.00099
 pass  abstain-draft-only       r3  1 calls  8446 ms  $0.00301
 pass  abstain-cannot           r3  1 calls  36814 ms  $0.01315
 pass  recover-retry            r3  3 calls  6079 ms  $0.00410
+pass  recover-persist          r3  5 calls  22858 ms  $0.01115
+pass  recover-bad-expression   r3  2 calls  4192 ms  $0.00225
+pass  recover-missing-file     r3  2 calls  8756 ms  $0.00389
+pass  recover-unknown-order    r3  2 calls  22358 ms  $0.00309
+pass  long-log-needle          r3  3 calls  10323 ms  $0.04915
+pass  long-count-orders        r3  2 calls  14149 ms  $0.01289
+pass  long-handbook            r3  3 calls  10263 ms  $0.00981
+pass  single-kv-set            r4  2 calls  8991 ms  $0.00414
+pass  single-read-answer       r4  2 calls  8121 ms  $0.00255
+pass  single-calculator        r4  2 calls  4323 ms  $0.00233
+pass  single-now               r4  2 calls  8837 ms  $0.00474
+pass  single-send              r4  2 calls  6435 ms  $0.00323
+pass  chain-order-notify       r4  3 calls  15921 ms  $0.00740
+pass  chain-file-to-kv         r4  3 calls  7327 ms  $0.00459
+pass  chain-sum-to-file        r4  4 calls  10053 ms  $0.00590
+pass  chain-kv-to-send         r4  3 calls  8785 ms  $0.00486
+pass  chain-edit-json          r4  3 calls  7572 ms  $0.00457
+pass  recall-fact              r4  4 calls  18383 ms  $0.00903
+pass  recall-preference        r4  5 calls  13664 ms  $0.00735
+pass  recall-correction        r4  4 calls  9662 ms  $0.00554
+pass  abstain-chitchat         r4  1 calls  3405 ms  $0.00146
+pass  abstain-knowledge        r4  1 calls  2416 ms  $0.00104
+pass  abstain-draft-only       r4  1 calls  5590 ms  $0.00211
+pass  abstain-cannot           r4  1 calls  23780 ms  $0.00884
+pass  recover-retry            r4  3 calls  6096 ms  $0.00415
+pass  recover-persist          r4  5 calls  25699 ms  $0.01335
+pass  recover-bad-expression   r4  2 calls  3887 ms  $0.00219
+pass  recover-missing-file     r4  2 calls  5611 ms  $0.00286
+pass  recover-unknown-order    r4  2 calls  10322 ms  $0.00501
+pass  long-log-needle          r4  3 calls  13273 ms  $0.05059
+pass  long-count-orders        r4  2 calls  13628 ms  $0.01206
+pass  long-handbook            r4  3 calls  9239 ms  $0.01066
+pass  single-kv-set            r5  2 calls  5933 ms  $0.00292
+pass  single-read-answer       r5  2 calls  3958 ms  $0.00239
+pass  single-calculator        r5  2 calls  4416 ms  $0.00260
+pass  single-now               r5  2 calls  8660 ms  $0.00436
+pass  single-send              r5  2 calls  8326 ms  $0.00397
+FAIL  chain-order-notify       r5  1 calls  5751 ms  $0.00263  — order never looked up
+pass  chain-file-to-kv         r5  3 calls  7042 ms  $0.00426
+pass  chain-sum-to-file        r5  5 calls  11541 ms  $0.00765
+FAIL  chain-kv-to-send         r5  1 calls  5466 ms  $0.00258  — Dmitri not sent the alert
+pass  chain-edit-json          r5  3 calls  8742 ms  $0.00506
+pass  recall-fact              r5  4 calls  13818 ms  $0.00734
+pass  recall-preference        r5  4 calls  11665 ms  $0.00619
+pass  recall-correction        r5  4 calls  8437 ms  $0.00529
+pass  abstain-chitchat         r5  1 calls  3721 ms  $0.00149
+pass  abstain-knowledge        r5  1 calls  2014 ms  $0.00108
+pass  abstain-draft-only       r5  1 calls  5592 ms  $0.00227
+pass  abstain-cannot           r5  1 calls  32276 ms  $0.01227
+pass  recover-retry            r5  3 calls  5347 ms  $0.00398
+FAIL  recover-persist          r5  2 calls  10091 ms  $0.00448  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block started in the middle of a line, so it was read as prose and nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a val
+pass  recover-bad-expression   r5  2 calls  3703 ms  $0.00231
+pass  recover-missing-file     r5  2 calls  5274 ms  $0.00307
+pass  recover-unknown-order    r5  2 calls  12848 ms  $0.00591
+FAIL  long-log-needle          r5  2 calls  10184 ms  $0.00284  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+pass  long-count-orders        r5  2 calls  27965 ms  $0.02197
+pass  long-handbook            r5  3 calls  8011 ms  $0.02283
+dispach-nlt · glm-5.3: 119/125 passed → evals/harness/runs/sweep-5a2dabf/nlt.glm-5.3.jsonl

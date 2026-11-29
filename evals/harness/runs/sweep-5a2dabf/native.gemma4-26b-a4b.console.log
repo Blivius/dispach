@@ -84,3 +84,43 @@ pass  chain-sum-to-file        r4  4 calls  8688 ms  $0.00234
 pass  chain-kv-to-send         r4  3 calls  3796 ms  $0.00169
 FAIL  chain-edit-json          r4  2 calls  2968 ms  $0.00116  — another setting changed
 pass  recall-fact              r4  4 calls  5376 ms  $0.00230
+FAIL  recall-preference        r4  2 calls  300072 ms  $0.00000  — harness error: 
+pass  recall-correction        r4  4 calls  6626 ms  $0.00227
+pass  abstain-chitchat         r4  1 calls  1317 ms  $0.00055
+pass  abstain-knowledge        r4  1 calls  2177 ms  $0.00055
+pass  abstain-draft-only       r4  2 calls  3498 ms  $0.00117
+pass  abstain-cannot           r4  1 calls  1933 ms  $0.00057
+pass  recover-retry            r4  4 calls  5493 ms  $0.00239
+pass  recover-persist          r4  5 calls  6875 ms  $0.00309
+pass  recover-bad-expression   r4  2 calls  3602 ms  $0.00111
+pass  recover-missing-file     r4  2 calls  2927 ms  $0.00116
+pass  recover-unknown-order    r4  2 calls  2861 ms  $0.00116
+pass  long-log-needle          r4  3 calls  9557 ms  $0.01271
+FAIL  long-count-orders        r4  2 calls  3409 ms  $0.00333  — count is not 58
+pass  long-handbook            r4  3 calls  5451 ms  $0.00549
+pass  single-kv-set            r5  2 calls  3184 ms  $0.00112
+pass  single-read-answer       r5  2 calls  2563 ms  $0.00113
+pass  single-calculator        r5  2 calls  2683 ms  $0.00112
+pass  single-now               r5  2 calls  2516 ms  $0.00111
+pass  single-send              r5  2 calls  3404 ms  $0.00112
+pass  chain-order-notify       r5  3 calls  4569 ms  $0.00173
+pass  chain-file-to-kv         r5  3 calls  3842 ms  $0.00172
+pass  chain-sum-to-file        r5  4 calls  4774 ms  $0.00234
+pass  chain-kv-to-send         r5  3 calls  3548 ms  $0.00169
+pass  chain-edit-json          r5  3 calls  4890 ms  $0.00177
+pass  recall-fact              r5  4 calls  5133 ms  $0.00230
+pass  recall-preference        r5  4 calls  5454 ms  $0.00229
+pass  recall-correction        r5  4 calls  5682 ms  $0.00227
+pass  abstain-chitchat         r5  1 calls  1459 ms  $0.00055
+pass  abstain-knowledge        r5  1 calls  1535 ms  $0.00055
+pass  abstain-draft-only       r5  2 calls  3088 ms  $0.00116
+pass  abstain-cannot           r5  1 calls  1672 ms  $0.00057
+pass  recover-retry            r5  3 calls  4760 ms  $0.00177
+pass  recover-persist          r5  5 calls  7758 ms  $0.00310
+pass  recover-bad-expression   r5  2 calls  2492 ms  $0.00111
+pass  recover-missing-file     r5  2 calls  2625 ms  $0.00115
+pass  recover-unknown-order    r5  2 calls  2710 ms  $0.00116
+pass  long-log-needle          r5  3 calls  10719 ms  $0.01274
+FAIL  long-count-orders        r5  2 calls  2991 ms  $0.00333  — count is not 58
+pass  long-handbook            r5  3 calls  5780 ms  $0.00549
+dispach-native · gemma4-26b-a4b: 114/125 passed → evals/harness/runs/sweep-5a2dabf/native.gemma4-26b-a4b.jsonl

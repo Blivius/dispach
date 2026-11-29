@@ -101,3 +101,26 @@ pass  long-handbook            r4  3 calls  3806 ms  $0.00275
 pass  single-kv-set            r5  2 calls  3539 ms  $0.00041
 pass  single-read-answer       r5  2 calls  1627 ms  $0.00015
 pass  single-calculator        r5  2 calls  2243 ms  $0.00015
+pass  single-now               r5  2 calls  5007 ms  $0.00022
+pass  single-send              r5  2 calls  2314 ms  $0.00025
+pass  chain-order-notify       r5  3 calls  3949 ms  $0.00047
+pass  chain-file-to-kv         r5  3 calls  4125 ms  $0.00038
+pass  chain-sum-to-file        r5  3 calls  3982 ms  $0.00041
+pass  chain-kv-to-send         r5  3 calls  3083 ms  $0.00033
+pass  chain-edit-json          r5  3 calls  3666 ms  $0.00043
+pass  recall-fact              r5  4 calls  6985 ms  $0.00071
+pass  recall-preference        r5  4 calls  5186 ms  $0.00061
+pass  recall-correction        r5  4 calls  5183 ms  $0.00039
+pass  abstain-chitchat         r5  1 calls  1503 ms  $0.00010
+pass  abstain-knowledge        r5  1 calls  830 ms  $0.00006
+pass  abstain-draft-only       r5  2 calls  6022 ms  $0.00054
+pass  abstain-cannot           r5  1 calls  4466 ms  $0.00031
+pass  recover-retry            r5  3 calls  3709 ms  $0.00031
+pass  recover-persist          r5  4 calls  5282 ms  $0.00068
+pass  recover-bad-expression   r5  2 calls  3051 ms  $0.00015
+pass  recover-missing-file     r5  2 calls  2171 ms  $0.00021
+pass  recover-unknown-order    r5  2 calls  3798 ms  $0.00044
+pass  long-log-needle          r5  3 calls  4822 ms  $0.00489
+pass  long-count-orders        r5  2 calls  5019 ms  $0.00069
+pass  long-handbook            r5  3 calls  4046 ms  $0.00276
+dispach-native · haiku-5.5-direct: 125/125 passed → evals/harness/runs/sweep-5a2dabf/native.haiku-5.5-direct.jsonl
