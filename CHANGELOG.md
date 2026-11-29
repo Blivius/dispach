@@ -20,6 +20,10 @@
 - Gemini on Google's own OpenAI-compatible endpoint runs tool loops. Google attaches a `thought_signature` to each tool call and refuses the next step without it (a 400); chat-completions now sends a call's `extra_content` back with it. Through OpenRouter this already worked.
 - The terminal says when a role's fallback answered, on both the rich and `--plain` paths. The status bar names the configured model, so a reply from the fallback read as the primary's.
 - Under `dialect: nlt`, a call wrapped in a start/end marker (`<##action_start##>`) or written as fields and `END` with no `ACTION:` line gets a repair. Both were delivered as the reply.
+- Under `dialect: nlt`, a structured tool call the endpoint sends anyway (Mistral's API, one gpt-oss provider) runs as the call it is. Before, the turn ended as an empty reply with exit 0 (Mistral Large 4: 18 → 123 of 125, `evals/harness`).
+- `openai-responses` puts a line between two text parts of one reply, and reads an in-stream error's code from `error.code`. Before, the parts ran together and the code read as unknown.
+- `deepseek-flash`, the name DeepSeek's API serves V4.1-Flash under, has its own registry row: a reasoning model with a 1,048,576-token window. It matched the generic `deepseek*` row before (65,536, no reasoning). `deepseek-v4-pro`'s window is 1,048,576, the endpoint's published figure, up from a 393,216 floor.
+- A connection that closes partway through a reply is `model_stream_interrupted`, with a hint saying it is the endpoint or the network. On chat-completions it was a bare `turn_failed: terminated` whose hint called it a bug; on the other two transports it read as an unreachable endpoint.
 
 ## 0.2.14 — 2026-11-26
 
