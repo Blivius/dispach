@@ -18,7 +18,13 @@
  * chain reads.
  */
 
-import { apiKeyMissing, ModelError, modelStreamMalformed, modelUnreachable } from "../errors.ts"
+import {
+    apiKeyMissing,
+    ModelError,
+    modelStreamInterrupted,
+    modelStreamMalformed,
+    modelUnreachable,
+} from "../errors.ts"
 import type { ModelRoleConfig } from "../manifest/schema.ts"
 import { trimTrailingSlashes } from "../text.ts"
 import {
@@ -578,6 +584,8 @@ export const ANTHROPIC_MESSAGES_TRANSPORT: ModelTransport = {
                     } else if (error instanceof ModelError) {
                         throw error
                     } else {
+                        // A connection that broke mid-reply is an interrupted stream, not an unreachable endpoint.
+                        if (started) throw modelStreamInterrupted(url, error)
                         // Never reached the endpoint, or the connection broke before a chunk.
                         if (started || !retryable({ status: 0 }) || attempt >= policy.attempts) {
                             throw modelUnreachable(url, error)

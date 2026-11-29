@@ -907,3 +907,38 @@ describe("reasoning effort", () => {
         }
     })
 })
+
+describe("a connection that closes mid-reply", () => {
+    test("is model_stream_interrupted with a hint, never a bare TypeError the turn calls a bug", async () => {
+        // What undici raises when the socket closes under a streaming body (measured on Mistral via
+        // OpenRouter, 540 s into one reply): it reached the turn as `turn_failed: terminated`.
+        let sent = false
+        const provider = createChatCompletionsProvider({
+            baseUrl: "https://api.example.com/v1",
+            fetch: async () =>
+                new Response(
+                    // Pull-driven, so the first frame is read before the error: erroring in `start`
+                    // discards whatever was queued.
+                    new ReadableStream<Uint8Array>({
+                        pull(controller) {
+                            if (sent) return controller.error(new TypeError("terminated"))
+                            sent = true
+                            controller.enqueue(new TextEncoder().encode(delta("I'll look that up")))
+                        },
+                    }),
+                    { headers: { "content-type": "text/event-stream" } },
+                ),
+        })
+        const chunks: ChatChunk[] = []
+        let caught: unknown
+        try {
+            for await (const chunk of provider.chat(REQUEST, new AbortController().signal))
+                chunks.push(chunk)
+        } catch (error) {
+            caught = error
+        }
+        expect(textOf(chunks)).toBe("I'll look that up")
+        expect((caught as { code?: string }).code).toBe("model_stream_interrupted")
+        expect((caught as { hint?: string }).hint).toContain("not a fault in the agent")
+    })
+})

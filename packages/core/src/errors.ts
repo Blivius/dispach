@@ -347,6 +347,20 @@ export function modelStreamMalformed(payload: string, cause: unknown): ModelErro
     })
 }
 
+/**
+ * The connection closed after the reply had started streaming. Undici reports it as a bare
+ * `TypeError: terminated`, which reached the turn as an unexplained failure "worth reporting as a bug"
+ * when it was an upstream stall (measured: Mistral via OpenRouter, 540 s into one reply, 2026-11-28).
+ */
+export function modelStreamInterrupted(url: string, cause: unknown): ModelError {
+    return new ModelError({
+        code: "model_stream_interrupted",
+        message: `The model endpoint at ${url} closed the connection partway through its reply.`,
+        hint: "An upstream stall, a proxy's idle timeout or a network drop, not a fault in the agent. Not retried automatically, since part of the reply may already have been shown; sending the message again usually works. If it recurs, compare limits.turnTimeoutMs with the endpoint's own timeout.",
+        cause,
+    })
+}
+
 export function modelUnreachable(url: string, cause: unknown): ModelError {
     return new ModelError({
         code: "model_unreachable",

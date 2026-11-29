@@ -17,7 +17,14 @@
  *   that treating it as a hard error would cost real endpoints.
  */
 
-import { apiKeyMissing, modelHttpError, modelStreamMalformed, modelUnreachable } from "../errors.ts"
+import {
+    apiKeyMissing,
+    ModelError,
+    modelHttpError,
+    modelStreamInterrupted,
+    modelStreamMalformed,
+    modelUnreachable,
+} from "../errors.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import { trimTrailingSlashes } from "../text.ts"
 import type {
@@ -661,26 +668,32 @@ export function createChatCompletionsProvider(config: ChatCompletionsConfig): Mo
 
         if (response.body === null) return
 
-        for await (const event of parseSSE(iterateBody(response.body))) {
-            // An aborted turn drops what it had: a partially-streamed call is not a call, and
-            // executing half a JSON document is worse than reporting the cancellation.
+        try {
+            for await (const event of parseSSE(iterateBody(response.body))) {
+                // An aborted turn drops what it had: a partially-streamed call is not a call, and
+                // executing half a JSON document is worse than reporting the cancellation.
+                if (signal.aborted) return
+
+                const data = event.data.trim()
+                if (data === "") continue
+                if (data === "[DONE]") {
+                    yield* flush()
+                    return
+                }
+
+                let payload: DeltaShape
+                try {
+                    payload = JSON.parse(data) as DeltaShape
+                } catch (cause) {
+                    throw modelStreamMalformed(data, cause)
+                }
+
+                yield* chunksFromPayload(payload, calls)
+            }
+        } catch (error) {
             if (signal.aborted) return
-
-            const data = event.data.trim()
-            if (data === "") continue
-            if (data === "[DONE]") {
-                yield* flush()
-                return
-            }
-
-            let payload: DeltaShape
-            try {
-                payload = JSON.parse(data) as DeltaShape
-            } catch (cause) {
-                throw modelStreamMalformed(data, cause)
-            }
-
-            yield* chunksFromPayload(payload, calls)
+            if (error instanceof ModelError) throw error
+            throw modelStreamInterrupted(url, error)
         }
 
         yield* flush()

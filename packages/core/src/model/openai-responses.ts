@@ -22,7 +22,13 @@
 
 import { z } from "zod"
 import { BRAND } from "../brand.ts"
-import { apiKeyMissing, ModelError, modelStreamMalformed, modelUnreachable } from "../errors.ts"
+import {
+    apiKeyMissing,
+    ModelError,
+    modelStreamInterrupted,
+    modelStreamMalformed,
+    modelUnreachable,
+} from "../errors.ts"
 import { trimTrailingSlashes } from "../text.ts"
 import {
     backoffMs,
@@ -474,6 +480,8 @@ export const OPENAI_RESPONSES_TRANSPORT: ModelTransport = {
                     } else if (error instanceof ModelError) {
                         throw error
                     } else {
+                        // A connection that broke mid-reply is an interrupted stream, not an unreachable endpoint.
+                        if (started) throw modelStreamInterrupted(url, error)
                         if (started || attempt >= policy.attempts)
                             throw modelUnreachable(url, error)
                         const delayMs = backoffMs(policy, attempt)
