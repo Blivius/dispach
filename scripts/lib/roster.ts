@@ -59,7 +59,7 @@ interface RosterFile {
         readonly id: string
         readonly provider?: string
         /** `chatgpt-plan`: OpenAI's Responses API on the signed-in ChatGPT plan, no key. */
-        readonly host?: "ollama" | "chatgpt-plan" | "anthropic" | "gemini"
+        readonly host?: "ollama" | "chatgpt-plan" | "anthropic" | "gemini" | "deepseek"
         readonly openWeight: boolean
         readonly params?: number
         readonly turnTimeoutMs?: number
@@ -75,6 +75,9 @@ export function loadRoster(only?: readonly string[]): RosterModel[] {
         const anthropic = m.host === "anthropic"
         // Google's own API through its OpenAI-compatible endpoint, on an AI Studio key.
         const gemini = m.host === "gemini"
+        // DeepSeek's own API on its key: the vendor endpoint, where OpenRouter's pin needs the
+        // account's paid-training privacy setting.
+        const deepseek = m.host === "deepseek"
         return {
             key: m.key,
             tier: m.tier,
@@ -87,7 +90,9 @@ export function loadRoster(only?: readonly string[]): RosterModel[] {
                     ? "https://api.anthropic.com/v1"
                     : gemini
                       ? "https://generativelanguage.googleapis.com/v1beta/openai"
-                      : file.openrouter.baseUrl,
+                      : deepseek
+                        ? "https://api.deepseek.com/v1"
+                        : file.openrouter.baseUrl,
             openWeight: m.openWeight,
             ...(local || plan
                 ? {}
@@ -96,7 +101,9 @@ export function loadRoster(only?: readonly string[]): RosterModel[] {
                           ? "ANTHROPIC_API_KEY"
                           : gemini
                             ? "GEMINI_API_KEY"
-                            : file.openrouter.apiKeyEnv,
+                            : deepseek
+                              ? "DEEPSEEK_API_KEY"
+                              : file.openrouter.apiKeyEnv,
                   }),
             ...(plan ? { api: "openai-responses" as const } : {}),
             ...(anthropic ? { api: "anthropic-messages" as const } : {}),

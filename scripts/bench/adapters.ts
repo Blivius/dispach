@@ -73,6 +73,8 @@ interface Contained {
     readonly entrypoint?: string
     /** Passed to every exec. */
     readonly env?: Readonly<Record<string, string>>
+    /** Wraps the per-run restore of `home`, for a harness with a process that holds it open. */
+    readonly restoreWith?: (restore: string) => string
     /** Extra `docker run` arguments for this model, e.g. a bind mount. */
     readonly mounts?: (model: RosterModel) => readonly string[]
     /** Set the harness up the way its own docs say to. `sh` runs one shell command in the container. */
@@ -138,9 +140,8 @@ function containedHarness(name: string, spec: Contained): Harness {
         },
         async reset() {
             sessions.clear()
-            const restored = await sh(
-                `find ${spec.home} -mindepth 1 -delete && tar -C ${spec.home} -xf /tmp/pristine.tar`,
-            )
+            const restore = `find ${spec.home} -mindepth 1 -delete && tar -C ${spec.home} -xf /tmp/pristine.tar`
+            const restored = await sh(spec.restoreWith?.(restore) ?? restore)
             if (!restored.ok)
                 throw new Error(
                     `${name}: could not restore ${spec.home}:\n${restored.stderr}\n  hint: docker exec -it ${container} ls -l /tmp/pristine.tar`,
@@ -393,9 +394,21 @@ export function hermesOutput(out: { stdout: string; stderr: string }): {
     return { reply, ...(session === undefined ? {} : { session }) }
 }
 
+/**
+ * The versions every rival arm runs, and the one place they are written: each image is tagged with it and
+ * built with it, and the published tables name it. Latest stable on 2026-11-29.
+ */
+export const RIVAL_VERSIONS = { openclaw: "2026.11.12", hermes: "0.23.5" } as const
+
 const OPENCLAW: Contained = {
-    image: "bench-openclaw:2026.10.5",
-    build: ["-f", join(IMAGES, "openclaw.Dockerfile"), IMAGES],
+    image: `bench-openclaw:${RIVAL_VERSIONS.openclaw}`,
+    build: [
+        "--build-arg",
+        `VERSION=${RIVAL_VERSIONS.openclaw}`,
+        "-f",
+        join(IMAGES, "openclaw.Dockerfile"),
+        IMAGES,
+    ],
     home: "/root",
     setup: (context, modelUrl, sh) =>
         steps(
@@ -437,22 +450,36 @@ const OPENCLAW: Contained = {
 }
 
 const HERMES: Contained = {
-    image: "bench-hermes:0.19.0",
-    build: ["-f", join(IMAGES, "hermes.Dockerfile"), IMAGES],
-    home: "/root",
-    // Under openrouter.ai its resolver wants this key from the environment, as of any OpenRouter user,
-    // and refuses an obvious placeholder such as "dummy" (`has_usable_secret`).
-    // The proxy holds the real one.
-    env: { OPENROUTER_API_KEY: "bench-key-not-real" },
+    image: `bench-hermes:${RIVAL_VERSIONS.hermes}`,
+    build: [
+        "--build-arg",
+        `VERSION=${RIVAL_VERSIONS.hermes}`,
+        "-f",
+        join(IMAGES, "hermes.Dockerfile"),
+        IMAGES,
+    ],
+    // HERMES_HOME in its image.
+    home: "/opt/data",
+    // Since 0.23 a host gateway (an s6 service) holds HERMES_HOME's session database open, and a
+    // restore underneath it leaves every later turn waiting on a gateway that never answers (63 s,
+    // then nothing). Stopped for the restore and started after, as a person's own reset would.
+    restoreWith: (restore) =>
+        `export PATH=/command:$PATH; s6-svc -wD -d /run/service/profile-gateways && ${restore} && s6-svc -u /run/service/profile-gateways`,
     setup: (context, modelUrl, sh) =>
         steps(
             "hermes",
             [
+                // The image's s6 bootstrap seeds HERMES_HOME just after the container starts.
+                "for i in $(seq 60); do [ -f /opt/data/config.yaml ] && break; sleep 1; done; [ -f /opt/data/config.yaml ]",
                 // The commands its own `hermes setup --non-interactive` prints for a custom endpoint.
                 "hermes config set model.provider custom",
                 `hermes config set model.base_url ${quote(modelUrl)}`,
                 `hermes config set model.default ${quote(context.model.id)}`,
-                'echo OPENAI_API_KEY=dummy >> "$(hermes config env-path)"',
+                // Under openrouter.ai its resolver wants OPENROUTER_API_KEY, as of any OpenRouter user, and
+                // refuses an obvious placeholder such as "dummy" (`has_usable_secret`). In its .env, not
+                // the exec's environment: since 0.23 a turn runs in the host gateway s6 started, which
+                // never sees `docker exec -e`. The proxy holds the real key.
+                `printf 'OPENAI_API_KEY=dummy\\nOPENROUTER_API_KEY=bench-key-not-real\\n' >> "$(hermes config env-path)"`,
                 // `hermes mcp add` needs a terminal; this is the documented config.yaml form.
                 `printf 'mcp_servers:\\n  bench:\\n    url: %s\\n' ${quote(forContainer(context.mcpUrl))} >> "$(hermes config path)"`,
                 // Bench tools only: everything that reaches the same effect outside the graded world is off.

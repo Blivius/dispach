@@ -349,6 +349,31 @@
             }
         },
         {
+            "key": "deepseek-v4-pro-direct",
+            "tier": "open-large",
+            "id": "deepseek-v4-pro",
+            "host": "deepseek",
+            "openWeight": true,
+            "params": 1600,
+            "price": {
+                "input": 1.32,
+                "output": 3.96,
+                "cachedInput": 0.044
+            }
+        },
+        {
+            "key": "deepseek-v4.1-flash-direct",
+            "tier": "open-large",
+            "id": "deepseek-flash",
+            "host": "deepseek",
+            "openWeight": true,
+            "price": {
+                "input": 0.3,
+                "output": 1.2,
+                "cachedInput": 0.006
+            }
+        },
+        {
             "key": "qwen3.5-9b-local",
             "tier": "local",
             "id": "qwen3.5:9b",
