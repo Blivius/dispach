@@ -38,6 +38,13 @@
             "openWeight": false
         },
         {
+            "key": "gemini-4-hydrogen",
+            "tier": "frontier",
+            "id": "google/gemini-4-hydrogen",
+            "provider": "google-ai-studio",
+            "openWeight": false
+        },
+        {
             "key": "grok-4.7",
             "tier": "frontier",
             "id": "x-ai/grok-4.7",
@@ -62,6 +69,13 @@
             "key": "gemini-3.8-flash",
             "tier": "cheap",
             "id": "google/gemini-3.8-flash",
+            "provider": "google-ai-studio",
+            "openWeight": false
+        },
+        {
+            "key": "gemini-3.5-flash-lite",
+            "tier": "cheap",
+            "id": "google/gemini-3.5-flash-lite",
             "provider": "google-ai-studio",
             "openWeight": false
         },

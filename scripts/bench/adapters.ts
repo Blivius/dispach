@@ -11,6 +11,7 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { BRAND } from "../../packages/core/src/brand.ts"
+import { matchCapabilities } from "../../packages/core/src/model/capabilities.ts"
 import type { RosterModel } from "../lib/roster.ts"
 import type { Harness, HarnessContext } from "./run.ts"
 
@@ -398,7 +399,19 @@ export function hermesOutput(out: { stdout: string; stderr: string }): {
  * The versions every rival arm runs, and the one place they are written: each image is tagged with it and
  * built with it, and the published tables name it. Latest stable on 2026-11-29.
  */
-export const RIVAL_VERSIONS = { openclaw: "2026.11.12", hermes: "0.23.5" } as const
+export const RIVAL_VERSIONS = {
+    openclaw: "2026.11.12",
+    hermes: "0.23.5",
+    nanobot: "0.4.2",
+    zeroclaw: "0.9.0",
+} as const
+
+/**
+ * Claude on Anthropic's own API (the `-direct` rows), as this runtime's arms reach it: each harness's
+ * own Messages client, pointed at the proxy. Anthropic clients add `/v1/messages` to a host root.
+ */
+const messagesApi = (model: RosterModel) => model.api === "anthropic-messages"
+const hostRoot = (url: string) => url.replace(/\/v1\/?$/, "")
 
 const OPENCLAW: Contained = {
     image: `bench-openclaw:${RIVAL_VERSIONS.openclaw}`,
@@ -416,8 +429,8 @@ const OPENCLAW: Contained = {
             [
                 [
                     "openclaw onboard --non-interactive --accept-risk --mode local --flow quickstart",
-                    "--auth-choice custom-api-key --custom-compatibility openai",
-                    `--custom-base-url ${quote(modelUrl)}`,
+                    `--auth-choice custom-api-key --custom-compatibility ${messagesApi(context.model) ? "anthropic" : "openai"}`,
+                    `--custom-base-url ${quote(messagesApi(context.model) ? hostRoot(modelUrl) : modelUrl)}`,
                     `--custom-model-id ${quote(context.model.id)} --custom-api-key dummy --custom-text-input`,
                     "--no-install-daemon --skip-channels --skip-skills",
                 ].join(" "),
@@ -473,13 +486,18 @@ const HERMES: Contained = {
                 "for i in $(seq 60); do [ -f /opt/data/config.yaml ] && break; sleep 1; done; [ -f /opt/data/config.yaml ]",
                 // The commands its own `hermes setup --non-interactive` prints for a custom endpoint.
                 "hermes config set model.provider custom",
-                `hermes config set model.base_url ${quote(modelUrl)}`,
+                ...(messagesApi(context.model)
+                    ? [
+                          "hermes config set model.api_mode anthropic_messages",
+                          `hermes config set model.base_url ${quote(hostRoot(modelUrl))}`,
+                      ]
+                    : [`hermes config set model.base_url ${quote(modelUrl)}`]),
                 `hermes config set model.default ${quote(context.model.id)}`,
                 // Under openrouter.ai its resolver wants OPENROUTER_API_KEY, as of any OpenRouter user, and
                 // refuses an obvious placeholder such as "dummy" (`has_usable_secret`). In its .env, not
                 // the exec's environment: since 0.23 a turn runs in the host gateway s6 started, which
                 // never sees `docker exec -e`. The proxy holds the real key.
-                `printf 'OPENAI_API_KEY=dummy\\nOPENROUTER_API_KEY=bench-key-not-real\\n' >> "$(hermes config env-path)"`,
+                `printf 'OPENAI_API_KEY=dummy\\nOPENROUTER_API_KEY=bench-key-not-real\\n${messagesApi(context.model) ? "ANTHROPIC_API_KEY=bench-key-not-real\\n" : ""}' >> "$(hermes config env-path)"`,
                 // `hermes mcp add` needs a terminal; this is the documented config.yaml form.
                 `printf 'mcp_servers:\\n  bench:\\n    url: %s\\n' ${quote(forContainer(context.mcpUrl))} >> "$(hermes config path)"`,
                 // Bench tools only: everything that reaches the same effect outside the graded world is off.
@@ -497,9 +515,165 @@ const HERMES: Contained = {
     read: hermesOutput,
 }
 
+/** `nanobot agent -m` prints a `🐈 nanobot` heading and a `↳ tool(…)` line per call before the reply. */
+export function nanobotReply(stdout: string): string {
+    return stdout
+        .split("\n")
+        .filter((line) => !/^\s*(🐈\s*nanobot\s*$|↳ )/.test(line))
+        .join("\n")
+        .trim()
+}
+
+const NANOBOT: Contained = {
+    image: `bench-nanobot:${RIVAL_VERSIONS.nanobot}`,
+    build: [
+        "--build-arg",
+        `VERSION=${RIVAL_VERSIONS.nanobot}`,
+        "-f",
+        join(IMAGES, "nanobot.Dockerfile"),
+        IMAGES,
+    ],
+    home: "/root",
+    setup: (context, modelUrl, sh) => {
+        // It has no `config set`; its configuration reference documents editing config.json, which
+        // `onboard` writes with every default spelled out.
+        const edit = [
+            "import json, pathlib",
+            "p = pathlib.Path.home() / '.nanobot' / 'config.json'",
+            "c = json.loads(p.read_text())",
+            "d = c['agents']['defaults']",
+            `d['model'] = ${JSON.stringify(context.model.id)}`,
+            `d['provider'] = ${JSON.stringify(messagesApi(context.model) ? "anthropic" : "custom")}`,
+            `c['providers'][d['provider']].update(apiKey='dummy', apiBase=${JSON.stringify(modelUrl)})`,
+            // Bench tools only: its own shell, files, web, CLI apps and self-configuration reach the same
+            // effect outside the graded world. Its memory stays, as the other arms keep theirs; cron,
+            // message, subagent, goals and session search have no switch and stay as it ships them.
+            "t = c['tools']",
+            "for k in ('exec', 'file', 'cliApps', 'my'): t[k]['enable'] = False",
+            "t['web']['enable'] = False",
+            `t['mcpServers'] = {'bench': {'type': 'streamableHttp', 'url': ${JSON.stringify(forContainer(context.mcpUrl))}}}`,
+            // Its SSRF guard refuses an MCP URL on a private address, which host.docker.internal is;
+            // `ssrfWhitelist` is its documented opt-in, here for that host's addresses alone, v4 and v6:
+            // the guard checks every address the name resolves to.
+            "import socket",
+            "a = {i[4][0] for i in socket.getaddrinfo('host.docker.internal', None)}",
+            "t['ssrfWhitelist'] = sorted(x + ('/128' if ':' in x else '/32') for x in a)",
+            // The reply only, as the other arms run with --no-reasoning.
+            "c['channels']['showReasoning'] = False",
+            "p.write_text(json.dumps(c, indent=2))",
+        ].join("\n")
+        return steps("nanobot", ["nanobot onboard", `python3 -c ${quote(edit)}`], sh)
+    },
+    turn: (text, session) => [
+        "nanobot",
+        "agent",
+        "--no-markdown",
+        "-s",
+        `cli:${session}`,
+        "-m",
+        text,
+    ],
+    read: ({ stdout }) => ({ reply: nanobotReply(stdout) }),
+}
+
+/** The window to declare where a harness asks for one: the pinned endpoint's, else the registry's. */
+async function windowOf(model: RosterModel): Promise<number> {
+    return model.provider !== undefined || new URL(model.baseUrl).hostname === "127.0.0.1"
+        ? (await published(model)).window
+        : matchCapabilities(model.id).capabilities.contextWindow
+}
+
+const ZEROCLAW_SESSIONS = "/root/.zeroclaw/bench-sessions"
+
+const ZEROCLAW: Contained = {
+    image: `bench-zeroclaw:${RIVAL_VERSIONS.zeroclaw}`,
+    build: [
+        "--build-arg",
+        `VERSION=${RIVAL_VERSIONS.zeroclaw}`,
+        "-f",
+        join(IMAGES, "zeroclaw.Dockerfile"),
+        IMAGES,
+    ],
+    home: "/root",
+    async setup(context, modelUrl, sh) {
+        // `quickstart` refuses without a terminal and names `config set` as the headless route.
+        const set = (path: string, value: string) =>
+            `zeroclaw config set --no-interactive ${path} ${quote(value)}`
+        // Claude: its own `anthropic` type, which honours `uri` and adds `/v1/messages` to it.
+        const claude = messagesApi(context.model)
+        const slot = claude ? "anthropic.bench" : "custom.bench"
+        const provider = (field: string, value: string) =>
+            set(`providers.models.${slot}.${field}`, value)
+        await steps(
+            "zeroclaw",
+            [
+                provider("uri", claude ? hostRoot(modelUrl) : modelUrl),
+                provider("model", context.model.id),
+                provider("api_key", "dummy"),
+                ...(claude
+                    ? []
+                    : [
+                          provider("wire_api", "chat_completions"),
+                          // Its `openrouter` type sends native tool calls and ignores `uri`, so it cannot
+                          // reach the proxy; `custom` reaches it and, left alone, falls back to a
+                          // prompt-guided text protocol. `native_tools` puts it back on the wire its
+                          // OpenRouter users get.
+                          provider("native_tools", "true"),
+                      ]),
+                // `doctor` warns that a profile falls back to 32,000 tokens without one.
+                provider("context_window", String(await windowOf(context.model))),
+                set("agents.bench.model_provider", slot),
+                set("agents.bench.risk_profile", "bench"),
+                set("agents.bench.mcp_bundles", '["bench"]'),
+                set("mcp_bundles.bench.servers", '["bench"]'),
+                // `mcp.servers` is a list `config set` cannot append to (the dashboard's "Add MCP
+                // server" does); this is the config.toml form it reads back.
+                `printf '\\n[[mcp.servers]]\\nname = "bench"\\ntransport = "http"\\nurl = "%s"\\n' ${quote(forContainer(context.mcpUrl))} >> ~/.zeroclaw/config.toml`,
+                // Bench tools only, through its own policy: `allowed_tools` is a closed set for
+                // built-ins that admits every MCP `server__tool`, and its memory stays as the other arms
+                // keep theirs. `full` because a supervised approval prompt with nobody to answer it is
+                // denied by policy, which would refuse its own memory writes.
+                set(
+                    "risk_profiles.bench.allowed_tools",
+                    '["memory_store","memory_recall","memory_forget"]',
+                ),
+                set("risk_profiles.bench.level", "full"),
+                `mkdir -p ${ZEROCLAW_SESSIONS}`,
+            ],
+            sh,
+        )
+    },
+    // `-m` keeps no history: the session file is written only by interactive mode, which reads a line
+    // per turn from stdin. Its terminal chrome goes to stderr; the reply is read from the session file,
+    // taking only what follows this turn's own message so a failed turn cannot return the last one.
+    turn: (text, session) => {
+        if (text.includes("\n"))
+            throw new Error(
+                "zeroclaw: interactive mode reads one line per turn, and this turn has several.\n  hint: a multi-line turn needs its ACP server instead (zeroclaw acp).",
+            )
+        return [
+            "sh",
+            "-c",
+            [
+                'f="$2"',
+                'printf "%s\\n" "$1" | zeroclaw agent -a bench --session-state-file "$f" 1>&2',
+                "s=$?",
+                `jq -r '.history as $h | ($h | map(.role) | rindex("user")) as $u | [$h[$u + 1:][] | select(.role == "assistant")] | last | .content // ""' "$f"`,
+                "exit $s",
+            ].join("; "),
+            "sh",
+            text,
+            `${ZEROCLAW_SESSIONS}/${session}.json`,
+        ]
+    },
+    read: ({ stdout }) => ({ reply: stdout.trim() }),
+}
+
 export const HARNESSES: Readonly<Record<string, Harness>> = {
     openclaw: containedHarness("openclaw", OPENCLAW),
     hermes: containedHarness("hermes", HERMES),
+    nanobot: containedHarness("nanobot", NANOBOT),
+    zeroclaw: containedHarness("zeroclaw", ZEROCLAW),
     [`${BRAND.slug}-nlt`]: containedHarness(
         `${BRAND.slug}-nlt`,
         runtimeSpec(`${BRAND.slug}-nlt`, { dialect: "nlt", allowWrites: true }),
