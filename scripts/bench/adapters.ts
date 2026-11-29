@@ -78,6 +78,13 @@ interface Contained {
     readonly restoreWith?: (restore: string) => string
     /** Extra `docker run` arguments for this model, e.g. a bind mount. */
     readonly mounts?: (model: RosterModel) => readonly string[]
+    /**
+     * The harness's own ChatGPT sign-in, a folder under `~/.dispach/bench-signins`, for a model on the
+     * plan. Mounted read-only at `/signin` (setup copies it into `home`, so a reset never touches the
+     * original), and the proxy is reached as `chatgpt.com`: Codex clients shape requests for that host
+     * alone, so under any other name the request is not the one a person signed in would send.
+     */
+    readonly signin?: string
     /** Set the harness up the way its own docs say to. `sh` runs one shell command in the container. */
     setup(
         context: HarnessContext,
@@ -114,7 +121,11 @@ function containedHarness(name: string, spec: Contained): Harness {
                     `${name}: docker build failed:\n${built.stderr}\n  hint: is Docker running? \`docker version\` answers when it is.`,
                 )
             await run(["docker", "rm", "-f", "-v", container])
-            const host = upstreamHost(context.model)
+            const signin =
+                spec.signin !== undefined && context.model.api === "openai-responses"
+                    ? join(homedir(), BRAND.stateDir, "bench-signins", spec.signin)
+                    : undefined
+            const host = signin === undefined ? upstreamHost(context.model) : "chatgpt.com"
             const started = await run([
                 "docker",
                 "run",
@@ -127,6 +138,7 @@ function containedHarness(name: string, spec: Contained): Harness {
                 ...(host === "host.docker.internal" ? [] : ["--add-host", `${host}:host-gateway`]),
                 ...(spec.entrypoint === undefined ? [] : ["--entrypoint", spec.entrypoint]),
                 ...(spec.mounts?.(context.model) ?? []),
+                ...(signin === undefined ? [] : ["-v", `${signin}:/signin:ro`]),
                 spec.image,
                 ...(spec.entrypoint === undefined ? [] : ["infinity"]),
             ])
@@ -411,6 +423,8 @@ export const RIVAL_VERSIONS = {
  * own Messages client, pointed at the proxy. Anthropic clients add `/v1/messages` to a host root.
  */
 const messagesApi = (model: RosterModel) => model.api === "anthropic-messages"
+/** A model on the ChatGPT plan, reached through the harness's own Codex sign-in (`Contained.signin`). */
+const planApi = (model: RosterModel) => model.api === "openai-responses"
 const hostRoot = (url: string) => url.replace(/\/v1\/?$/, "")
 
 const OPENCLAW: Contained = {
@@ -478,20 +492,31 @@ const HERMES: Contained = {
     // then nothing). Stopped for the restore and started after, as a person's own reset would.
     restoreWith: (restore) =>
         `export PATH=/command:$PATH; s6-svc -wD -d /run/service/profile-gateways && ${restore} && s6-svc -u /run/service/profile-gateways`,
+    signin: "hermes",
     setup: (context, modelUrl, sh) =>
         steps(
             "hermes",
             [
                 // The image's s6 bootstrap seeds HERMES_HOME just after the container starts.
                 "for i in $(seq 60); do [ -f /opt/data/config.yaml ] && break; sleep 1; done; [ -f /opt/data/config.yaml ]",
-                // The commands its own `hermes setup --non-interactive` prints for a custom endpoint.
-                "hermes config set model.provider custom",
-                ...(messagesApi(context.model)
+                ...(planApi(context.model)
                     ? [
-                          "hermes config set model.api_mode anthropic_messages",
-                          `hermes config set model.base_url ${quote(hostRoot(modelUrl))}`,
+                          // Its own `hermes auth add openai-codex` store, and the documented override
+                          // for where that sign-in's requests go: the proxy, which relays to the plan.
+                          "install -o hermes -g hermes -m 600 /signin/auth.json /opt/data/auth.json",
+                          "hermes config set model.provider openai-codex",
+                          `printf 'HERMES_CODEX_BASE_URL=%s\\n' ${quote(`${hostRoot(modelUrl)}/backend-api/codex`)} >> "$(hermes config env-path)"`,
                       ]
-                    : [`hermes config set model.base_url ${quote(modelUrl)}`]),
+                    : // The commands its own `hermes setup --non-interactive` prints for a custom endpoint.
+                      ["hermes config set model.provider custom"]),
+                ...(planApi(context.model)
+                    ? []
+                    : messagesApi(context.model)
+                      ? [
+                            "hermes config set model.api_mode anthropic_messages",
+                            `hermes config set model.base_url ${quote(hostRoot(modelUrl))}`,
+                        ]
+                      : [`hermes config set model.base_url ${quote(modelUrl)}`]),
                 `hermes config set model.default ${quote(context.model.id)}`,
                 // Under openrouter.ai its resolver wants OPENROUTER_API_KEY, as of any OpenRouter user, and
                 // refuses an obvious placeholder such as "dummy" (`has_usable_secret`). In its .env, not
@@ -595,22 +620,40 @@ const ZEROCLAW: Contained = {
         IMAGES,
     ],
     home: "/root",
+    signin: "zeroclaw",
     async setup(context, modelUrl, sh) {
         // `quickstart` refuses without a terminal and names `config set` as the headless route.
         const set = (path: string, value: string) =>
             `zeroclaw config set --no-interactive ${path} ${quote(value)}`
         // Claude: its own `anthropic` type, which honours `uri` and adds `/v1/messages` to it.
         const claude = messagesApi(context.model)
-        const slot = claude ? "anthropic.bench" : "custom.bench"
+        // The plan: its `openai` type on its own `openai-codex` sign-in, sent to the proxy.
+        const plan = planApi(context.model)
+        const slot = claude ? "anthropic.bench" : plan ? "openai.bench" : "custom.bench"
         const provider = (field: string, value: string) =>
             set(`providers.models.${slot}.${field}`, value)
         await steps(
             "zeroclaw",
             [
-                provider("uri", claude ? hostRoot(modelUrl) : modelUrl),
+                // Its sign-in store and the key that seals it, as `zeroclaw auth login` left them.
+                ...(plan
+                    ? [
+                          "mkdir -p ~/.zeroclaw && cp /signin/.zeroclaw/.secret_key /signin/.zeroclaw/auth-profiles.json ~/.zeroclaw/",
+                      ]
+                    : []),
+                provider(
+                    "uri",
+                    claude
+                        ? hostRoot(modelUrl)
+                        : plan
+                          ? `${hostRoot(modelUrl)}/backend-api/codex/responses`
+                          : modelUrl,
+                ),
                 provider("model", context.model.id),
-                provider("api_key", "dummy"),
-                ...(claude
+                ...(plan
+                    ? [provider("requires_openai_auth", "true"), provider("wire_api", "responses")]
+                    : [provider("api_key", "dummy")]),
+                ...(claude || plan
                     ? []
                     : [
                           provider("wire_api", "chat_completions"),
