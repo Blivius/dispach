@@ -135,4 +135,51 @@ describe("bench proxy", () => {
         expect(records[0]?.status).toBe(0)
         expect(records[0]?.responseTail).toContain("Unable to connect")
     })
+
+    test("a harness's own Codex sign-in reaches the Codex backend with its own headers, and is recorded", async () => {
+        const plan: RosterModel = {
+            ...MODEL,
+            id: "gpt-6.2-sol",
+            baseUrl: "https://api.openai.com/v1",
+            api: "openai-responses",
+        }
+        const sent: { url: string; headers: Headers; body: Record<string, unknown> }[] = []
+        const records: ProxyRecord[] = []
+        const handler = createProxy({
+            label: "h",
+            model: plan,
+            record: (r) => records.push(r),
+            fetch: (async (url: unknown, init?: RequestInit) => {
+                sent.push({
+                    url: String(url),
+                    headers: new Headers(init?.headers),
+                    body: JSON.parse(String(init?.body)),
+                })
+                return new Response(
+                    'data: {"type":"response.completed","response":{"usage":{"input_tokens":700,"output_tokens":9,"input_tokens_details":{"cached_tokens":600}}}}\n\n',
+                    { headers: { "content-type": "text/event-stream" } },
+                )
+            }) as typeof fetch,
+        })
+        const response = await handler(
+            new Request("http://api.openai.com:4000/backend-api/codex/responses", {
+                method: "POST",
+                headers: {
+                    authorization: "Bearer plan-token",
+                    "chatgpt-account-id": "acct-1",
+                    originator: "some_harness",
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({ model: "gpt-6.2-sol", stream: true, input: [] }),
+            }),
+        )
+        await response.text()
+        const [out] = sent
+        expect(out?.url).toBe("https://chatgpt.com/backend-api/codex/responses")
+        expect(out?.headers.get("authorization")).toBe("Bearer plan-token")
+        expect(out?.headers.get("chatgpt-account-id")).toBe("acct-1")
+        expect(out?.headers.get("originator")).toBe("some_harness")
+        expect(out?.headers.get("host")).toBeNull()
+        expect(records[0]?.usage).toEqual({ prompt: 700, completion: 9, cached: 600 })
+    })
 })

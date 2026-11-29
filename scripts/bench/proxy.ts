@@ -148,6 +148,17 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
             path === "/responses"
         )
             return relayResponses(req, options, ++seq, now)
+        // The same plan through another harness's own Codex sign-in: its client speaks to the Codex
+        // backend, which wants that client's own headers (account id, originator) as well as its bearer.
+        if (
+            options.model?.api === "openai-responses" &&
+            req.method === "POST" &&
+            path === CODEX_PATH
+        )
+            return relayResponses(req, options, ++seq, now, {
+                url: `${CODEX_ORIGIN}${CODEX_PATH}`,
+                headers: passThrough(req.headers),
+            })
         // Claude on its own API: the proxy holds the key, as it does OpenRouter's.
         if (
             options.model?.api === "anthropic-messages" &&
@@ -282,6 +293,22 @@ export function createProxy(options: ProxyOptions): (req: Request) => Promise<Re
     }
 }
 
+/** Where a harness's own Codex sign-in sends its turns, and the path a container uses to reach it here. */
+export const CODEX_ORIGIN = "https://chatgpt.com"
+export const CODEX_PATH = "/backend-api/codex/responses"
+
+/** A request's headers minus the ones that describe this hop rather than the call. */
+function passThrough(headers: Headers): Record<string, string> {
+    const hop = new Set([
+        "host",
+        "connection",
+        "content-length",
+        "accept-encoding",
+        "transfer-encoding",
+    ])
+    return Object.fromEntries([...headers].filter(([name]) => !hop.has(name.toLowerCase())))
+}
+
 /**
  * `POST /v1/responses` on the ChatGPT plan (decision 18.3): forwarded to OpenAI with the caller's own
  * bearer, which is the plan, and recorded from the terminal event. The Responses usage block is
@@ -294,6 +321,7 @@ async function relayResponses(
     options: ProxyOptions,
     seq: number,
     now: () => number,
+    target?: { readonly url: string; readonly headers: Record<string, string> },
 ): Promise<Response> {
     const model = options.model as RosterModel
     const raw = await req.text()
@@ -319,19 +347,21 @@ async function relayResponses(
     }
     const claude = model.api === "anthropic-messages"
     const reached = await (options.fetch ?? fetch)(
-        `${model.baseUrl}/${claude ? "messages" : "responses"}`,
+        target?.url ?? `${model.baseUrl}/${claude ? "messages" : "responses"}`,
         {
             method: "POST",
-            headers: claude
-                ? {
-                      "content-type": "application/json",
-                      "x-api-key": options.apiKey ?? "",
-                      "anthropic-version": req.headers.get("anthropic-version") ?? "2023-06-01",
-                  }
-                : {
-                      "content-type": "application/json",
-                      authorization: req.headers.get("authorization") ?? "",
-                  },
+            headers: target
+                ? { ...target.headers, "content-type": "application/json" }
+                : claude
+                  ? {
+                        "content-type": "application/json",
+                        "x-api-key": options.apiKey ?? "",
+                        "anthropic-version": req.headers.get("anthropic-version") ?? "2023-06-01",
+                    }
+                  : {
+                        "content-type": "application/json",
+                        authorization: req.headers.get("authorization") ?? "",
+                    },
             body: JSON.stringify({ ...body, model: model.id }),
         },
     ).catch((cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause))))
