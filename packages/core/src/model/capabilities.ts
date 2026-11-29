@@ -701,15 +701,33 @@ export const CAPABILITY_REGISTRY: readonly CapabilityEntry[] = [
             // One `tool_calls` entry came back for a single-tool prompt, which demonstrates tool
             // calling but not parallelism. Left conservative until something proves otherwise.
             parallelToolCalls: false,
-            // A floor, not a ceiling: `max_tokens: 393216` alongside an 85-token prompt was
-            // accepted, so the real window is at least 393,301. Claiming only what was shown.
-            contextWindow: 393_216,
+            // The endpoint's own `/models` listing (2026-11-29). Before, 393,216: a floor from an
+            // accepted `max_tokens: 393216` beside an 85-token prompt, published as if it were the window.
+            contextWindow: 1_048_576,
             // Authoritative — the endpoint's own rejection message names the range:
             // "the valid range of max_tokens is [1, 393216]".
             maxOutput: 393_216,
         },
         note: "Reasoning tokens are billed to the output budget. With max_tokens=16 this model returned empty content and finish_reason=length; context.reserveOutput must cover reasoning plus the reply.",
-        verified: "2026-08-12 against api.deepseek.com/v1",
+        verified:
+            "2026-08-12 against api.deepseek.com/v1; window from api.deepseek.com/models (context_window 1048576) on 2026-11-29, published rather than probed",
+    },
+    {
+        // The name api.deepseek.com serves V4.1-Flash under (`deepseek-v4-flash` is a retired alias
+        // billed as it). Without this row it fell to `deepseek*`: a 65,536 window and no reasoning,
+        // on a reasoning model with a 1M window.
+        pattern: "deepseek-flash*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_048_576,
+            maxOutput: 393_216,
+        },
+        note: "Window and output are the endpoint's published figures, not probed. Reasoning is billed to the output budget.",
+        verified: "2026-11-29 published by api.deepseek.com/models (DeepSeek-V4.1-Flash-1017)",
     },
     {
         pattern: "deepseek-v4-flash*",
