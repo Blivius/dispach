@@ -104,6 +104,22 @@ export function rateLimited(records: readonly ProxyRecord[]): boolean {
     )
 }
 
+/**
+ * A provider refusing for money: any 402 but OpenRouter's in-flight one (which `rateLimited` re-runs),
+ * and Anthropic's low-balance 400. Says nothing about the harness, and every later call is refused the
+ * same way, so it ends the arm rather than being scored. Matched on the status, not the wording:
+ * OpenRouter words it at least two ways ("Key limit exceeded", "requires more credits, or fewer
+ * max_tokens"), and a check on one wording scored a ZeroClaw arm's last 75 rows as empty replies.
+ */
+export function outOfCredit(records: readonly ProxyRecord[]): string | undefined {
+    const refused = records.find(
+        (r) =>
+            (r.status === 402 && !(r.responseTail ?? "").includes("in_flight_budget_exhausted")) ||
+            (r.status === 400 && (r.responseTail ?? "").includes("credit balance is too low")),
+    )
+    return refused?.responseTail?.slice(0, 200)
+}
+
 /** One task, start to finish, with 429 re-runs. `reset` and `records` are the run's world and log. */
 export async function runTask(options: {
     readonly harness: Harness
@@ -138,6 +154,11 @@ export async function runTask(options: {
         }
         const wallMs = Date.now() - started
         const records = options.takeRecords()
+        const refused = outOfCredit(records)
+        if (refused !== undefined)
+            throw new Error(
+                `${model.key}: the provider refused for credit, so ${task.id} r${repeat} is not scored and the arm stops:\n${refused}\n  hint: top up or raise the key's limit, then rerun the arm; its rows so far are kept.`,
+            )
         const state = server.state()
         const failure = errored
             ? `harness error: ${detail.slice(0, 300)}`
