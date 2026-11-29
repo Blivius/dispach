@@ -28,7 +28,8 @@ import { estimateMessageTokens } from "../../context/tokens.ts"
 import { typeWords } from "../json-schema.ts"
 import { renderTrusted } from "../trust.ts"
 import type { FieldError, JsonSchemaNode, ToolIntent, ToolResult, ToolSpec } from "../types.ts"
-import type { ParsedOutput, StreamFilter, ToolDialect } from "./dialect.ts"
+import type { ParsedOutput, StepOutput, StreamFilter, ToolDialect } from "./dialect.ts"
+import { parseNative } from "./native.ts"
 import { renderNotEnabledText } from "./not-enabled.ts"
 
 /** Opens a multi-line value. */
@@ -1006,6 +1007,57 @@ function renderObservationText(result: ToolResult): string {
     return `OBSERVATION ${result.slug} — ${state}\n${renderTrusted(result)}`
 }
 
+/**
+ * A step's text with any structured calls appended as the NLT blocks they stand for.
+ *
+ * An NLT request declares no tools, and some endpoints return `tool_calls` anyway: Mistral's API
+ * turns the model's own call tokens into structured calls whatever the request said. Read as text
+ * only, the call was dropped and the turn ended as an empty reply with nothing reported — Mistral
+ * Large 4 scored 18/125 on the harness benchmark that way, with the right tool and arguments in
+ * nearly every one. Writing the calls as blocks keeps the protocol text: the replay shows the model
+ * an ACTION block, never a call shape it was not taught. Arguments are read by `parseNative`, so a
+ * document that is not JSON earns the repair instead of running a tool with nothing.
+ *
+ * `text` is what the parser reads and holds only the readable calls; `replay` also writes an
+ * unreadable one, its arguments verbatim. The repair follows the replayed call, and a call with
+ * nothing in it was an empty assistant message, which Mistral refuses with a 400 ("must have either
+ * content or tool_calls") — the turn failed on the repair meant to rescue it.
+ */
+function withStructuredCalls(output: StepOutput): {
+    readonly text: string
+    readonly replay: string
+    readonly malformed?: readonly FieldError[]
+} {
+    if (output.calls.length === 0) return { text: output.text, replay: output.text }
+    const blocks: string[] = []
+    const replayed: string[] = []
+    const malformed: FieldError[] = []
+    for (const call of output.calls) {
+        const read = parseNative({ text: "", calls: [call] })
+        const intent = read.intents[0]
+        if (intent === undefined) {
+            malformed.push(...(read.malformed ?? []))
+            replayed.push(
+                `ACTION: ${call.name.trim() || "(unnamed)"}\narguments: ${HEREDOC_OPEN}\n${call.arguments}\n${HEREDOC_CLOSE}\nEND`,
+            )
+            continue
+        }
+        const fields = Object.entries(intent.args).map(([key, value]) => {
+            const text = typeof value === "string" ? value : JSON.stringify(value)
+            return text.includes("\n")
+                ? `${key}: ${HEREDOC_OPEN}\n${text}\n${HEREDOC_CLOSE}`
+                : `${key}: ${text}`
+        })
+        const block = [`ACTION: ${intent.slug}`, ...fields, "END"].join("\n")
+        blocks.push(block)
+        replayed.push(block)
+    }
+    const join = (parts: readonly string[]) =>
+        [output.text.trimEnd(), ...parts].filter((part) => part !== "").join("\n\n")
+    const written = { text: join(blocks), replay: join(replayed) }
+    return malformed.length === 0 ? written : { ...written, malformed }
+}
+
 export const nltDialect: ToolDialect = {
     id: "nlt",
 
@@ -1026,15 +1078,20 @@ export const nltDialect: ToolDialect = {
     // text-dialect body is byte-for-byte what it was before native existed.
     requestTools: () => undefined,
 
-    // `parseNlt` keeps its string signature: it is a text parser, and giving it the envelope would
-    // imply it might read the other half. It never does.
-    parse: (output) => parseNlt(output.text),
+    // `parseNlt` keeps its string signature: it is a text parser. Structured calls reach it as the
+    // blocks they stand for (`withStructuredCalls`), so the parse and the replay read the same text.
+    parse(output) {
+        const written = withStructuredCalls(output)
+        const parsed = parseNlt(written.text)
+        if (written.malformed === undefined) return parsed
+        return { ...parsed, malformed: [...(parsed.malformed ?? []), ...written.malformed] }
+    },
 
     createStreamFilter: createNltStreamFilter,
 
     // The *raw* text, blocks and all, so the next call sees the call it made rather than a
     // cleaned-up version that no longer explains the observation following it.
-    renderCall: (output) => ({ role: "assistant", content: output.text }),
+    renderCall: (output) => ({ role: "assistant", content: withStructuredCalls(output).replay }),
 
     renderObservation(results) {
         const body = results.map(renderObservationText).join("\n\n")

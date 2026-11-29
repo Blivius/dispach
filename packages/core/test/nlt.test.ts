@@ -559,6 +559,43 @@ describe("observations and repairs", () => {
         })
     })
 
+    test("a structured call the endpoint sent unasked is read, and replayed as a block", () => {
+        // Mistral's API returns `tool_calls` with no `tools` in the request. Read as text only, this
+        // step was an empty reply and the turn ended with the call dropped and nothing reported.
+        const output: StepOutput = {
+            text: "",
+            calls: [
+                {
+                    id: "uRuYioxWL",
+                    name: "bench__read_file",
+                    arguments: '{"path": "notes/meeting.md", "lines": ["a", "b"]}',
+                },
+            ],
+        }
+        const parsed = nltDialect.parse(output)
+        expect(parsed.malformed).toBeUndefined()
+        expect(parsed.intents.map((intent) => intent.slug)).toEqual(["bench__read_file"])
+        expect(parsed.intents[0]?.args).toEqual({ path: "notes/meeting.md", lines: '["a","b"]' })
+        // The replay is the block the parse read, so the model sees the protocol it was taught.
+        expect(nltDialect.renderCall(output).content).toBe(
+            'ACTION: bench__read_file\npath: notes/meeting.md\nlines: ["a","b"]\nEND',
+        )
+    })
+
+    test("an unasked structured call whose arguments are not JSON earns the repair", () => {
+        const output: StepOutput = {
+            text: "",
+            calls: [{ id: "c1", name: "now", arguments: '{"tz": "UTC' }],
+        }
+        const parsed = nltDialect.parse(output)
+        expect(parsed.intents).toEqual([])
+        expect(parsed.malformed?.length).toBe(1)
+        // The repair follows this message, and an empty one is refused outright by Mistral's API.
+        expect(nltDialect.renderCall(output).content).toBe(
+            'ACTION: now\narguments: <<<\n{"tz": "UTC\n>>>\nEND',
+        )
+    })
+
     test("nothing is added to the request — the protocol is the text", () => {
         expect(nltDialect.requestTools([SPEC])).toBeUndefined()
     })
