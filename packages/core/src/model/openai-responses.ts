@@ -175,9 +175,31 @@ const INCOMPLETE: Record<string, string> = {
     content_filter: "content_filter",
 }
 
-/** Responses API events as `ChatChunk`s. A tool call is emitted whole, at its `output_item.done`. */
+/**
+ * Responses API events as `ChatChunk`s. A tool call is emitted whole, at its `output_item.done`.
+ *
+ * One reply can arrive as several text parts — separate `message` items, or separate content and
+ * summary parts — and a delta does not carry the break between them. Concatenated bare, a sentence
+ * and the NLT block after it became `…the notes.ACTION: read_file`: `ACTION:` mid-line, refused,
+ * repaired into the same shape, and a model that called correctly every time scored 44/125. So a
+ * new part opens with a paragraph break, per stream, once something has already been written to it.
+ */
 export async function* responsesChunks(events: AsyncIterable<SSEEvent>): AsyncIterable<ChatChunk> {
     let called = false
+    const lastPart: Record<"text" | "reasoning", string | undefined> = {
+        text: undefined,
+        reasoning: undefined,
+    }
+    const separated = (
+        stream: "text" | "reasoning",
+        payload: Record<string, unknown>,
+        delta: string,
+    ) => {
+        const part = `${String(payload.item_id ?? payload.output_index ?? "")}:${String(payload.content_index ?? payload.summary_index ?? "")}`
+        const previous = lastPart[stream]
+        lastPart[stream] = part
+        return previous !== undefined && previous !== part ? `\n\n${delta}` : delta
+    }
     for await (const event of events) {
         const data = event.data.trim()
         if (data === "" || data === "[DONE]") continue
@@ -190,12 +212,15 @@ export async function* responsesChunks(events: AsyncIterable<SSEEvent>): AsyncIt
         switch (payload.type) {
             case "response.output_text.delta":
                 if (typeof payload.delta === "string" && payload.delta !== "")
-                    yield { type: "text", delta: payload.delta }
+                    yield { type: "text", delta: separated("text", payload, payload.delta) }
                 break
             case "response.reasoning_summary_text.delta":
             case "response.reasoning_text.delta":
                 if (typeof payload.delta === "string" && payload.delta !== "")
-                    yield { type: "reasoning", delta: payload.delta }
+                    yield {
+                        type: "reasoning",
+                        delta: separated("reasoning", payload, payload.delta),
+                    }
                 break
             case "response.output_item.done": {
                 const item = (payload.item ?? {}) as Record<string, unknown>
@@ -237,11 +262,15 @@ export async function* responsesChunks(events: AsyncIterable<SSEEvent>): AsyncIt
                     String(error.message ?? ""),
                 )
             }
-            case "error":
+            case "error": {
+                // The code is nested (`{type: "error", error: {code, message}}`); read flat, the plan's
+                // usage limit arrived as `server_error`, a 500 no fallback recognised.
+                const error = (payload.error ?? payload) as Record<string, unknown>
                 throw new ResponsesStreamFailure(
-                    String(payload.code ?? "server_error"),
-                    String(payload.message ?? ""),
+                    String(error.code ?? "server_error"),
+                    String(error.message ?? ""),
                 )
+            }
             default:
                 // Lifecycle events (`created`, `in_progress`, `metadata`, item and part bookkeeping).
                 break

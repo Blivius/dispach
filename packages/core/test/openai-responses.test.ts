@@ -16,6 +16,7 @@ import {
     type ChatRequest,
     type ModelTransport,
     OPENAI_RESPONSES_TRANSPORT,
+    parseNlt,
     planCredentials,
     Runtime,
     readPlanFile,
@@ -146,6 +147,34 @@ describe("the stream", () => {
         ])
     })
 
+    test("a sentence and an NLT block sent as two parts stay on separate lines", async () => {
+        // Measured on gpt-6.1-terra over the plan: the narration and the ACTION block arrive as two
+        // message items. Joined bare, `ACTION:` landed mid-line and every call was refused.
+        const part = (item_id: string, delta: string) => ({
+            type: "response.output_text.delta",
+            item_id,
+            content_index: 0,
+            delta,
+        })
+        const chunks = await collect(
+            responsesChunks(
+                sse([
+                    part("msg_1", "I'll check the "),
+                    part("msg_1", "meeting notes."),
+                    part("msg_2", "ACTION: bench__read_file\npath: notes/meeting.md\nEND"),
+                    { type: "response.completed", response: {} },
+                ]),
+            ),
+        )
+        const text = chunks.map((chunk) => (chunk.type === "text" ? chunk.delta : "")).join("")
+        expect(text).toBe(
+            "I'll check the meeting notes.\n\nACTION: bench__read_file\npath: notes/meeting.md\nEND",
+        )
+        const parsed = parseNlt(text)
+        expect(parsed.malformed).toBeUndefined()
+        expect(parsed.intents.map((intent) => intent.slug)).toEqual(["bench__read_file"])
+    })
+
     test("an output limit is `length`, so the loop says the reply was cut", async () => {
         const chunks = await collect(
             responsesChunks(
@@ -258,6 +287,34 @@ describe("plan refusals move to a fallback", () => {
         expect(calls.length).toBe(1)
         expect(fallbackReason(error)).toBe("model_plan_unavailable")
         expect((error as { hint?: string }).hint).toContain("chatgpt.com/settings/usage")
+    })
+
+    test("the same limit arriving inside a 200 stream is recognised too", async () => {
+        // Measured over the plan: the limit came as an in-stream `error` event with its code nested
+        // under `error`, and was reported as a 500 server_error that no fallback took over from.
+        const calls: Record<string, unknown>[] = []
+        const event = {
+            type: "error",
+            sequence_number: 3,
+            error: {
+                type: "invalid_request_error",
+                code: "subscription_sharing_usage_limit_exceeded",
+                message: "The ChatGPT user has reached their Subscription Sharing usage limit.",
+            },
+        }
+        const error = await failure(
+            provider(
+                () =>
+                    new Response(`data: ${JSON.stringify(event)}\n\n`, {
+                        status: 200,
+                        headers: { "content-type": "text/event-stream" },
+                    }),
+                true,
+                calls,
+            ).chat(request, signal),
+        )
+        expect(calls.length).toBe(1)
+        expect(fallbackReason(error)).toBe("model_plan_unavailable")
     })
 })
 
