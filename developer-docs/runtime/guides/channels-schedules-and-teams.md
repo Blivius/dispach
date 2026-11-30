@@ -19,6 +19,8 @@ Schedules support cron, interval, and one-shot triggers. Named time zones and da
 
 Validate a schedule through the CLI or configuration API before relying on it. The same parser runs for validation and execution, so an invalid cron expression cannot pass one path and fail the other.
 
+How a schedule is armed, advanced and delivered, including what happens across a restart or a daylight-saving change, is in [Schedules](../concepts/schedules.md).
+
 ## Teams and handoffs
 
 Work moves between agents three ways:
@@ -28,5 +30,7 @@ Work moves between agents three ways:
 - **`ask_agent`** puts a free-form question to another agent the same person owns, when both declare `delegation.ask`. It is one hop: the asked turn cannot hand off or ask in turn.
 
 None of these fences the receiving turn's input. Fencing, and a turn that starts tainted so the write gate applies from step one, belong to a message sent over HTTP with `from.kind: "agent"`. Persist handoff and turn identifiers when a product needs to show work across agents.
+
+The mechanism behind each path, its session keys, what memory the receiving turn may read, and the events it emits are in [Multi-agent work](../concepts/multi-agent.md).
 
 For an embeddable product, prefer HTTP and the typed client as the ownership boundary. A channel adapter should remain a transport, not the place where agent state or business authorization lives.
