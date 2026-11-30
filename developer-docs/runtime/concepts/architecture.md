@@ -2,15 +2,21 @@
 
 Dispach keeps the agent harness independent from its transports and optional integrations.
 
-```text
-channel | HTTP API | schedule
-              |
-              v
-       core agent harness
- context -> model -> tools -> observation
-              |
-              v
-       store and outbox
+```mermaid
+flowchart TD
+    channel[Channel message] --> resolve
+    api[HTTP API request] --> resolve
+    schedule[Schedule fires] --> resolve
+    resolve[Resolve agent, session and phase] --> assemble[Assemble context]
+    assemble --> model[Model call]
+    model --> parse[Parse, coerce and validate tool calls]
+    parse -->|tool calls| tools[Execute tools]
+    tools --> observe[Observe results]
+    observe -->|over threshold| compact[Compaction ladder]
+    observe --> model
+    compact --> model
+    parse -->|final answer| outbox[Deliver through the idempotent outbox]
+    outbox --> persist[Persist turn and messages]
 ```
 
 ## Package boundaries
@@ -26,6 +32,7 @@ channel | HTTP API | schedule
 | `packages/tools-*` | Optional tool providers: system (shell and files), web, Composio, and MCP |
 | `packages/model-*` | Model transports beyond chat completions, such as Bedrock Converse |
 | `packages/media-*` | Media providers beyond the built-in OpenAI one, such as AWS |
+| `packages/trace-otlp` | Every turn as an OpenTelemetry trace, sent over OTLP/HTTP |
 | `packages/control` | Separate container lifecycle control plane, licensed FSL-1.1-ALv2 rather than Apache-2.0, and not part of the npm package or image |
 
 Core imports no sibling packages. This keeps the embedder-facing harness usable without the CLI, server, or provider implementations.

@@ -1,5 +1,7 @@
+import { remarkMdxMermaid } from "fumadocs-core/mdx-plugins"
 import { type LoaderOutput, loader, type Page } from "fumadocs-core/source"
 import { metaSchema, pageSchema } from "fumadocs-core/source/schema"
+import { applyMdxPreset } from "fumadocs-mdx/config"
 import { defineDocs } from "fumadocs-mdx/macro"
 import { z } from "zod"
 import { openapi } from "./openapi"
@@ -20,6 +22,11 @@ const docs = defineDocs({
             "reference/**/*.md",
             "!**/SUMMARY.md",
         ],
+        // ```mermaid blocks become <Mermaid />, ahead of the defaults so code highlighting never sees
+        // them. A collection's mdxOptions replace the defaults, so they are re-applied through the preset.
+        mdxOptions: applyMdxPreset({
+            remarkPlugins: (defaults) => [remarkMdxMermaid, ...defaults],
+        }),
         schema: ({ source }) => {
             const defaultTitle = firstHeading(source)
             return pageSchema.extend({
