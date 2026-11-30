@@ -279,6 +279,38 @@ for (const [path, operations] of Object.entries(openapi.paths)) {
     }
 }
 
+// Vercel builds only what `.vercelignore` lets through, so a file the site reads from outside `site/`
+// and `developer-docs/` builds locally and fails the deploy (the specs and `evals/models.json` did).
+// Every such file needs its own `!path` line: the relative imports in the site's source, the specs,
+// and the decisions log `specs.ts` reads.
+const allowed = new Set(
+    readFileSync(join(ROOT, ".vercelignore"), "utf8")
+        .split("\n")
+        .filter((line) => line.startsWith("!"))
+        .map((line) => line.slice(1).trim()),
+)
+const siteSources = (directory: string): string[] =>
+    readdirSync(directory, { recursive: true, encoding: "utf8" })
+        .filter(
+            (name) => /\.tsx?$/.test(name) && !/(^|\/)(node_modules|\.next|\.source)\//.test(name),
+        )
+        .map((name) => join(directory, name))
+const needed = new Set(["docs/00-DECISIONS.md", ...SPECS.map((name) => `docs/${name}.md`)])
+for (const file of ["lib", "app", "components"].flatMap((d) =>
+    siteSources(join(ROOT, "site", d)),
+)) {
+    for (const match of readFileSync(file, "utf8").matchAll(/from "(\.{1,2}\/[^"]+)"/g)) {
+        const target = relative(ROOT, resolve(dirname(file), match[1] ?? ""))
+        if (target.startsWith("site/") || target.startsWith("developer-docs/")) continue
+        needed.add(extname(target) === "" ? `${target}.ts` : target)
+    }
+}
+for (const path of needed)
+    if (!allowed.has(path))
+        failures.push(
+            `the site reads ${path}, which .vercelignore keeps out of the deploy: add !${path}`,
+        )
+
 if (failures.length > 0) {
     process.stderr.write(
         `developer documentation failed ${failures.length} check(s):\n${failures
