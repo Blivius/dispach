@@ -19,12 +19,31 @@ import type { AnyEvent, Runtime, TurnAdmission } from "@dispach/core"
 import { newTurnId } from "@dispach/core"
 import { bearerFromProtocols, PROTOCOL, withBearerHeader } from "./auth.ts"
 import {
+    can,
+    isScoped,
     type Principal,
     reachesAgent,
     reachesEventSession,
+    reachesSession,
     senderFor,
     sessionFor,
 } from "./principal.ts"
+
+/**
+ * A frame this credential may not send: the socket's copy of `forbidden` (respond.ts), the `403` the
+ * same request gets over HTTP. Starting or stopping a turn needs `chat` on both surfaces; without this
+ * a key minted read-only could do over the socket what `POST /messages` refuses it.
+ */
+const capabilityRefusal = (what: string) =>
+    JSON.stringify({
+        type: "ws.error",
+        error: {
+            code: "capability_required",
+            message: `This credential cannot ${what}.`,
+            hint: 'The key is scoped, and "chat" is not among its capabilities. GET /v1/keys shows what each key may do; mint another with POST /v1/keys, or use the server token. An unscoped key has all of them.',
+            field: "scope.can",
+        },
+    })
 
 /** Per-connection state, handed to the socket by `Bun.serve`'s upgrade. */
 export interface WsSession {
@@ -344,21 +363,69 @@ export function attachWebSocket(
                 }
 
                 if (frame.type === "stop") {
-                    const controller =
-                        frame.turnId === undefined ? undefined : running.get(frame.turnId)
-                    controller?.abort()
-                    ws.send(
-                        JSON.stringify({
-                            type: "ws.stopping",
-                            turnId: frame.turnId ?? null,
-                            found: controller !== undefined,
-                        }),
+                    if (!can(ws.data.principal, "chat")) {
+                        ws.send(capabilityRefusal("stop a turn"))
+                        return
+                    }
+                    const turnId = frame.turnId
+                    const principal = ws.data.principal
+                    const agent = runtime
+                        .list()
+                        .find((candidate) => candidate.id === ws.data.agentId)
+                    /**
+                     * The reach `POST …/turns/:turnId/stop` applies (`outsideTurn` in handler.ts). The
+                     * running map is shared by every agent in the process, so without this a stop frame
+                     * aborted any turn whose id it named, and `found` confirmed the id existed. A turn
+                     * out of scope answers `found: false`, exactly like one that does not exist; a scoped
+                     * key reaches only turns whose row says they are in its sessions (fail-closed while
+                     * the row is not yet written, as over HTTP).
+                     */
+                    const answer = (reachable: boolean): void => {
+                        const controller =
+                            reachable && turnId !== undefined ? running.get(turnId) : undefined
+                        controller?.abort()
+                        ws.send(
+                            JSON.stringify({
+                                type: "ws.stopping",
+                                turnId: turnId ?? null,
+                                found: controller !== undefined,
+                            }),
+                        )
+                    }
+                    // An unscoped caller reaches every turn and is answered in the same tick, as before;
+                    // only a scoped one waits for the store.
+                    if (!isScoped(principal) || turnId === undefined) {
+                        answer(turnId !== undefined)
+                        return
+                    }
+                    Promise.resolve(agent?.store.turns.get(turnId)).then(
+                        (record) =>
+                            answer(
+                                record !== undefined &&
+                                    reachesSession(principal, record.sessionKey),
+                            ),
+                        (error: unknown) => {
+                            process.stderr.write(
+                                `internal: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
+                            )
+                            ws.send(
+                                JSON.stringify({
+                                    type: "ws.error",
+                                    code: "internal_error",
+                                    message: "The turn could not be read.",
+                                }),
+                            )
+                        },
                     )
                     return
                 }
 
                 if (frame.type !== "message") {
                     ws.send(JSON.stringify({ type: "ws.error", code: "unknown_frame_type" }))
+                    return
+                }
+                if (!can(ws.data.principal, "chat")) {
+                    ws.send(capabilityRefusal("send a message"))
                     return
                 }
 
@@ -382,6 +449,25 @@ export function attachWebSocket(
                 // unless the agent has a token budget to read, so `ws.accepted` still arrives in the
                 // same tick as the frame for every agent that had no limits before they existed.
                 const requested = frame.sessionKey ?? "api:default"
+                /**
+                 * The session the frame names, checked as `POST /messages` checks its body's key
+                 * (`outsideSession` in handler.ts). Only the `sessions.scope` path below ever looked at
+                 * reach, and only at the key it resolved to, so on a `channel-peer` agent a key scoped
+                 * to `team_42:` could write into `team_7:`. Out of scope reads as not found.
+                 */
+                if (!reachesSession(ws.data.principal, requested)) {
+                    ws.send(
+                        JSON.stringify({
+                            type: "ws.error",
+                            error: {
+                                code: "session_not_found",
+                                message: `No session "${requested}".`,
+                                hint: "Check the id — it is case-sensitive, and a session key includes its channel segment.",
+                            },
+                        }),
+                    )
+                    return
+                }
                 const run = (admission: TurnAdmission & { ok: true }, sessionKey: string): void => {
                     const turnId = newTurnId()
                     const controller = new AbortController()
