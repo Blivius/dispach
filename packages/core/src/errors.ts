@@ -851,7 +851,7 @@ export function privateMemoryRefused(): ToolError {
     return new ToolError({
         code: "memory_private_refused",
         message:
-            "This conversation cannot write to your private memory: it is a room or a stand-in, and private notes are for the person you work for.",
+            "This conversation cannot write to your private memory: it is a room, a group chat or a stand-in, and private notes are for the person you work for.",
         hint: "Nothing was saved. If it is worth keeping, say so in the reply and let the person you work for save it in their own conversation. A team note goes to the space through the space writer.",
     })
 }
@@ -860,7 +860,7 @@ export function memoryForgetRefused(): ToolError {
     return new ToolError({
         code: "memory_forget_refused",
         message:
-            "This conversation cannot change your private memory: it is a room or a stand-in, and private notes are for the person you work for.",
+            "This conversation cannot change your private memory: it is a room, a group chat or a stand-in, and private notes are for the person you work for.",
         hint: "Nothing was deleted. The person you work for can ask for it in their own conversation; a person's shared notes are deleted with DELETE /v1/memory/notes/:id.",
     })
 }

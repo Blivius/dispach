@@ -358,6 +358,11 @@ export interface AgentSendOptions {
      */
     readonly peerAsk?: { readonly askedBy: string }
     /**
+     * Said in a channel group (`RawInbound.group`). Read like a room turn: other people are present,
+     * so private memory is neither carried, recalled nor written, and the group keeps its own session.
+     */
+    readonly group?: boolean
+    /**
      * `sessionKey` is final: a surface already ran `resolveSessionKey` and chose what to do with the
      * answer — the server keeps the requested key when the resolved one is outside a caller's reach.
      */
@@ -365,7 +370,10 @@ export interface AgentSendOptions {
 }
 
 /** What `resolveSessionKey` reads off a turn: the same fields `send` takes. */
-export type SessionTurn = Pick<AgentSendOptions, "from" | "participant" | "source" | "peerAsk">
+export type SessionTurn = Pick<
+    AgentSendOptions,
+    "from" | "participant" | "source" | "peerAsk" | "group"
+>
 
 /**
  * Channel segments whose keys are never moved into a person's conversation: a room is several people,
@@ -1464,6 +1472,8 @@ export class Agent {
         // A peer agent, a peer ask and a schedule name their own sessions on purpose: a `shared:<key>`
         // schedule's key is whatever its author wrote, so the source decides, not the key.
         if (turn.peerAsk !== undefined || turn.from?.kind === "agent") return requested
+        // A group is several people, like a room: its turns are never one member's conversation.
+        if (turn.group === true) return requested
         if (turn.source?.startsWith("schedule:") === true) return requested
         const channel = requested.slice(0, Math.max(requested.indexOf(":"), 0))
         if (KEPT_CHANNELS.has(channel)) return requested
@@ -1754,7 +1764,12 @@ export class Agent {
                 : activateKnowledge(input, this.knowledge)
         const skills = child !== undefined ? [] : this.#activateSkills(input, history)
         const participant = options.participant ?? participantOf(options.from)
-        const plan = await this.#readPlan(options.from, participant, options.peerAsk !== undefined)
+        const plan = await this.#readPlan(
+            options.from,
+            participant,
+            options.peerAsk !== undefined,
+            options.group === true,
+        )
         // A peer ask is one hop: the asked agent answers and cannot hand the work on, to a peer or to
         // its own team, so `A ↔ B` delegation cannot loop however the two are configured.
         const slugs = this.tools.specs().map((spec) => spec.slug)
@@ -2814,14 +2829,17 @@ export class Agent {
         from: TurnSender | undefined,
         participant: ActingParticipant | null,
         peerAsk = false,
+        group = false,
     ): Promise<ReadPlan> {
         const conversations = this.store.conversations
         const room = from?.room
         // An unknown room reads as a room rather than a DM: the narrower plan, when the record is missing.
-        const conversation =
-            room === undefined || from === undefined
-                ? undefined
-                : { kind: (await conversations.get(room))?.kind ?? "room", authorId: from.id }
+        // A channel group has no room record and reads as one: the same people-are-present rule.
+        const conversation = group
+            ? { kind: "room" as const, authorId: participant?.id ?? "" }
+            : room === undefined || from === undefined
+              ? undefined
+              : { kind: (await conversations.get(room))?.kind ?? "room", authorId: from.id }
         const owner = (await conversations.assignment(this.id))?.participantId
         return readPlan({
             ...(participant?.onBehalfOf === undefined
