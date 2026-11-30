@@ -27,7 +27,7 @@ An accepted message answers `202` with the turn id and the key the turn runs in:
 
 With `stream: true` the same object arrives as the first SSE frame (`turn.accepted`) and the response carries the turn's events after it. A request that sends an `Idempotency-Key` header claims the key before the turn starts; a retry with the same key and the same text and session answers `200` with the first turn's id and `replayed: true`, and a retry with different content answers `409 idempotency_key_reused`. The rules are in [Errors](../reference/errors.md).
 
-Inside `Agent.send`, the turn row is written with status `running` before the model is called, so a turn is durable from the moment it starts rather than the moment it finishes. The turn then waits for any earlier turn in the same session to finish, since turns are serialised per session key.
+Inside `Agent.send`, the turn first waits for any earlier turn in the same session to finish, since turns are serialised per session key. Then its row is written with status `running`, before the model is called, so a turn is durable from the moment it starts rather than the moment it finishes. A key narrowed by scope that attaches while the turn is still queued gets `404 turn_not_found`, because the server cannot yet tell whose turn it is; [Turns and streaming](../http-api/turns-and-streaming.md) covers the workaround.
 
 Limits in the manifest bound steps, time, output and context. When a prompt approaches the window, the harness runs progressive compaction stages instead of one emergency summary, and keeps pinned instructions and the person's own requests through all of them. The stages, their thresholds and the checkpoint a reset leaves behind are on [Compaction and checkpoints](compaction-and-checkpoints.md).
 
@@ -81,7 +81,7 @@ A turn's status is `running` until it ends, then one of seven end reasons. The s
 
 ```mermaid
 stateDiagram-v2
-    [*] --> running : accepted, row written
+    [*] --> running : row written
     running --> final : model answered
     running --> max_steps : step budget spent
     running --> no_progress : repeated calls
