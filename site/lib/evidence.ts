@@ -98,7 +98,7 @@ export interface BenchEntry {
  * purpose: a few runs out of 125 is not a result.
  */
 export type Verdict = "ahead" | "tied" | "behind"
-function verdict(runtime: BenchCell, rivals: readonly BenchCell[]): Verdict {
+export function verdict(runtime: BenchCell, rivals: readonly BenchCell[]): Verdict {
     if (rivals.every((r) => runtime.low > r.high)) return "ahead"
     if (rivals.some((r) => r.low > runtime.high)) return "behind"
     return "tied"

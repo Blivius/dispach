@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { Mark } from "@/components/mark"
+import { COMPARISONS } from "@/lib/compare"
 import { evidence } from "@/lib/evidence"
 import { brand, docsRoute, paperUrl, parentCompany, repoUrl } from "@/lib/shared"
 
@@ -98,6 +99,16 @@ export function SiteFooter() {
                                     Claim register
                                 </Link>
                             </li>
+                            {Object.values(COMPARISONS).map((c) => (
+                                <li key={c.id}>
+                                    <Link
+                                        href={`/compare/${c.id}`}
+                                        className="hover:text-fd-foreground"
+                                    >
+                                        vs {c.name}
+                                    </Link>
+                                </li>
+                            ))}
                             <li>
                                 <Link
                                     href={`${docsRoute}/runtime/limits-and-evidence`}
