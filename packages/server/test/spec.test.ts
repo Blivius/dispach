@@ -22,7 +22,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { EVENT_TYPES } from "@dispach/core"
-import { phantomRoutes, undocumentedRoutes } from "../src/openapi.ts"
+import { DOCS, PATH_PARAMS, phantomRoutes, undocumentedRoutes } from "../src/openapi.ts"
 import { WEB_PATHS } from "../src/web.ts"
 import { cleanupWorkspaces, harness } from "./harness.ts"
 
@@ -234,6 +234,84 @@ describe("the routes match the spec", () => {
         })
         expect(undocumentedRoutes(refs)).toEqual([])
         expect(phantomRoutes(refs)).toEqual([])
+    })
+
+    /**
+     * Each route's declared query parameters, against the ones its handler reads, both ways.
+     *
+     * The document declared `types` on the turn stream and `sessionKey` on `/v1/events`, filters
+     * neither handler reads, so a client narrowing by them got everything and was told nothing; and
+     * it left eleven parameters the handlers do read undeclared. The scan reads each `router.add`
+     * call bounded by the next one or by the end of the enclosing function, plus any module function
+     * the route hands `context.url` to, so a helper such as `usageQuery` is seen through.
+     */
+    test("every query parameter a route reads is declared, and every declared one is read", () => {
+        const handler = readFileSync(join(SERVER_SRC, "handler.ts"), "utf8")
+        const reads = (text: string): string[] => [
+            ...[...text.matchAll(/(?:searchParams|query)\.get\("([^"]+)"\)/g)].map(
+                (match) => match[1] ?? "",
+            ),
+            ...[...text.matchAll(/pageNumber\([^,]+,\s*"([^"]+)"\)/g)].map(
+                (match) => match[1] ?? "",
+            ),
+        ]
+        const helper = (name: string): string => {
+            const start = handler.indexOf(`\nfunction ${name}(`)
+            return start < 0 ? "" : handler.slice(start, handler.indexOf("\n}\n", start))
+        }
+        const registrations = [...handler.matchAll(/router\.add\(\s*"([A-Z]+)",\s*"([^"]+)"/g)]
+        const wrong: string[] = []
+        registrations.forEach((match, index) => {
+            const key = `${match[1]} ${match[2]}`
+            const doc = DOCS[key]
+            if (doc === undefined) return
+            const start = match.index ?? 0
+            const ends = [registrations[index + 1]?.index, handler.indexOf("\n}\n", start)]
+            const end = Math.min(...ends.filter((at): at is number => at !== undefined && at >= 0))
+            const body = handler.slice(start, end)
+            const helpers = [...body.matchAll(/\b([A-Za-z]+)\(context\.url\b/g)].map((call) =>
+                helper(call[1] ?? ""),
+            )
+            const read = new Set([...reads(body), ...helpers.flatMap(reads)])
+            const declared = new Set((doc.query ?? []).map((entry) => entry.name))
+            for (const name of read) if (!declared.has(name)) wrong.push(`${key}: reads ?${name}`)
+            for (const name of declared)
+                if (!read.has(name)) wrong.push(`${key}: declares ?${name}`)
+        })
+        expect(wrong).toEqual([])
+    })
+
+    /**
+     * An example is the first thing a reader copies, so one the server would refuse is worse than
+     * none. Parsed with the route's own body schema; a body without an example fails too.
+     */
+    test("every request body has an example, and the body schema accepts it", () => {
+        const wrong: string[] = []
+        for (const [key, doc] of Object.entries(DOCS)) {
+            if (doc.body === undefined) {
+                if (doc.example !== undefined) wrong.push(`${key}: an example and no body`)
+                continue
+            }
+            if (doc.example === undefined) {
+                wrong.push(`${key}: no example`)
+                continue
+            }
+            const parsed = doc.body.safeParse(doc.example)
+            if (!parsed.success) {
+                const issue = parsed.error.issues[0]
+                wrong.push(`${key}: ${issue?.path.join(".")} ${issue?.message}`)
+            }
+        }
+        expect(wrong).toEqual([])
+    })
+
+    test("every path parameter is described", () => {
+        const names = new Set(
+            [...codeRoutes()].flatMap((route) =>
+                [...route.matchAll(/:([A-Za-z0-9_]+)/g)].map((match) => match[1] ?? ""),
+            ),
+        )
+        expect([...names].filter((name) => PATH_PARAMS[name] === undefined)).toEqual([])
     })
 
     test("no route validates its own request body by hand", () => {

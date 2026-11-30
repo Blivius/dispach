@@ -30,7 +30,7 @@
  * Shape is checked once, here. Meaning is checked once, wherever the meaning lives.
  */
 
-import { type ErrorDetail, nearest, SENDER_KINDS } from "@dispach/core"
+import { type ErrorDetail, nearest, ScheduleSchema, SENDER_KINDS } from "@dispach/core"
 import { z } from "zod"
 
 /**
@@ -725,11 +725,14 @@ export const SecretsBody = z.object({
 
 /** One `ErrorDetail` from core. */
 const ErrorDetailFields = {
-    code: z.string(),
-    message: z.string(),
-    hint: z.string(),
-    field: z.string().optional(),
-    detail: z.string().optional(),
+    code: annotate(z.string(), "Stable, machine-readable. Branch on this, never on `message`."),
+    message: annotate(z.string(), "What went wrong, for a person. Wording may change."),
+    hint: annotate(z.string(), "What to do about it. Always present."),
+    field: annotate(
+        z.string().optional(),
+        "The request field at fault, as a dotted path, when one is.",
+    ),
+    detail: annotate(z.string().optional(), "Extra context, such as a provider's own words."),
 }
 
 /**
@@ -762,15 +765,24 @@ export const Ready = z.looseObject({
 })
 
 export const MessageAccepted = z.looseObject({
-    turnId: z.string(),
-    sessionKey: z.string(),
+    turnId: annotate(
+        z.string(),
+        "The turn's id. Keep it: the stream, the stored row and stop all take it.",
+    ),
+    sessionKey: annotate(
+        z.string(),
+        "The conversation the turn ran in, after `sessions.scope` resolved the key sent.",
+    ),
     /** Only on the `200` an `Idempotency-Key` replay answers. */
     replayed: z.literal(true).optional(),
 })
 
 export const TurnStopAccepted = z.looseObject({
     turnId: z.string(),
-    stopping: z.literal(true),
+    stopping: annotate(
+        z.literal(true),
+        "The abort was signalled; the turn ends with status `stopped` at its next check.",
+    ),
 })
 
 /** `TurnRecord` in core's store. */
@@ -778,26 +790,44 @@ export const TurnRecord = z.looseObject({
     turnId: z.string(),
     agentId: z.string(),
     sessionKey: z.string(),
-    status: z.string(),
-    source: z.string(),
-    input: z.string(),
-    text: z.string(),
-    reasoning: z.string(),
-    steps: z.number().int(),
-    promptTokens: z.number(),
-    outputTokens: z.number(),
-    cachedPromptTokens: z.number().optional(),
+    status: annotate(
+        z.string(),
+        "`running`, or how it ended: `final`, `max_steps`, `no_progress`, `truncated`, `stopped`, `timeout` or `error`.",
+    ),
+    source: annotate(z.string(), "Which surface started the turn, such as `api` or `ws`."),
+    input: annotate(z.string(), "The message as sent, before any framing."),
+    text: annotate(z.string(), "The reply. On a stopped turn, what was written before the stop."),
+    reasoning: annotate(z.string(), "The model's reasoning text, when the endpoint returned any."),
+    steps: annotate(z.number().int(), "Model calls the turn made."),
+    promptTokens: annotate(
+        z.number(),
+        "The last model call's prompt tokens. Steps share a growing prefix, so the last call's prompt is what the turn cost.",
+    ),
+    outputTokens: annotate(z.number(), "Output tokens, summed across every model call."),
+    cachedPromptTokens: annotate(
+        z.number().optional(),
+        "Of the last call's prompt tokens, those served from the endpoint's cache. Absent when the endpoint reported no figure, which is not the same as zero.",
+    ),
     cacheSource: z.string().optional(),
-    sender: z.string().optional(),
+    sender: annotate(
+        z.string().optional(),
+        "Who sent the input, when it was not the operator's own surface.",
+    ),
     senderName: z.string().optional(),
     senderKind: z.enum(SENDER_KINDS).optional(),
-    note: z.string().optional(),
-    errorCode: z.string().optional(),
+    note: annotate(z.string().optional(), "The `runtimeNote` the message carried."),
+    errorCode: annotate(
+        z.string().optional(),
+        "Set when the turn ended in an error: that error's `code`.",
+    ),
     errorMessage: z.string().optional(),
-    errorHint: z.string().optional(),
-    errorDetail: z.string().optional(),
+    errorHint: annotate(z.string().optional(), "What to do about the error."),
+    errorDetail: annotate(
+        z.string().optional(),
+        "The provider's own words, when the error carried them.",
+    ),
     startedAt: z.string(),
-    endedAt: z.string().optional(),
+    endedAt: annotate(z.string().optional(), "Absent while the turn runs."),
     durationMs: z.number().optional(),
 })
 
@@ -810,12 +840,21 @@ export const TurnPage = z.looseObject({
 /** `SessionRecord` in core's store: what `GET …/sessions/:key` answers. */
 export const SessionRecord = z.looseObject({
     agentId: z.string(),
-    sessionKey: z.string(),
-    channel: z.string(),
-    peerId: z.string(),
+    sessionKey: annotate(
+        z.string(),
+        "The conversation's key: `<channel>:<peer>` with an optional thread.",
+    ),
+    channel: annotate(z.string(), "The surface the conversation is on, from the key."),
+    peerId: annotate(z.string(), "Who it is with, in that channel's addressing."),
     thread: z.string().optional(),
-    phase: z.string().optional(),
-    recall: z.literal(false).optional(),
+    phase: annotate(
+        z.string().optional(),
+        "The conversation's current phase, when the agent declares phases.",
+    ),
+    recall: annotate(
+        z.literal(false).optional(),
+        "Present and false when the conversation is kept out of history recall.",
+    ),
     createdAt: z.string(),
     updatedAt: z.string(),
 })
@@ -870,11 +909,14 @@ export const RotateResult = z.looseObject({
 
 /** `OperatorKeyRecord` in core's store. Never a secret, except once in `KeyMinted`. */
 const OperatorKey = z.looseObject({
-    keyId: z.string(),
+    keyId: annotate(z.string(), "The key's id, for revoking it. Not the secret."),
     label: z.string(),
     createdAt: z.string(),
-    lastUsedAt: z.string().optional(),
-    revokedAt: z.string().optional(),
+    lastUsedAt: annotate(z.string().optional(), "When the key last authenticated a request."),
+    revokedAt: annotate(
+        z.string().optional(),
+        "Set once revoked; a revoked key answers 401 like a wrong one.",
+    ),
     scope: z
         .looseObject({
             agents: z.array(z.string()).optional(),
@@ -883,7 +925,10 @@ const OperatorKey = z.looseObject({
             participant: z.string().optional(),
         })
         .optional(),
-    expiresAt: z.string().optional(),
+    expiresAt: annotate(
+        z.string().optional(),
+        "When `scope.expiresIn` runs out. Absent means never.",
+    ),
 })
 
 export const KeyRecord = OperatorKey
@@ -929,23 +974,82 @@ export const ScheduleRecord = z.looseObject({
     expr: str,
     timezone: str.optional(),
     task: str,
-    deliverChannel: str.optional(),
+    deliverChannel: annotate(
+        str.optional(),
+        'With `deliverTo`, where the reply goes. Both absent means `deliver: "none"`.',
+    ),
     deliverTo: str.optional(),
-    sessionMode: str,
+    sessionMode: annotate(str, "`isolated`, or `shared:<key>`."),
     role: str.optional(),
     toolsAllow: strs.optional(),
     timeoutMs: z.number().optional(),
     maxSteps: z.number().optional(),
     enabled: z.boolean(),
-    origin: str,
-    anchorAt: str,
-    nextRunAt: str.optional(),
+    origin: annotate(
+        str,
+        "`manifest` or `api`. Only an `api` row can be changed or deleted over the API.",
+    ),
+    anchorAt: annotate(str, "The un-jittered occurrence `nextRunAt` belongs to."),
+    nextRunAt: annotate(
+        str.optional(),
+        "When it fires next, jitter included. Absent: never again (a spent one-shot).",
+    ),
     lastFiredAt: str.optional(),
-    lastStatus: str.optional(),
+    lastStatus: annotate(str.optional(), "How the last run ended: `ok`, `error` or `skipped`."),
     lastError: str.optional(),
     lastRunId: str.optional(),
-    runs: int,
+    runs: annotate(int, "How many times it has fired."),
 })
+/**
+ * `POST /schedules`: core's own `ScheduleSchema`, which `prepareScheduleWrite` parses, so the body
+ * the document describes is the one the write accepts. Only descriptions are added here; the types,
+ * the defaults and the strictness stay core's. The semantic checks (does `expr` parse, is
+ * `deliver.channel` this agent's) stay in core, as the module comment says.
+ */
+export const ScheduleBody = ScheduleSchema.extend({
+    id: ScheduleSchema.shape.id.meta({ description: "The schedule's id, unique on this agent." }),
+    kind: ScheduleSchema.shape.kind.meta({
+        description: "`cron` (an expression), `every` (a duration) or `at` (one instant).",
+    }),
+    expr: ScheduleSchema.shape.expr.meta({
+        description:
+            "cron: 5 or 6 fields (`0 9 * * 1-5`). every: a duration (`15m`, `2h`). at: an ISO 8601 instant, at most ten years ahead.",
+    }),
+    task: ScheduleSchema.shape.task.meta({
+        description: "The message the agent receives when the schedule fires.",
+    }),
+    deliver: ScheduleSchema.shape.deliver.meta({
+        description:
+            'Where the reply goes: `{channel, to}` with a channel id this agent declares, or `"none"` to leave it on the event stream.',
+    }),
+    session: ScheduleSchema.shape.session.meta({
+        description:
+            "`isolated` (the default) gives each firing a fresh session. `shared:<key>` makes every firing continue the session `<key>`. Any other value behaves as `isolated`.",
+    }),
+    role: ScheduleSchema.shape.role.meta({
+        description: "A model role declared under `model:` to run on instead of `main`.",
+    }),
+    tools: ScheduleSchema.shape.tools.meta({
+        description:
+            "`{allow: [...]}`: narrows the agent's catalogue for these runs, in the phase grammar (`slug`, `tag:read`, `*`).",
+    }),
+    timeoutMs: ScheduleSchema.shape.timeoutMs.meta({
+        description: "A run's time limit. Capped by the agent's `limits.turnTimeoutMs`.",
+    }),
+    maxSteps: ScheduleSchema.shape.maxSteps.meta({
+        description: "A run's step limit. Capped by the agent's `limits.maxSteps`.",
+    }),
+    enabled: ScheduleSchema.shape.enabled.meta({
+        description: "A disabled schedule is kept and listed, and never fires.",
+    }),
+    timezone: ScheduleSchema.shape.timezone.meta({
+        description: "IANA zone for a cron expression. Omitted: the server's `TZ`, then UTC.",
+    }),
+})
+
+/** `PATCH /schedules/:sid`: any subset, merged over the stored row and revalidated whole. */
+export const SchedulePatchBody = ScheduleBody.partial()
+
 export const ScheduleList = z.looseObject({ schedules: z.array(ScheduleRecord) })
 export const SchedulePreview = z.looseObject({
     kind: str,
@@ -1190,7 +1294,10 @@ export const SecretsWritten = z.looseObject({
 export const DeliveryAccepted = z.looseObject({
     sessionKey: str,
     key: str,
-    duplicate: z.boolean(),
+    duplicate: annotate(
+        z.boolean(),
+        "True when this `key` was already queued: nothing new was sent.",
+    ),
 })
 
 /** `PendingApproval` in `approvals.ts`. */

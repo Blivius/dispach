@@ -5426,8 +5426,12 @@ function usageQuery(
         }
     }
     const range: { from?: string; to?: string } = {}
-    for (const name of ["from", "to"] as const) {
-        const raw = url.searchParams.get(name)
+    // Each read spelled out, so `spec.test.ts` can see which parameters this route declares.
+    const bounds = [
+        ["from", url.searchParams.get("from")],
+        ["to", url.searchParams.get("to")],
+    ] as const
+    for (const [name, raw] of bounds) {
         if (raw === null) continue
         const time = Date.parse(raw)
         if (Number.isNaN(time)) {

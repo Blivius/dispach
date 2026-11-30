@@ -187,6 +187,7 @@ export {
     DEFAULT_MODEL_API,
     isReservedRole,
     MODEL_ROLES,
+    ScheduleSchema,
     SESSION_SCOPES,
 } from "./manifest/schema.ts"
 export {

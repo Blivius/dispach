@@ -118,7 +118,9 @@ import {
     ResolveResult,
     RotateBody,
     RotateResult,
+    ScheduleBody,
     ScheduleList,
+    SchedulePatchBody,
     SchedulePreview,
     ScheduleRecord,
     ScheduleRemoved,
@@ -173,9 +175,19 @@ const MEDIA: Readonly<Record<Media, { readonly type: string; readonly about: str
 }
 
 /** One line per route, plus its body when it reads one. The only hand-written half. */
-interface RouteDoc {
+export interface RouteDoc {
     readonly summary: string
+    /**
+     * What the summary has no room for: when to reach for the route, what it does not do, what to
+     * read next. Optional; the capability line is prepended to every operation regardless.
+     */
+    readonly description?: string
     readonly body?: z.ZodObject
+    /**
+     * One body a client could send. Required wherever `body` is, and parsed with `body` by
+     * `spec.test.ts`, so an example the server would refuse is a failing build rather than a page.
+     */
+    readonly example?: Readonly<Record<string, unknown>>
     /**
      * The status the route answers when it did what it was asked. `200` when omitted, and always
      * listed — it used to be inferred from `statuses`, which dropped a route's ordinary `200`
@@ -193,13 +205,48 @@ interface RouteDoc {
 }
 
 /**
+ * Each path parameter, described once. A route whose pattern names one missing here fails
+ * `spec.test.ts`, so a new parameter cannot reach the document undescribed.
+ */
+export const PATH_PARAMS: Readonly<Record<string, string>> = {
+    id: "The agent's id, as in its manifest.",
+    turnId: "A turn's id: the `turnId` from `POST /v1/agents/{id}/messages`, or from a listing.",
+    key: "A session key, percent-encoded (a key may contain `:`; it never needs a `/`).",
+    sid: "A schedule's id, as declared in the manifest or given when the API created it.",
+    file: "A workspace file's name as the manifest declares it, such as `SOUL.md`.",
+    channelId: "A channel's `id` from the manifest (not its type).",
+    agentId: "The agent the channel belongs to.",
+    approvalId: "The id carried by the `approval.requested` event.",
+    keyId: "The key's id from `POST /v1/keys` or `GET /v1/keys`; never the secret.",
+    webhookId: "The subscription's id from `POST /v1/webhooks`.",
+    participantId: "A participant's id, as registered with `POST /v1/participants`.",
+    conversationId: "A conversation's id from `POST /v1/conversations` or the listing.",
+    actionId: "A queued action's id from `GET /v1/actions`.",
+    noteId: "A memory note's id from `GET /v1/memory/notes`.",
+    projectId: "A project's id.",
+}
+
+/**
+ * What each capability is, for the line every operation's description opens with. The required
+ * capability is `Route.capability`, a field `router.add` cannot be called without.
+ */
+const CAPABILITY_LINE: Readonly<Record<string, string>> = {
+    open: "No credential needed.",
+    read: "Requires the `read` capability.",
+    chat: "Requires the `chat` capability.",
+    write: "Requires the `write` capability.",
+    admin: "Requires the `admin` capability.",
+    peer: "Requires the `peer` capability.",
+}
+
+/**
  * Keyed `METHOD path`, matching `Router.routes()` exactly.
  *
  * A missing entry is a **failing test**, not a blank page: `spec.test.ts` walks the router and
  * demands one. That is what keeps this honest without making it a second route list — it cannot
  * contain a route that does not exist (nothing would read it) and it cannot omit one that does.
  */
-const DOCS: Readonly<Record<string, RouteDoc>> = {
+export const DOCS: Readonly<Record<string, RouteDoc>> = {
     "GET /v1/health": {
         summary: "Liveness, the version, and how many agents are hosted.",
         responses: { 200: Health },
@@ -263,6 +310,15 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "Merge a bundle into the agent: memory note by note, knowledge kept or overwritten. Reloads when the carried file or knowledge changed, and restores everything if that reload refuses.",
         body: ImportBody,
+        example: {
+            bundle: {
+                version: 1,
+                agentId: "support",
+                exportedAt: "2026-11-30T09:00:00.000Z",
+                files: [{ path: "MEMORY.md", content: "# Memory\n\n- The launch is on Friday.\n" }],
+            },
+            mode: "skip",
+        },
         statuses: [
             {
                 code: 400,
@@ -291,6 +347,9 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "Replace one of the agent's declared workspace files; reload it, or diagnose it when it is not running.",
         body: WorkspaceFileBody,
+        example: {
+            content: "# Soul\n\nYou answer support questions for Acme, briefly and kindly.\n",
+        },
         statuses: [
             {
                 code: 400,
@@ -317,6 +376,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "Apply changed template variables: re-render the files nobody edited since they were rendered, then reload.",
         body: VarsBody,
+        example: { vars: { userName: "Alice" } },
         statuses: [
             { code: 200, when: "applied: `reload` says whether the agent was reloaded" },
             {
@@ -336,6 +396,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "Fetch the tool providers' catalogues and schemas now, and reload the agent only if what it serves changed.",
         body: ToolsRefreshBody,
+        example: { providers: ["composio"] },
         statuses: [
             { code: 200, when: "refreshed; reloaded now if what the agent serves changed" },
             {
@@ -391,6 +452,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "Create an agent, from answers or from a template, and adopt it into this host, live.",
         body: ProvisionBody,
+        example: { answers: { name: "support", preset: "openai" } },
         success: 201,
         responses: { 201: ProvisionResult },
         statuses: [
@@ -406,6 +468,11 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 201: WebhookCreated },
         summary: "Subscribe a URL to event types. The signing secret is returned once.",
         body: WebhookBody,
+        example: {
+            url: "https://example.com/hooks/dispach",
+            types: ["turn.end", "approval.requested"],
+            agents: ["support"],
+        },
         success: 201,
         statuses: [
             { code: 201, when: "created; `secret` is in this response and no other" },
@@ -419,6 +486,12 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 201: Participant },
         summary: "Register a human participant under the embedder's own id. No account is stored.",
         body: ParticipantBody,
+        example: {
+            id: "user:alice",
+            name: "Alice",
+            role: "member",
+            timezone: "Asia/Dhaka",
+        },
         success: 201,
         statuses: [{ code: 201, when: "registered, or updated if the id existed" }],
     },
@@ -434,6 +507,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 201: Conversation },
         summary: "Create a room or a DM among participants and agents (agent:<id>).",
         body: ConversationBody,
+        example: { kind: "room", members: ["user:alice", "agent:support"], title: "Launch" },
         success: 201,
         statuses: [
             { code: 201, when: "created" },
@@ -452,12 +526,18 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: Conversation },
         summary: "Add or remove members of a room.",
         body: MembersBody,
+        example: { add: ["user:bob"], remove: ["user:carol"] },
     },
     "POST /v1/conversations/:conversationId/messages": {
         responses: { 202: ConversationMessage },
         summary:
             "Post a human member's message. In a room only the mentioned agents answer; in a DM the agent always does. Their replies arrive as conversation.message.",
         body: ConversationMessageBody,
+        example: {
+            text: "Can you draft the release note?",
+            mentions: ["agent:support"],
+            authorId: "user:alice",
+        },
         success: 202,
         statuses: [
             { code: 202, when: "logged; the turns it starts run behind the response" },
@@ -467,12 +547,23 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
     "GET /v1/conversations/:conversationId/messages": {
         responses: { 200: ConversationLog },
         summary: "The conversation's log, oldest first, after a sequence number.",
+        query: [
+            {
+                name: "after",
+                about: "Return messages after this sequence number: the previous page's `nextAfter`. Default 0.",
+            },
+            {
+                name: "limit",
+                about: "How many to return, up to 500. Default 200.",
+            },
+        ],
     },
     "PUT /v1/participants/:participantId/presence": {
         responses: { 200: Participant },
         summary:
             "Push whether a person is there. In a DM between two people, an offline person's agent stands in for them.",
         body: PresenceBody,
+        example: { presence: "offline" },
         statuses: [{ code: 403, when: "a participant-bound key setting someone else's presence" }],
     },
     "POST /v1/memory/notes": {
@@ -480,6 +571,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "Add a note to a shared memory scope — the space, a person's owner scope, or a project. Agents recall it when a turn is about it.",
         body: NoteBody,
+        example: { scope: "space", text: "The launch is on Friday." },
         success: 201,
         statuses: [
             { code: 201, when: "saved" },
@@ -491,6 +583,12 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: NoteList },
         summary:
             "Every note in one shared scope, oldest first. An owner scope is readable by its owner.",
+        query: [
+            {
+                name: "scope",
+                about: "The scope to list: `space`, `owner:<participantId>`, `agents:<participantId>` or `project:<projectId>`. Required: anything else is 400 `memory_scope_invalid`.",
+            },
+        ],
     },
     "DELETE /v1/memory/notes/:noteId": {
         responses: { 200: Deleted },
@@ -509,6 +607,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: Project },
         summary: "Define a project, or replace which agents share its memory. An admin's act.",
         body: ProjectBody,
+        example: { name: "Apollo", agents: ["support", "research"] },
     },
     "DELETE /v1/projects/:projectId": {
         responses: { 200: Deleted },
@@ -519,17 +618,25 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "Name the one non-admin who may write the space. An agent named here saves its memory_write to the space.",
         body: SpaceWriterBody,
+        example: { writer: "user:alice" },
     },
     "GET /v1/actions": {
         responses: { 200: ActionList },
         summary:
             "Mutating calls stand-ins queued for their owners. A member-bound key sees its own.",
+        query: [
+            {
+                name: "status",
+                about: "Narrow to `pending`, `done`, `failed` or `denied`. Any other value lists every status.",
+            },
+        ],
     },
     "POST /v1/actions/:actionId": {
         responses: { 200: DeferredAction },
         summary:
             "Approve or decline a queued action. Approved, the exact call runs as the owner's agent and the outcome is posted in the DM.",
         body: DecisionBody,
+        example: { approve: true },
         statuses: [
             { code: 404, when: "no such action, or not this key's to decide" },
             { code: 409, when: "already decided" },
@@ -539,6 +646,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: Assignment },
         summary: "Record which member an agent works for. An admin participant's act.",
         body: AssigneeBody,
+        example: { participantId: "user:alice", channelIds: ["telegram"] },
     },
     "GET /v1/agents/:id/assignee": {
         responses: { 200: AssigneeRead },
@@ -564,11 +672,39 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "What every agent in scope cost, per model call, grouped by agent, model, day or sender.",
         statuses: [{ code: 400, when: "an unknown grouping or a date that does not parse" }],
+        query: [
+            {
+                name: "by",
+                about: "Comma-separated groupings from `agent`, `model`, `day`, `sender`. Default `agent,model`; `by=` (empty) gives one total.",
+            },
+            {
+                name: "from",
+                about: "ISO 8601 date or instant, inclusive.",
+            },
+            {
+                name: "to",
+                about: "ISO 8601 date or instant, exclusive: a month is `from=2026-09-01&to=2026-10-01`.",
+            },
+        ],
     },
     "GET /v1/agents/:id/usage": {
         responses: { 200: AgentUsage },
         summary: "What this agent cost, from the meter.",
         statuses: [{ code: 400, when: "an unknown grouping or a date that does not parse" }],
+        query: [
+            {
+                name: "by",
+                about: "Comma-separated groupings from `agent`, `model`, `day`, `sender`. Default `agent,model`; `by=` (empty) gives one total.",
+            },
+            {
+                name: "from",
+                about: "ISO 8601 date or instant, inclusive.",
+            },
+            {
+                name: "to",
+                about: "ISO 8601 date or instant, exclusive: a month is `from=2026-09-01&to=2026-10-01`.",
+            },
+        ],
     },
     "GET /v1/agents/:id/turns": {
         summary:
@@ -594,6 +730,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: SecretsWritten },
         summary: "Write the agent's credentials into its .env and apply them: reload or adopt.",
         body: SecretsBody,
+        example: { values: { OPENAI_API_KEY: "sk-your-key" } },
         statuses: [
             { code: 200, when: "written; `applied` says whether the agent is running on them" },
             { code: 400, when: "a variable the manifest does not read, or an empty value" },
@@ -609,11 +746,18 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
             { code: 409, when: "two sandbox directories declare this id" },
             { code: 501, when: "this server cannot delete agents" },
         ],
+        query: [
+            {
+                name: "confirm",
+                about: "The agent's id again. Required: a delete without it answers 400 and removes nothing.",
+            },
+        ],
     },
     "POST /v1/agents/:id/stop": {
         responses: { 200: AgentSwitched },
         summary: "Switch an agent off durably and drop it from this host now.",
         body: StopBody,
+        example: { reason: "maintenance window" },
         statuses: [{ code: 409, when: "a turn is running" }],
     },
     "POST /v1/agents/:id/start": {
@@ -629,7 +773,15 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
     },
     "POST /v1/agents/:id/messages": {
         summary: "Start a turn. Returns once accepted; the turn runs detached.",
+        description:
+            "Starts a turn and answers at once. The turn runs on without the connection, so a client that drops it loses nothing. Keep the `turnId`: attach to `GET /v1/agents/{id}/turns/{turnId}/stream` for its events, or read the outcome from `GET /v1/agents/{id}/turns/{turnId}`. With `stream: true` the response is that stream, opened by a frame carrying `{turnId, sessionKey}`. `sessionKey` defaults to `api:default`; the key in the response is the one the turn ran in, which the agent's `sessions.scope` decides. Send an `Idempotency-Key` header so a retried request cannot start a second turn.",
         body: MessageBody,
+        example: {
+            text: "Summarise the open tickets from today.",
+            sessionKey: "team_42:alice",
+            from: { id: "user:alice", kind: "user", name: "Alice" },
+            stream: true,
+        },
         success: 202,
         responses: {
             200: MessageAccepted,
@@ -666,7 +818,15 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 202: DeliveryAccepted },
         summary:
             "Send exact text on one of the agent's channels, with no turn. It joins that conversation's history as the agent's.",
+        description:
+            "Sends `text` as the agent on one of its running channels, with no model call, and records it in that conversation's history as the agent's, so a reply from `to` continues it. `key` makes the send idempotent: a repeat answers 202 with `duplicate: true` and sends nothing.",
         body: DeliveryBody,
+        example: {
+            channel: "telegram",
+            to: "123456789",
+            text: "Your export is ready.",
+            key: "export-4411-ready",
+        },
         statuses: [
             { code: 202, when: "queued, or already queued under this key" },
             { code: 404, when: "the agent has no running channel with that id" },
@@ -674,6 +834,8 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
     },
     "POST /v1/agents/:id/turns/:turnId/stop": {
         summary: "Cooperatively stop a turn this API started.",
+        description:
+            "Aborts the turn at its next cooperative check; it ends with status `stopped`. Only a turn this API started has a cancel handle here: a turn started by a channel or a schedule, or one that has already ended, answers 409 `turn_not_running`.",
         success: 202,
         responses: { 202: TurnStopAccepted },
         statuses: [{ code: 409, when: "no cancel handle — a channel or schedule started it" }],
@@ -688,6 +850,8 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
      */
     "GET /v1/agents/:id/turns/:turnId/stream": {
         summary: "One turn's events as SSE, replayed from the start and then live.",
+        description:
+            "Replays the turn's events from the first, then follows it live, and closes after its `turn.end`. Each connection gets the whole turn, and closing one does not stop the turn, so reconnecting is attaching again. An ended turn's buffer is evicted once it is more than a minute old or no longer among the 32 most recently ended turns; after that the stream is a single `stream.ended` frame, and the full text is at `GET /v1/agents/{id}/turns/{turnId}`. A comment frame every 15 seconds keeps an idle connection open through proxies.",
         responses: { 200: "sse" },
         query: [
             { name: "chunks", about: "Include per-token frames. Off by default." },
@@ -695,17 +859,20 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
                 name: "children",
                 about: "Include the events of subagents this turn runs. Off by default.",
             },
-            { name: "types", about: "Narrow to these event types, comma-separated." },
         ],
         statuses: [{ code: 200, when: "an event stream; see the event table in the wire spec" }],
     },
     "GET /v1/events": {
         summary: "Every event this process emits, as SSE. The firehose.",
+        description:
+            "Every event for the agents this key reaches. A key scoped to some agents sees only theirs, whether or not it names `agentId`. The stream opens with a `stream.subscribed` frame stating the filter it applied and whether chunks are on. An unknown name in `types` is refused with 400 `unknown_event_type` rather than streaming nothing.",
         responses: { 200: "sse" },
         query: [
             { name: "agentId", about: "Narrow to one agent." },
-            { name: "sessionKey", about: "Narrow to one conversation." },
-            { name: "chunks", about: "Include per-token frames. Off by default." },
+            {
+                name: "chunks",
+                about: "Include per-token frames. Off by default; naming `model.chunk` in `types` turns it on.",
+            },
             { name: "types", about: "Narrow to these event types, comma-separated." },
         ],
         statuses: [
@@ -722,10 +889,22 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: ApprovalDecided },
         summary: "Answer one blocked tool call.",
         body: ApprovalBody,
+        example: { granted: true },
     },
     "POST /v1/keys": {
         summary: "Mint an operator key. The secret is returned once and never again.",
+        description:
+            "Without `scope`, the key reaches everything the configured token does. `scope` narrows it: `agents` it may reach, a `sessions` key prefix, the capabilities in `can`, a `participant` every turn it starts acts for, and `expiresIn` seconds. A scope naming an agent this server does not hold is refused here rather than at first use. While no unrevoked key exists, this route also accepts the single-use claim `serve` prints at boot, which authenticates nothing else.",
         body: KeyBody,
+        example: {
+            label: "acme web app",
+            scope: {
+                agents: ["support"],
+                sessions: "team_42:",
+                can: ["read", "chat"],
+                expiresIn: 86400,
+            },
+        },
         success: 201,
         responses: { 201: KeyMinted },
         statuses: [{ code: 201, when: "minted" }],
@@ -767,11 +946,13 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: PhaseSet },
         summary: "Move a session into a declared phase.",
         body: PhaseBody,
+        example: { phase: "triage" },
     },
     "POST /v1/agents/:id/sessions/:key/compact": {
         summary:
             "Fold a conversation's older turns into a saved digest; the next turn starts from it, and every message stays stored.",
         body: CompactBody,
+        example: { keepTurns: 2 },
         responses: { 200: CompactResult },
         statuses: [
             {
@@ -788,11 +969,13 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: RecallSet },
         summary: "Keep a conversation out of history recall, or put it back; its messages stay.",
         body: RecallBody,
+        example: { recall: false },
     },
     "POST /v1/agents/:id/sessions/resolve": {
         summary:
             "The conversation a message naming this sessionKey would run in, before sending it; nothing changes.",
         body: ResolveBody,
+        example: { sessionKey: "team_42:alice", from: { id: "user:alice", kind: "user" } },
         responses: { 200: ResolveResult },
         statuses: [{ code: 403, when: "a participant-bound key naming another sender in `from`" }],
     },
@@ -800,6 +983,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "Start the caller's conversation afresh on every surface (sessions.scope owner or peer).",
         body: RotateBody,
+        example: { from: { id: "user:alice", kind: "user" } },
         responses: { 200: RotateResult },
         statuses: [
             { code: 403, when: "a participant-bound key naming another sender in `from`" },
@@ -817,6 +1001,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: ConfigApplied },
         summary: "Set one manifest field, then replace the agent so it takes effect.",
         body: ConfigBody,
+        example: { path: "model.main.id", value: "gpt-4.1-mini" },
         statuses: [
             { code: 409, when: "the field carries a confirm sentence and `confirm` was not true" },
             { code: 409, when: "the agent came from an object, so there is no manifest to edit" },
@@ -827,6 +1012,7 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: ChannelPatched },
         summary: "Connect or disconnect a channel, and set its credential.",
         body: ChannelPatchBody,
+        example: { enabled: true },
         statuses: [
             {
                 code: 400,
@@ -847,18 +1033,59 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
     "GET /v1/agents/:id/schedules": {
         summary: "Every schedule, from the store.",
         responses: { 200: ScheduleList },
+        query: [
+            {
+                name: "enabled",
+                about: "`true` lists only enabled schedules, `false` only disabled ones. Omitted, both.",
+            },
+        ],
     },
     "POST /v1/agents/:id/schedules": {
         responses: { 201: ScheduleRecord },
         summary: "Create a schedule. Validated by the manifest's own schedule rules.",
+        description:
+            "The body is a manifest `schedules:` entry. Beyond its shape, the write is refused when `expr` does not parse for its `kind`, `deliver.channel` names no channel on this agent, `role` names no declared model role, or `tools.allow` matches nothing in the catalogue. A row written here is the API's: a reload keeps it, and only the API edits or deletes it.",
+        body: ScheduleBody,
+        example: {
+            id: "weekday-digest",
+            kind: "cron",
+            expr: "0 9 * * 1-5",
+            timezone: "Asia/Dhaka",
+            task: "Summarise yesterday's tickets for the team.",
+            deliver: { channel: "telegram", to: "123456789" },
+        },
         success: 201,
-        statuses: [{ code: 201, when: "created" }],
+        statuses: [
+            { code: 201, when: "created" },
+            {
+                code: 400,
+                when: "schedule_invalid, or the semantic refusals: schedule_delivery_channel_unknown, schedule_role_unknown, an expression the parser refuses, a tools.allow entry matching no tool",
+            },
+        ],
     },
     "GET /v1/agents/:id/schedules/preview": {
         responses: { 200: SchedulePreview },
         summary:
             "What an expression means before it is written: the next instants, zone and jitter.",
         statuses: [{ code: 400, when: "an expression core's own parser refuses, with its hint" }],
+        query: [
+            {
+                name: "kind",
+                about: "`cron`, `every` or `at`. Required.",
+            },
+            {
+                name: "expr",
+                about: "The expression, as a schedule would carry it: `0 8 * * *`, `15m`, or an ISO instant.",
+            },
+            {
+                name: "timezone",
+                about: "IANA zone for a cron expression. Omitted, the server's `TZ`, then UTC.",
+            },
+            {
+                name: "count",
+                about: "How many upcoming instants to return, 1 to 10. Default 3.",
+            },
+        ],
     },
     "GET /v1/agents/:id/schedules/:sid": {
         summary: "One schedule's row.",
@@ -866,8 +1093,13 @@ const DOCS: Readonly<Record<string, RouteDoc>> = {
     },
     "PATCH /v1/agents/:id/schedules/:sid": {
         responses: { 200: ScheduleRecord },
-        summary: "Replace a schedule the API created.",
+        summary: "Change some fields of a schedule the API created; the rest keep their values.",
+        description:
+            "The fields sent are merged over the stored row and the whole schedule is validated again, so a new `expr` is checked against the existing `timezone`. An `id` in the body is ignored: it is the row's identity.",
+        body: SchedulePatchBody,
+        example: { expr: "0 8 * * 1-5", enabled: true },
         statuses: [
+            { code: 400, when: "the merged schedule fails the same checks as a create" },
             { code: 409, when: "the manifest declares it, so reconciliation would undo the write" },
         ],
     },
@@ -925,7 +1157,8 @@ const EXTRA_PATHS: Readonly<Record<string, Record<string, unknown>>> = {
         get: {
             summary:
                 "The event stream over a WebSocket: the same events as GET /v1/events, plus subscribe and stop frames. Answered by serve(), not by an embedded handler.",
-            description: `Authenticate with the subprotocol list a browser will send: \`new WebSocket(url, ["${PROTOCOL}", key])\`; the server echoes \`${PROTOCOL}\`. An \`Authorization\` header works for a client that can set one. \`?token=\` is still accepted and is deprecated, because a credential in a URL reaches access logs and \`Referer\`.`,
+            tags: ["ws"],
+            description: `Any valid credential opens the socket; \`message\` and \`stop\` frames need the \`chat\` capability. Authenticate with the subprotocol list a browser will send: \`new WebSocket(url, ["${PROTOCOL}", key])\`; the server echoes \`${PROTOCOL}\`. An \`Authorization\` header works for a client that can set one. \`?token=\` is still accepted and is deprecated, because a credential in a URL reaches access logs and \`Referer\`.`,
             parameters: [
                 {
                     name: "Sec-WebSocket-Protocol",
@@ -1056,12 +1289,18 @@ export function declaredResponses(
     }
     if (route.capability !== "open") {
         fallback(401, "No credential, or one this server does not accept.")
-        fallback(
+        const needs =
+            route.capability === undefined
+                ? "this route's capability"
+                : `the \`${route.capability}\` capability`
+        // Appended rather than a fallback: a route that names its own 403 (a participant-bound key
+        // naming another sender) refuses a missing capability too, and the fallback dropped it.
+        note(
             403,
-            "capability_required: a scoped key without this route's capability; or an origin or Host this server does not accept.",
+            `capability_required: a scoped key without ${needs}; or an origin or Host this server does not accept`,
         )
     } else {
-        fallback(403, "An origin or Host this server does not accept.")
+        note(403, "an origin or Host this server does not accept")
     }
     if (route.pattern.includes(":")) {
         fallback(
@@ -1153,6 +1392,9 @@ export function openapiDocument(input: {
             name: match[1],
             in: "path",
             required: true,
+            ...(PATH_PARAMS[match[1] ?? ""] === undefined
+                ? {}
+                : { description: PATH_PARAMS[match[1] ?? ""] }),
             schema: { type: "string" },
         }))
         const query = (doc.query ?? []).map((entry) => ({
@@ -1198,8 +1440,15 @@ export function openapiDocument(input: {
         }
 
         paths[openapiPath] ??= {}
+        const capability =
+            route.capability === undefined ? undefined : CAPABILITY_LINE[route.capability]
+        const description = [capability, doc.description].filter((part) => part !== undefined)
         const operation: Record<string, unknown> = {
             summary: doc.summary,
+            ...(description.length === 0 ? {} : { description: description.join("\n\n") }),
+            // The resource, as the site's sidebar groups it: `/v1/agents/...` is `agents`.
+            tags: [openapiPath.split("/")[2] ?? "server"],
+            ...(route.capability === undefined ? {} : { "x-capability": route.capability }),
             ...(parameters.length === 0 ? {} : { parameters }),
             ...(route.capability === "open" ? { security: [] } : {}),
             responses,
@@ -1207,7 +1456,12 @@ export function openapiDocument(input: {
         if (doc.body !== undefined) {
             operation.requestBody = {
                 required: true,
-                content: { "application/json": { schema: jsonSchema(doc.body, "input") } },
+                content: {
+                    "application/json": {
+                        schema: jsonSchema(doc.body, "input"),
+                        ...(doc.example === undefined ? {} : { example: doc.example }),
+                    },
+                },
             }
         }
         paths[openapiPath][route.method.toLowerCase()] = operation
