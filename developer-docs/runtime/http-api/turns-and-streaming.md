@@ -142,7 +142,7 @@ data: {"v":1,"ts":"…","agentId":"milo","sessionKey":"api:acct-4411","turnId":"
 - **Headers.** `content-type: text/event-stream; charset=utf-8`, `cache-control: no-cache, no-transform`, and `x-accel-buffering: no`. The last stops nginx buffering the response, which would otherwise deliver a token stream all at once at the end. A proxy that buffers or compresses responses needs the same treatment for these routes.
 - **No event ids.** Frames carry no `id:` line, so `Last-Event-ID` resumes nothing. Reattaching is a new `GET` that replays from the start of the buffer.
 
-The envelope and the event catalogue are in [Events and streaming](../reference/events-and-streaming.md), and the authoritative rules in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md).
+The envelope and the event catalogue are in [Events and streaming](../reference/events-and-streaming.md), and the authoritative rules in the [Wire protocol specification](../../../docs/04-SPEC-WIRE.md).
 
 ## Reconnecting
 

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Folder, Item, Node, Root } from "fumadocs-core/page-tree"
 import { source } from "./source"
+import { SPECS_DIR } from "./specs"
 
 /**
  * One tab per section, in this order. Titles come from each SUMMARY.md. `docs:check` fails when this
@@ -13,7 +14,9 @@ const DOCS = join(process.cwd(), "..", "developer-docs")
 const byPath = new Map(source.getPages().map((page) => [page.path, page]))
 
 function item(section: string, href: string, name: string): Item {
-    const page = byPath.get(`${section}/${href}`)
+    // A spec is linked from a SUMMARY.md by its real path in `docs/`, and loaded under SPECS_DIR.
+    const spec = /^\.\.\/\.\.\/docs\/([\w-]+\.md)$/.exec(href)?.[1]
+    const page = byPath.get(spec === undefined ? `${section}/${href}` : `${SPECS_DIR}/${spec}`)
     // A SUMMARY.md naming a page that did not load is a broken build, not a missing sidebar row.
     if (page === undefined)
         throw new Error(`${section}/SUMMARY.md links ${href}, which is not a loaded page`)

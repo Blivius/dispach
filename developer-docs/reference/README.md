@@ -13,12 +13,14 @@ Start with these:
 
 Every route takes `Authorization: Bearer <key>` except these, which never need one: `GET /v1/ready`, `GET /v1/health`, `GET /v1/openapi.json`, `GET /docs`, the web console's page and assets, channel webhooks under `/v1/channels/`, and the return from Sign in with ChatGPT. A server on loopback with no `server.tokenEnv` is open until its first API key is minted. A running server also serves the raw document at `/v1/openapi.json` and a browser for it at `/docs`, which loads its viewer from a CDN.
 
-The binding contracts behind these pages:
+The binding contracts behind these pages are in this section's sidebar under **Specifications**. When a guide and a specification disagree, the specification is the contract and the guide has a bug:
 
-- [Agent manifest specification](https://github.com/blivius/dispach/blob/main/docs/02-SPEC-MANIFEST.md): every `agent.yaml` field.
-- [Plugin API specification](https://github.com/blivius/dispach/blob/main/docs/03-SPEC-PLUGIN-API.md): the extension contract.
-- [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md): routes, events, and the WebSocket.
-- [Workspace specification](https://github.com/blivius/dispach/blob/main/docs/07-SPEC-WORKSPACE.md): workspace file tiers and authoring rules.
+- [Manifest](../../docs/02-SPEC-MANIFEST.md): every `agent.yaml` field and what it does.
+- [Plugin API](../../docs/03-SPEC-PLUGIN-API.md): the extension contract.
+- [Wire protocol](../../docs/04-SPEC-WIRE.md): routes, events, error codes and the WebSocket.
+- [Workspace](../../docs/07-SPEC-WORKSPACE.md): workspace file tiers, budgets and authoring rules.
+- [Memory](../../docs/08-MEMORY.md): what is indexed and how recall ranks it.
+- [Sessions](../../docs/23-SPEC-SESSIONS.md), [Peer ask](../../docs/24-SPEC-PEER-ASK.md), [Fan-out and compaction](../../docs/25-SPEC-FAN-OUT.md) and [Traces](../../docs/26-SPEC-TRACES.md): shared sessions, asking another agent, subagents and on-demand compaction, and the OTLP exporter.
 
 The guides cover [events and streaming](../runtime/reference/events-and-streaming.md), [configuration](../runtime/reference/configuration.md), and [errors](../runtime/reference/errors.md).
 

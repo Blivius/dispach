@@ -21,7 +21,7 @@ The `/v1` prefix changes only on a breaking change. Inside it the surface grows,
 - **Event types are append-only within `v: 1`.** Every event carries `v: 1` in its envelope; new types are added, and existing ones are not removed or repurposed. Ignore types you do not handle.
 - **Fields are added.** New response and event fields arrive inside `v: 1` (`finalText` on `turn.end` and `firstTokenMs` on `model.result` were both added this way). Ignore fields you do not read.
 - **A string enum may gain a member.** A channel's `status`, for example, is one of five values today and a consumer must tolerate a sixth. A field's type does not change inside `v: 1`.
-- **Experimental routes may change within a minor series.** Participants, conversations, presence, actions, team memory and projects, export and import, the assignee routes and plugin-mounted routes are marked experimental in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md#endpoints). Everything else is stable.
+- **Experimental routes may change within a minor series.** Participants, conversations, presence, actions, team memory and projects, export and import, the assignee routes and plugin-mounted routes are marked experimental in the [Wire protocol specification](../../../docs/04-SPEC-WIRE.md#endpoints). Everything else is stable.
 
 ## Requests and responses
 

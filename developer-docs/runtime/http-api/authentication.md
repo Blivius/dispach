@@ -164,4 +164,4 @@ The claim URL is the one credential the server itself puts in a URL, and it is a
 - [Reliability and errors](reliability-and-errors.md): the error envelope and retry guidance per status.
 - [Security and trust](../concepts/security-and-trust.md#api-and-channel-access): how API access fits the runtime's wider trust model.
 
-Every route and its request and response bodies are in the [HTTP API reference](../../reference/README.md). The binding rules are in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md#operator-keys).
+Every route and its request and response bodies are in the [HTTP API reference](../../reference/README.md). The binding rules are in the [Wire protocol specification](../../../docs/04-SPEC-WIRE.md#operator-keys).

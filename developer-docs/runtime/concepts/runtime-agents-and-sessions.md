@@ -102,7 +102,7 @@ The reply still goes back where the message came from. A channel turn's outbound
 
 Rotation answers `409 session_not_rotatable` when there is nothing of the caller's to rotate: `channel-peer` scope, a sender with no person behind it, or a conversation outside the key's reach. Under `channel-peer` a new conversation is simply a new key on the next message.
 
-The full rule table, the participant matching rules and the shared memory pool are in the [Sessions specification](https://github.com/blivius/dispach/blob/main/docs/23-SPEC-SESSIONS.md).
+The full rule table, the participant matching rules and the shared memory pool are in the [Sessions specification](../../../docs/23-SPEC-SESSIONS.md).
 
 ## One turn at a time per session
 

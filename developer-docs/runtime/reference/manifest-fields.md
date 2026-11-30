@@ -4,7 +4,7 @@
 
 Every field `agent.yaml` accepts, generated from the schema the loader validates against, so this page and the loader cannot disagree. 422 fields in 20 blocks. A field marked required must be present; every other field is optional, and its default (when it has one) applies when it is absent. Unknown keys are refused.
 
-Paths are dotted. `[]` marks a list whose entries hold the field, and `<name>` a map keyed by a name you choose. [Configuration](configuration.md) explains what each block is for; the binding contract is the [Agent manifest specification](https://github.com/blivius/dispach/blob/main/docs/02-SPEC-MANIFEST.md).
+Paths are dotted. `[]` marks a list whose entries hold the field, and `<name>` a map keyed by a name you choose. [Configuration](configuration.md) explains what each block is for; the binding contract is the [manifest specification](../../../docs/02-SPEC-MANIFEST.md).
 
 ## Editor support
 

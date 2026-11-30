@@ -62,7 +62,7 @@ When the requirements hold, the full file loads first in the static tier. When t
 
 `AGENTS.md` ships ungated to every model. The rule counter that guards the static and reminder tiers exempts the full soul's prose (it explains at length by design) but still counts its `<rules>` blocks, and counts the distilled file in full.
 
-The exhaustive rules, including the authoring checks and the rule budget, are in the [Workspace specification](https://github.com/blivius/dispach/blob/main/docs/07-SPEC-WORKSPACE.md).
+The exhaustive rules, including the authoring checks and the rule budget, are in the [Workspace specification](../../../docs/07-SPEC-WORKSPACE.md).
 
 ## Memory is lexical
 
@@ -118,4 +118,4 @@ Each note is appended as a timestamped top-level list item. When the target decl
 
 Files are canonical; the index is a projection of them and of the message store. Staleness is detected by modification time and size, so an edit that preserves both is invisible until `dispach memory rebuild <agent>`, which calls `rebuildMemory`: it clears the agent's index, rebuilds every shared scope from its stored notes, re-reads the files and, when `includeHistory` is on, re-indexes every conversation. Conversations are restored unconditionally because the clear wipes both namespaces, and a rebuild that dropped them would report success while deleting memory.
 
-The retrieval pipeline, the eval figures and what was deliberately refused are in the [Memory specification](https://github.com/blivius/dispach/blob/main/docs/08-MEMORY.md); the shared-pool rules are in the [Sessions specification](https://github.com/blivius/dispach/blob/main/docs/23-SPEC-SESSIONS.md). For which files to write and how to configure them, see the [Workspaces and memory guide](../guides/workspaces-and-memory.md).
+The retrieval pipeline, the eval figures and what was deliberately refused are in the [Memory specification](../../../docs/08-MEMORY.md); the shared-pool rules are in the [Sessions specification](../../../docs/23-SPEC-SESSIONS.md). For which files to write and how to configure them, see the [Workspaces and memory guide](../guides/workspaces-and-memory.md).

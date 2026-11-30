@@ -26,7 +26,7 @@ Every error response, whatever the route or status, has this shape:
 | `detail` | Sometimes | A provider's own words, verbatim, for an operator. Kept out of `message` because a cloud provider's refusal can name an account or a role ARN, and `message` is what an embedder shows its users |
 | `details` | Sometimes | One entry per failure, each with its own `code`, `message`, `hint` and `field`, when one error stands for several (a manifest with more than one invalid field) |
 
-Do not parse `message` or `hint`; their wording is free to improve. The [error reference](../reference/errors.md) maps each status to the usual action, and the full code table is in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md#error-codes). The [generated HTTP reference](../../reference/README.md) names the code each invalid request field produces.
+Do not parse `message` or `hint`; their wording is free to improve. The [error reference](../reference/errors.md) maps each status to the usual action, and the full code table is in the [Wire protocol specification](../../../docs/04-SPEC-WIRE.md#error-codes). The [generated HTTP reference](../../reference/README.md) names the code each invalid request field produces.
 
 ## Refused before the turn, or failed after it
 

@@ -56,7 +56,7 @@ The workspace files arrive in three tiers, placed by different reasoning:
 - **Volatile** (slot 4) changes whenever the agent writes to memory, so it sits after breakpoint A. The runtime re-reads it on a turn when its files have changed. It is framed by a fixed header saying what it is ("What I already know, carried from before this conversation…") and a closing line saying the person's message follows separately. A fact with no frame is a fact a small model does not connect to a question: unframed, an agent whose `USER.md` named the person answered that it could not know their name.
 - **Reminder** (slot 9) sits after the history, because rule adherence decays across a conversation and a rule stated once at the top of a long session is, by position, in the middle of it.
 
-Frontmatter and HTML comments are stripped before injection, budgets are enforced per file, and a file over budget fails the load rather than being truncated. The details are on [Workspace and memory](workspace-and-memory.md) and in the [Workspace specification](https://github.com/blivius/dispach/blob/main/docs/07-SPEC-WORKSPACE.md).
+Frontmatter and HTML comments are stripped before injection, budgets are enforced per file, and a file over budget fails the load rather than being truncated. The details are on [Workspace and memory](workspace-and-memory.md) and in the [Workspace specification](../../../docs/07-SPEC-WORKSPACE.md).
 
 ## Per-turn selections
 

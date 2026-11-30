@@ -94,4 +94,4 @@ A run whose turn ends `timeout`, `max_steps`, `no_progress` or `error` is record
 
 `POST /v1/agents/:id/schedules/:sid/run` fires a schedule out of band with the same role, limits and delivery as a timed run, which is what makes it a real test of one.
 
-For writing a schedule, see [Channels, schedules, and teams](../guides/channels-schedules-and-teams.md#schedules). The field table and addressing rules are in the [Manifest specification](https://github.com/blivius/dispach/blob/main/docs/02-SPEC-MANIFEST.md); the routes and events are in the [Wire specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md) and [Events and streaming](../reference/events-and-streaming.md).
+For writing a schedule, see [Channels, schedules, and teams](../guides/channels-schedules-and-teams.md#schedules). The field table and addressing rules are in the [Manifest specification](../../../docs/02-SPEC-MANIFEST.md); the routes and events are in the [Wire specification](../../../docs/04-SPEC-WIRE.md) and [Events and streaming](../reference/events-and-streaming.md).

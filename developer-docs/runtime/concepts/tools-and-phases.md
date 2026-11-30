@@ -128,4 +128,4 @@ flowchart TB
 | Each step | Groups | Tool groups the conversation has not loaded are held back. |
 | Each step | Skill scripts | The active skill's scripts are added for this turn. |
 
-The exhaustive field rules are in the [manifest specification](https://github.com/blivius/dispach/blob/main/docs/02-SPEC-MANIFEST.md), and the provider contract (`resolve`, `refresh`, `available`, `explainUnresolved`) is in the [plugin API specification](https://github.com/blivius/dispach/blob/main/docs/03-SPEC-PLUGIN-API.md). Configuration is in [tools, skills, and plugins](../guides/tools-skills-and-plugins.md).
+The exhaustive field rules are in the [manifest specification](../../../docs/02-SPEC-MANIFEST.md), and the provider contract (`resolve`, `refresh`, `available`, `explainUnresolved`) is in the [plugin API specification](../../../docs/03-SPEC-PLUGIN-API.md). Configuration is in [tools, skills, and plugins](../guides/tools-skills-and-plugins.md).

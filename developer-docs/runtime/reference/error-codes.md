@@ -4,7 +4,7 @@
 
 Every error code Dispach can produce, 675 in all, read from the source of every shipped package. A code is stable and machine-readable: branch on it, and show the hint to a person. [Errors](errors.md) explains the error shape and what to do per HTTP status.
 
-The first table is the HTTP API's: each code a route can answer with, its status, and what it means, from the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md#errors). The tables after it list the codes the rest of the system raises, grouped by the package that raises them, with the hint each one carries (`…` stands for text filled in at the time, such as an agent id). Some of those also reach an HTTP caller inside a turn's `errorCode` or an event; the rest appear in the terminal or a log.
+The first table is the HTTP API's: each code a route can answer with, its status, and what it means, from the [wire protocol specification](../../../docs/04-SPEC-WIRE.md#error-codes). The tables after it list the codes the rest of the system raises, grouped by the package that raises them, with the hint each one carries (`…` stands for text filled in at the time, such as an agent id). Some of those also reach an HTTP caller inside a turn's `errorCode` or an event; the rest appear in the terminal or a log.
 
 ## HTTP API
 
@@ -12,7 +12,7 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | --- | --- | --- |
 | `unauthorized` | 401 | Missing or invalid token. Never distinguishes which, and never says the token was absent rather than wrong. |
 | `origin_not_allowed` | 403 | A browser sent an `Origin` this server does not answer to. Checked **before** authentication, because `POST /v1/channels/…` needs no credential and changes state. An absent `Origin` is allowed: a curl, a webhook and a healthcheck all send none. Port is not compared: a published port mapping and a dev proxy both change it legitimately. |
-| `host_not_allowed` | 403 | A request reached a **loopback** bind addressed to a name that is not a loopback name. That is what a DNS-rebinding attack cannot hide, since the browser sends the name it resolved: so this is the check that closes the hole. Widen it with `server.allowedHosts`; ignored on a public bind, where the legitimate names are the operator's to know. |
+| `host_not_allowed` | 403 | A request reached a **loopback** bind addressed to a name that is not a loopback name. That is what a DNS-rebinding attack cannot hide, since the browser sends the name it resolved, so this is the check that closes the hole. Widen it with `server.allowedHosts`; ignored on a public bind, where the legitimate names are the operator's to know. |
 | `not_found` | 404 | No route for this method and path. |
 | `agent_not_found` | 404 | No agent with that id in this runtime. |
 | `session_not_found` | 404 | No session with that key for this agent. |
@@ -23,11 +23,11 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `method_not_allowed` | 405 | The path exists under another method. `Allow` names them. Also the answer to `HEAD` on a stream route. |
 | `body_not_json` | 400 | The request body did not parse. |
 | `body_too_large` | 400 | Over the 1 MB cap, refused before a channel plugin sees it. |
-| `bad_request_url` | 400 | `request.url` could not be parsed: usually a relative URL from a host framework. |
+| `bad_request_url` | 400 | `request.url` could not be parsed, usually a relative URL from a host framework. |
 | `message_text_required` | 400 | `POST /messages` with no `text`. |
 | `vars_required` | 400 | `PATCH …/vars` with no `vars` object. |
 | `rerender_not_supported` | 501 | `PATCH …/vars` on a server with no templates directory (an embedder's handler). |
-| `agent_not_from_template` | 409 | `PATCH …/vars` on an agent with no record of its template: one made before 0.2.0-pilot.5, or not from a template. |
+| `agent_not_from_template` | 409 | `PATCH …/vars` on an agent with no record of its template: one made before 0.2.0, or not from a template. |
 | `template_var_secret` | 400 | `PATCH …/vars` naming a secret var; set it with `PUT …/secrets`. |
 | `tools_refresh_providers_invalid` | 400 | `POST …/tools/refresh` with `providers` that is not a non-empty list of ids. |
 | `model_role_unknown` | 400 | `POST /messages` with a `role` not declared under `model:`. Nothing is recorded. |
@@ -35,7 +35,7 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `message_peer_ask_invalid` | 400 | `POST /messages` with a `peerAsk` that is not `{askedBy: <non-empty text>}` (`24-SPEC-PEER-ASK.md`). |
 | `message_note_untrusted` | 400 | `POST /messages` with a `runtimeNote` from a peer agent (`from.kind: "agent"`). |
 | `message_images_invalid` | 400 | `POST /messages` with `images` that is not a list of `{path}` or `{data, mediaType?}`. The checks on each image have their own codes (`image_*`, `model_no_vision`); see `images` above. |
-| `deliver_invalid` | 400 | `deliver` named a channel with no recipient, or an unknown shape. |
+| `deliver_invalid` | 400 | `deliver` is neither `"none"` nor `{ channel, to }`: a bare channel id, which names no recipient, or any other shape. |
 | `delivery_channel_required` | 400 | `POST /deliveries` with no `channel`. |
 | `delivery_recipient_required` | 400 | `POST /deliveries` with no `to`. |
 | `delivery_text_required` | 400 | `POST /deliveries` with empty `text`. |
@@ -45,15 +45,15 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `agent_remove_not_in_sandbox` | 404 | `DELETE` of an agent with no directory in the sandbox. |
 | `agent_remove_shared_id` | 409 | `DELETE` of an id two sandbox directories declare. |
 | `agent_remove_unsupported` | 501 | `DELETE` on a server with no remover (an embedded handler). |
-| `sender_invalid` | 400 | `from` is malformed, or `from.kind` is not `user` or `agent`. Refused rather than defaulted: `kind` decides the trust boundary. |
+| `sender_invalid` | 400 | `from` is malformed, or `from.kind` is not `user` or `agent`. Refused rather than defaulted, because `kind` decides the trust boundary. |
 | `idempotency_key_invalid` | 400 | `Idempotency-Key` is empty, over 255 characters, or not printable ASCII. |
 | `idempotency_key_reused` | 409 | The key belongs to a turn whose text or session differed. Nothing ran. |
 | `phase_invalid` | 400 | `phase` is missing or not a non-empty string (`null` included). The route does not check the name against the manifest's declared phases. |
 | `recall_invalid` | 400 | `recall` on a session is not a boolean. |
 | `approval_decision_required` | 400 | `POST /approvals/:id` with no boolean `granted`. No default in either direction. |
-| `key_label_required` | 400 | `POST /v1/keys` with no string `label`. Required rather than defaulted: it is the only thing distinguishing two credentials. |
+| `key_label_required` | 400 | `POST /v1/keys` with no string `label`. Required rather than defaulted, because it is the only thing distinguishing two credentials. |
 | `key_label_invalid` | 400 | The label is empty, over 64 characters, or carries a control character. |
-| `claim_spent` | 401 | The boot claim was recognised and has already been exchanged. A claim from an earlier boot is `unauthorized` instead: this process has never seen it. |
+| `claim_spent` | 401 | The boot claim was recognised and has already been exchanged. A claim from an earlier boot is `unauthorized` instead, since this process has never seen it. |
 | `web_asset_missing` | 500 | The routes serving the browser surface and the table backing them diverged. A broken build, not a missing file. |
 | `schedule_invalid` | 400 | The schedule failed validation: a bad cron expression, or a field the schema refuses. |
 | `schedule_delivery_channel_unknown` | 400 | A schedule's `deliver.channel` is not a channel id on this agent. A target names a channel's id, not its type. |
@@ -61,13 +61,13 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `schedule_missing_delivery` | none | A manifest schedule with no `deliver`. A load finding, carried in `details[]` of `manifest_validation_failed`; over the API a body with no `deliver` is `schedule_invalid`. |
 | `schedule_tool_unknown` | 400 | A schedule's `tools.allow` names nothing this agent has. A schedule can only narrow the agent's own tools. |
 | `unknown_event_type` | 400 | `?types=` named an event that does not exist. Carries the nearest real name. |
-| `agent_turn_in_flight` | 409 | `stop` was asked for an agent with a turn running. Tearing it down would close its store under a turn recorded as running. |
+| `agent_turn_in_flight` | 409 | `stop` was asked for an agent with a turn running. Tearing it down would close its store under a turn recorded as running, so it names the count; retry when the turn ends. A reload no longer answers this: it waits (`reload_pending`). |
 | `reload_pending` | none | Returned *inside* a `200` as `pending`: the manifest was written and applies when the running turns finish. Not an error. |
-| `agent_not_replaceable` | 400 | `reload` on a team member, which has no manifest of its own: replace its supervisor, which reloads the team as one unit. |
+| `agent_not_replaceable` | 400 | `reload` on a team member, which has no manifest of its own. Replace its supervisor, which reloads the team as one unit. |
 | `provisioning_not_supported` | 501 | This server was built with no provisioner: an embedder over its own agent store. The container has one. |
 | `chatgpt_plan_not_local` | 403 | A `/v1/auth/chatgpt` route on a server not bound to loopback. A ChatGPT plan pays for one person's own turns on their own machine. |
 | `chatgpt_plan_not_supported` | 501 | A `/v1/auth/chatgpt` route on a server whose host offered no sign-in file: an embedder's handler. |
-| `provisioning_not_local` | 403 | `POST /v1/agents` with neither a loopback bind nor a credential carrying `admin`. What is refused is a filesystem write on a server that required **no** credential and is reachable from the network: the bind-only version of this refused the safer case, since a token-less loopback server was allowed while an authenticated public one was not. |
+| `provisioning_not_local` | 403 | `POST /v1/agents` with neither a loopback bind nor a credential carrying `admin`. What is refused is a filesystem write on a server that required **no** credential and is reachable from the network. The bind-only version of this refused the safer case, since a token-less loopback server was allowed while an authenticated public one was not. |
 | `request_body_invalid` | 400 | A body failed its schema and the failing field declared no code of its own. Carries the field. |
 | `agent_stop_invalid` | 400 | `stop` was sent a `reason` that is not a string. |
 | `provision_answers_required` | 400 | The body has neither `answers` nor `template`. |
@@ -116,7 +116,7 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `provision_daemon_refused` | 400 | `daemon` over the wire. The host answering the request is already the daemon. |
 | `provision_skills_search_refused` | 400 | `skills: "find"`, which needs an interactive picker. Points at `skills install`. |
 | `schedule_manifest_owned` | 409 | `PATCH` or `DELETE` on a schedule the manifest declares. Reconciliation restores every field from the file at the next boot, so the write would be undone and reported as success. Change the manifest entry instead. |
-| `config_path_unknown` | 400 | `PATCH /config` named a field this surface does not set. Carries the nearest real path: or, for `channels[].allowFrom`, the action that does set it. In a `changes[]` batch, every unknown path is named with its index and `field` is `changes.<i>.path` of the first. |
+| `config_path_unknown` | 400 | `PATCH /config` named a field this surface does not set. Carries the nearest real path or, for `channels[].allowFrom`, the action that does set it. In a `changes[]` batch, every unknown path is named with its index and `field` is `changes.<i>.path` of the first. |
 | `config_value_unreadable` | 400 | `value` is not a string, is text no parser can read, or is absent without `remove: true`. It is read exactly as a terminal reads it. |
 | `config_remove_invalid` | 400 | `remove` is anything but `true`, or was sent together with a `value`. |
 | `agent_not_running` | none | Not a refusal: the `pending` on a write to an agent that is not running. The file changed; `POST /start` puts it in force. |
@@ -135,14 +135,14 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `manifest_edit_invalid` | 400 | The edit would make the manifest invalid: the schema, the schedules or the providers refused the result. Nothing was written. |
 | `manifest_edit_unreadable` | 400 | The manifest could not be read to change it. Nothing was written. |
 | `manifest_value_unreadable` | 400 | `value` parses as neither a scalar, a list nor a map. Guessing is how `tools.pinned: "exec"` becomes a one-character tool list. |
-| `capability_required` | 403 | The key is real and its `scope.can` does not include what this route needs. **403, where out-of-scope is 404**: see below. |
+| `capability_required` | 403 | The key is real and its `scope.can` does not include what this route needs. **403, where out-of-scope is 404**; see below. |
 | `key_scope_invalid` | 400 | `scope` is not an object. |
 | `key_scope_agents_invalid` | 400 | `scope.agents` is not a list of ids. |
 | `key_scope_sessions_invalid` | 400 | `scope.sessions` is not a string prefix. |
 | `key_scope_can_invalid` | 400 | `scope.can` names something that is not one of the five capabilities (`read`, `chat`, `write`, `admin`, `peer`). |
 | `key_scope_expires_invalid` | 400 | `scope.expiresIn` is not a positive whole number of seconds. |
 | `key_scope_participant_invalid` | 400 | `scope.participant` is not a non-empty id. |
-| `sender_not_bound_participant` | 403 | **Experimental in 0.2.0.** A key bound to a participant sent `from` naming someone else, or claiming `kind: "agent"`: or a room message whose `authorId` is someone else. Refused rather than corrected, so the caller never believes a turn was attributed as they asked when it was not. Omit `from` (or `authorId`) and it is filled in. |
+| `sender_not_bound_participant` | 403 | **Experimental in 0.2.0.** A key bound to a participant sent `from` naming someone else, or claiming `kind: "agent"`, or a room message whose `authorId` is someone else. Refused rather than corrected, so the caller never believes a turn was attributed as they asked when it was not. Omit `from` (or `authorId`) and it is filled in. |
 | `participant_id_invalid` | 400 | A participant id that is empty. |
 | `participant_id_reserved` | 400 | Registering an `agent:` id. Agents are participants already. |
 | `participant_role_invalid` | 400 | A role other than `admin` or `member`. |
@@ -150,7 +150,7 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `conversation_kind_invalid` | 400 | A kind other than `room` or `dm`. |
 | `conversation_members_required` | 400 | No members, or a members list that is not a list of ids. |
 | `conversation_member_unknown` | 400 | A member that is neither a registered human nor an agent this key reaches. |
-| `conversation_dm_shape` | 400 | A dm that is not one human and one agent, or two humans with at most one agent each, assigned to them: or a change to a dm's members. |
+| `conversation_dm_shape` | 400 | A dm that is not one human and one agent, or two humans with at most one agent each, assigned to them; or a change to a dm's members. |
 | `conversation_creator_not_member` | 403 | A participant-bound key creating a conversation it is not in. |
 | `conversation_not_found` | 404 | No such conversation, or one this key may not see: a member-bound key sees only its own, and every key must reach each agent in it. The same answer either way. |
 | `conversation_author_required` | 400 | A message from an unbound key with no `authorId`. |
@@ -165,6 +165,7 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `participant_channel_ids_invalid` | 400 | `channelIds` on `POST /v1/participants` is not a list of `<channel type>:<id or handle>` strings. Nothing was written. |
 | `session_key_required` | 400 | `POST /sessions/resolve` without a `sessionKey`. |
 | `session_too_short` | 409 | `POST /sessions/:key/compact` on a session with nothing older than the turns it keeps. Nothing was written. |
+| `nothing_to_gain` | 409 | `POST /sessions/:key/compact` when the digest and the kept requests would be no smaller than what they replace. Nothing was written. |
 | `compact_keep_invalid` | 400 | `keepTurns` is not a whole number of at least 1. |
 | `session_not_rotatable` | 409 | `POST /sessions/rotate` on an agent whose `sessions.scope` is `channel-peer`, by a sender with no conversation of their own, or with a key minted for a session prefix and speaking for nobody. Nothing changed. |
 | `backup_requires_unscoped_key` | 403 | `GET /v1/backup` with a key scoped to some agents: a backup holds every agent's data. |
@@ -314,7 +315,6 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `native_tools_unsupported` | Use the nlt dialect: it needs nothing from the endpoint, and on models this size it is the better choice anyway (+24 to +43pp on small models). If this model does support tool calling and the capability table is simply out of date, set model.main.capabilities.nativeTools: true and say so in a pull request. | [`core/src/manifest/validate.ts`](https://github.com/blivius/dispach/blob/main/packages/core/src/manifest/validate.ts) |
 | `no_progress` | Each call had new arguments, so the identical-call check could not see it, but the turn was going round one tool. Usually the tool returns a page or a delta the model keeps following; return more per call, or say in its result when there is nothing further. `limits.noProgress.sameTool` sets the number. | [`core/src/loop/turn.ts`](https://github.com/blivius/dispach/blob/main/packages/core/src/loop/turn.ts) |
 | `not_implemented_yet` | … arrives in …. Remove the section for now: it is refused rather than ignored, because silently dropping configuration is how a runtime lies about what it is doing. | [`core/src/errors.ts`](https://github.com/blivius/dispach/blob/main/packages/core/src/errors.ts) and 1 more |
-| `nothing_to_gain` | The older turns are already as short as a digest of them. Compact once the conversation has grown, or keep fewer turns with keepTurns. | [`core/src/errors.ts`](https://github.com/blivius/dispach/blob/main/packages/core/src/errors.ts) |
 | `observation_store_failed` | The model still saw the cut result, but its marker names no id to read the rest with. A store that cannot be written is usually full or read-only. | [`core/src/tools/execute.ts`](https://github.com/blivius/dispach/blob/main/packages/core/src/tools/execute.ts) |
 | `peer_ask_failed` | This is a fault reaching them, not an answer. Say what you were trying to find out and that … could not be reached. … | [`core/src/team/ask.ts`](https://github.com/blivius/dispach/blob/main/packages/core/src/team/ask.ts) |
 | `peer_list_stale` | It keeps the list it had. Check that the control plane is reachable at the URL in the silo's environment; the next refresh is in 15 minutes. | [`core/src/runtime/runtime.ts`](https://github.com/blivius/dispach/blob/main/packages/core/src/runtime/runtime.ts) |

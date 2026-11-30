@@ -20,7 +20,7 @@ Every route declares the one capability it needs, and the server checks it befor
 
 `peer` is narrower than the others rather than beside them. A remote agent calling the A2A endpoint holds a key with `can: ["peer"]`, which reaches that route and nothing else, so it cannot start a trusted turn through `POST /v1/agents/{id}/messages`.
 
-The authoritative table, one row per route and checked against the route table in both directions by the test suite, is in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md#the-capability-each-route-requires).
+The authoritative table, one row per route and checked against the route table in both directions by the test suite, is in the [Wire protocol specification](../../../docs/04-SPEC-WIRE.md#the-capability-each-route-requires).
 
 ### A scoped `admin` key manages only narrower keys
 
@@ -164,4 +164,4 @@ Typical shapes:
 | A remote agent over A2A | `can: ["peer"]`, `agents` for the agent it calls |
 | A tenant administrator | `agents` and `sessions` for that tenant, `can` including `admin`; it mints narrower keys for the tenant ([above](#a-scoped-admin-key-manages-only-narrower-keys)) |
 
-Where a browser keeps the key and what the origin checks allow is on [Browsers, CORS and webhooks](browsers-cors-and-webhooks.md). Every route and the capability it requires are in the [HTTP API reference](../../reference/README.md); the scope rules in full are in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md#scope-what-one-key-may-reach).
+Where a browser keeps the key and what the origin checks allow is on [Browsers, CORS and webhooks](browsers-cors-and-webhooks.md). Every route and the capability it requires are in the [HTTP API reference](../../reference/README.md); the scope rules in full are in the [Wire protocol specification](../../../docs/04-SPEC-WIRE.md#scope-what-one-key-may-reach).

@@ -145,4 +145,4 @@ After a reconnect, the socket shows only what happens next. To recover a turn th
 | One connection that streams and stops turns as a person watches | WebSocket |
 | A backend that should hear about turns without holding a stream open | [Webhooks](browsers-cors-and-webhooks.md) |
 
-The TypeScript client speaks HTTP and SSE and has no WebSocket support ([TypeScript client](../client/README.md)). Every route and its capability are in the [HTTP API reference](../../reference/README.md); the frame rules are in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md).
+The TypeScript client speaks HTTP and SSE and has no WebSocket support ([TypeScript client](../client/README.md)). Every route and its capability are in the [HTTP API reference](../../reference/README.md); the frame rules are in the [Wire protocol specification](../../../docs/04-SPEC-WIRE.md).

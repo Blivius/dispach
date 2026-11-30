@@ -243,7 +243,7 @@ function manifestPage(): string {
         "",
         `Every field \`agent.yaml\` accepts, generated from the schema the loader validates against, so this page and the loader cannot disagree. ${rows.length} fields in ${groups.size} blocks. A field marked required must be present; every other field is optional, and its default (when it has one) applies when it is absent. Unknown keys are refused.`,
         "",
-        "Paths are dotted. `[]` marks a list whose entries hold the field, and `<name>` a map keyed by a name you choose. [Configuration](configuration.md) explains what each block is for; the binding contract is the [Agent manifest specification](https://github.com/blivius/dispach/blob/main/docs/02-SPEC-MANIFEST.md).",
+        "Paths are dotted. `[]` marks a list whose entries hold the field, and `<name>` a map keyed by a name you choose. [Configuration](configuration.md) explains what each block is for; the binding contract is the [manifest specification](../../../docs/02-SPEC-MANIFEST.md).",
         "",
         "## Editor support",
         "",
@@ -506,7 +506,11 @@ function wireTable(): Map<string, { status: string; means: string }> {
             .slice(1, -1)
             .map((c) => c.trim())
         const code = /^`([a-z0-9_]+)`$/.exec(cells[0] ?? "")?.[1]
-        if (code !== undefined) rows.set(code, { status: cells[1] ?? "", means: cells[2] ?? "" })
+        if (code === undefined) continue
+        // Two rows for one code: the page would keep the last and drop the other without a word.
+        if (rows.has(code))
+            problems.push(`docs/04-SPEC-WIRE.md has two error-table rows for ${code}`)
+        rows.set(code, { status: cells[1] ?? "", means: cells[2] ?? "" })
     }
     return rows
 }
@@ -539,15 +543,14 @@ function errorPage(): string {
         "",
         `Every error code Dispach can produce, ${codes.length} in all, read from the source of every shipped package. A code is stable and machine-readable: branch on it, and show the hint to a person. [Errors](errors.md) explains the error shape and what to do per HTTP status.`,
         "",
-        `The first table is the HTTP API's: each code a route can answer with, its status, and what it means, from the [Wire protocol specification](${REPO}/docs/04-SPEC-WIRE.md#errors). The tables after it list the codes the rest of the system raises, grouped by the package that raises them, with the hint each one carries (\`…\` stands for text filled in at the time, such as an agent id). Some of those also reach an HTTP caller inside a turn's \`errorCode\` or an event; the rest appear in the terminal or a log.`,
+        `The first table is the HTTP API's: each code a route can answer with, its status, and what it means, from the [wire protocol specification](../../../docs/04-SPEC-WIRE.md#error-codes). The tables after it list the codes the rest of the system raises, grouped by the package that raises them, with the hint each one carries (\`…\` stands for text filled in at the time, such as an agent id). Some of those also reach an HTTP caller inside a turn's \`errorCode\` or an event; the rest appear in the terminal or a log.`,
         "",
         "## HTTP API",
         "",
         "| Code | Status | Means |",
         "| --- | --- | --- |",
         ...[...wire].map(
-            ([code, row]) =>
-                `| \`${code}\` | ${row.status === "—" ? "none" : row.status} | ${cell(publicProse(row.means))} |`,
+            ([code, row]) => `| \`${code}\` | ${row.status} | ${cell(publicProse(row.means))} |`,
         ),
         "",
     ]

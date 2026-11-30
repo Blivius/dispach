@@ -86,4 +86,4 @@ Defaults are <!-- fact:default:memory.dir -->./memory<!-- /fact -->, <!-- fact:d
 
 To see what a turn would recall, run `dispach memory search <agent> "<query>"`; it prints each passage's lexical score and its boosted score. After editing a memory file in a way that kept its modification time and size, run `dispach memory rebuild <agent>`. To take one conversation out of recall without deleting it, send `POST /v1/agents/:id/sessions/:key/recall` with `{"recall": false}`.
 
-The binding tier order, budgets, rendering, and knowledge selection rules are in the [Workspace specification](https://github.com/blivius/dispach/blob/main/docs/07-SPEC-WORKSPACE.md); retrieval is in the [Memory specification](https://github.com/blivius/dispach/blob/main/docs/08-MEMORY.md).
+The binding tier order, budgets, rendering, and knowledge selection rules are in the [Workspace specification](../../../docs/07-SPEC-WORKSPACE.md); retrieval is in the [Memory specification](../../../docs/08-MEMORY.md).

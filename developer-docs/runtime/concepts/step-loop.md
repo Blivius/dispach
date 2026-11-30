@@ -116,7 +116,7 @@ A plugin's middleware wraps parts of the loop. Wrapping, unlike an event, can re
 | `wrapModelCall` | One model step, not the raw stream | Around the call; `next()` re-runs the request from the start, which is what a retry needs. It cannot see individual deltas |
 | `wrapToolCall` | One tool call, including its policy decision | Inside the executor, per call |
 
-Because `wrapToolCall` sits outside the policy decision, a middleware that short-circuits can only refuse a call. Granting one means calling `next()`, and `next()` is the policy engine. Writing a plugin is covered in [Tools, skills, and plugins](../guides/tools-skills-and-plugins.md#plugins); the contract is the [Plugin API specification](https://github.com/blivius/dispach/blob/main/docs/03-SPEC-PLUGIN-API.md).
+Because `wrapToolCall` sits outside the policy decision, a middleware that short-circuits can only refuse a call. Granting one means calling `next()`, and `next()` is the policy engine. Writing a plugin is covered in [Tools, skills, and plugins](../guides/tools-skills-and-plugins.md#plugins); the contract is the [Plugin API specification](../../../docs/03-SPEC-PLUGIN-API.md).
 
 ## Events from one step
 

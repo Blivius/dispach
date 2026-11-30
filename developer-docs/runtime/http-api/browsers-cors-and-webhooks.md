@@ -155,4 +155,4 @@ Before the plugin sees anything, the server parses the body as JSON (`400` other
 
 The origin guard still applies. A provider sends no `Origin`, so that half passes, but on a loopback-bound server a tunnel or reverse proxy that forwards the public hostname in `Host` is refused with `403 host_not_allowed`. Add that hostname to `server.allowedHosts`, or bind the server publicly with a token. Configuring each channel is in [Channels, schedules, and teams](../guides/channels-schedules-and-teams.md).
 
-Every route is in the [HTTP API reference](../../reference/README.md), and the webhook rules in full are in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md).
+Every route is in the [HTTP API reference](../../reference/README.md), and the webhook rules in full are in the [Wire protocol specification](../../../docs/04-SPEC-WIRE.md).

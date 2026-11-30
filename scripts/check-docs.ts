@@ -7,6 +7,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, extname, join, relative, resolve } from "node:path"
+import { headingSlug, SPECS } from "../site/lib/specs"
 
 const ROOT = resolve(import.meta.dirname, "..")
 const DOCS = join(ROOT, "developer-docs")
@@ -51,26 +52,56 @@ const markdownFiles = (directory: string): string[] => {
     return found
 }
 
-const slug = (heading: string): string =>
-    heading
-        .toLowerCase()
-        .replace(/`([^`]*)`/g, "$1")
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-        .replace(/[^\p{L}\p{N}\s-]/gu, "")
-        .trim()
-        .replace(/\s+/g, "-")
+// The specs render from `docs/` in place (`site/lib/specs.ts`), so they are pages like any other here.
+const specPages = SPECS.map((name) => join(ROOT, "docs", `${name}.md`))
+const isSpec = (file: string): boolean => specPages.includes(file)
+// `source.ts` must name them as literals for its macro, so that list is checked against SPECS.
+const specFiles = [
+    ...(
+        /const specs = defineDocs\([\s\S]*?files: \[([\s\S]*?)\]/.exec(
+            readFileSync(join(ROOT, "site/lib/source.ts"), "utf8"),
+        )?.[1] ?? ""
+    ).matchAll(/"([\w-]+)\.md"/g),
+].map((m) => m[1])
+if (specFiles.join(",") !== SPECS.join(","))
+    failures.push(
+        `site/lib/source.ts renders specs ${specFiles.join(", ")}; site/lib/specs.ts lists ${SPECS.join(", ")}`,
+    )
 
-const headings = new Map<string, Set<string>>()
+/** Fenced and inline code removed: what a reader sees as prose. */
+const prose = (text: string): string =>
+    text.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, "").replace(/`[^`\n]*`/g, "")
+
+// Any Markdown file can be a link target (a guide links `docs/00-DECISIONS.md#…` on GitHub), so its
+// headings are read on demand. Code is stripped first: a `# comment` in a fence is no heading.
+const headingCache = new Map<string, Set<string>>()
+const headingsOf = (file: string): Set<string> => {
+    let found = headingCache.get(file)
+    if (found === undefined) {
+        const text = readFileSync(file, "utf8").replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, "")
+        found = new Set(
+            [...text.matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => headingSlug(m[1]?.trim() ?? "")),
+        )
+        headingCache.set(file, found)
+    }
+    return found
+}
+
 const links = new Map<string, string[]>()
-const allPages = directories.flatMap(markdownFiles)
+const allPages = [...directories.flatMap(markdownFiles), ...specPages]
 for (const file of allPages) {
     const text = readFileSync(file, "utf8")
-    headings.set(
-        file,
-        new Set(
-            [...text.matchAll(/^#{1,6}\s+(.+)$/gm)].map((match) => slug(match[1]?.trim() ?? "")),
-        ),
-    )
+    // Site prose carries no em dashes, and a rendered spec no private pre-release or consumer names.
+    // Quoted program output in code is exempt: it says what the program prints.
+    const visible = prose(text)
+    if (visible.includes("\u2014"))
+        failures.push(
+            `${relative(ROOT, file)} has an em dash in prose; use a comma, colon or parentheses`,
+        )
+    if (isSpec(file) && /pilot|velacrew|velaops/i.test(visible))
+        failures.push(
+            `${relative(ROOT, file)} names a pilot pre-release or a consumer; the site renders it`,
+        )
     links.set(
         file,
         [...text.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]?.trim() ?? ""),
@@ -111,9 +142,21 @@ for (const [source, targets] of links) {
             failures.push(`${relative(ROOT, source)} links to missing ${raw}`)
             continue
         }
-        // A Markdown page and an image become site routes; any other local file is dead on the site
-        // even though it exists on disk (`openapi.json` was linked like this and 404'd).
-        if (extname(target) !== ".md" && !/\.(?:png|jpe?g|gif|svg|webp)$/i.test(target)) {
+        const outside = relative(DOCS, target).startsWith("..")
+        if (source.endsWith("SUMMARY.md") && outside && !isSpec(target)) {
+            failures.push(
+                `${relative(ROOT, source)} links ${raw}, which is not a rendered spec (site/lib/specs.ts)`,
+            )
+            continue
+        }
+        // A Markdown page and an image become site routes; any other file under developer-docs is dead
+        // on the site even though it exists on disk (`openapi.json` was linked like this and 404'd).
+        // A file elsewhere in the repository renders as its GitHub view (`siteHref`).
+        if (
+            !outside &&
+            extname(target) !== ".md" &&
+            !/\.(?:png|jpe?g|gif|svg|webp)$/i.test(target)
+        ) {
             failures.push(
                 `${relative(ROOT, source)} links to ${raw}, which is not a page on the site; link a page, or the file on GitHub`,
             )
@@ -121,7 +164,7 @@ for (const [source, targets] of links) {
         }
         if (extname(target) === ".md") {
             if (source.endsWith("SUMMARY.md")) navigated.add(target)
-            if (anchor !== undefined && anchor !== "" && !headings.get(target)?.has(anchor)) {
+            if (anchor !== undefined && anchor !== "" && !headingsOf(target).has(anchor)) {
                 failures.push(`${relative(ROOT, source)} links to missing heading ${raw}`)
             }
         }

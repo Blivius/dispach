@@ -97,7 +97,7 @@ Checkpoints are written two ways.
 
 A session with nothing older than the kept turns answers `409 session_too_short`, and one whose older turns are already as short as a digest of them answers `409 nothing_to_gain`; nothing is saved in either case.
 
-A new checkpoint covers the previous one: its span is the earlier checkpoint's messages plus everything stored since, so checkpoints chain rather than stack. In a checkpoint, a request longer than 600 estimated tokens is kept as its opening (about 500 tokens) with a marker. The full message is stored as an artifact, readable with `artifact_read` when the agent has it, and otherwise the marker says it is in the stored conversation. A long paste therefore stops dominating the prompt after compaction without being lost. Session listings carry `compactedAt` once a session has a checkpoint. The design is recorded in the [fan-out and compact-on-demand specification](https://github.com/blivius/dispach/blob/main/docs/25-SPEC-FAN-OUT.md).
+A new checkpoint covers the previous one: its span is the earlier checkpoint's messages plus everything stored since, so checkpoints chain rather than stack. In a checkpoint, a request longer than 600 estimated tokens is kept as its opening (about 500 tokens) with a marker. The full message is stored as an artifact, readable with `artifact_read` when the agent has it, and otherwise the marker says it is in the stored conversation. A long paste therefore stops dominating the prompt after compaction without being lost. Session listings carry `compactedAt` once a session has a checkpoint. The design is recorded in the [fan-out and compact-on-demand specification](../../../docs/25-SPEC-FAN-OUT.md).
 
 ## Observing compaction
 
