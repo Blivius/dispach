@@ -11175,11 +11175,13 @@
                                                 "properties": {
                                                     "channel": {
                                                         "type": "string",
-                                                        "minLength": 1
+                                                        "minLength": 1,
+                                                        "description": "The id of a channel this agent declares."
                                                     },
                                                     "to": {
                                                         "type": "string",
-                                                        "minLength": 1
+                                                        "minLength": 1,
+                                                        "description": "The address the channel sends to, in that channel's format, such as a Telegram chat id. Not the same vocabulary as `allowFrom`."
                                                     }
                                                 },
                                                 "required": [
@@ -11212,7 +11214,8 @@
                                                 "items": {
                                                     "type": "string",
                                                     "minLength": 1
-                                                }
+                                                },
+                                                "description": "Tools these runs may use, in the phase grammar: a slug, `tag:<name>`, or `*`. An entry naming nothing the agent has is refused."
                                             }
                                         },
                                         "required": [
@@ -11826,11 +11829,13 @@
                                                 "properties": {
                                                     "channel": {
                                                         "type": "string",
-                                                        "minLength": 1
+                                                        "minLength": 1,
+                                                        "description": "The id of a channel this agent declares."
                                                     },
                                                     "to": {
                                                         "type": "string",
-                                                        "minLength": 1
+                                                        "minLength": 1,
+                                                        "description": "The address the channel sends to, in that channel's format, such as a Telegram chat id. Not the same vocabulary as `allowFrom`."
                                                     }
                                                 },
                                                 "required": [
@@ -11863,7 +11868,8 @@
                                                 "items": {
                                                     "type": "string",
                                                     "minLength": 1
-                                                }
+                                                },
+                                                "description": "Tools these runs may use, in the phase grammar: a slug, `tag:<name>`, or `*`. An entry naming nothing the agent has is refused."
                                             }
                                         },
                                         "required": [
