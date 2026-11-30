@@ -26,5 +26,5 @@ Writing one in 0.2.x needs a repository checkout, because the plugin types are i
 
 First-party plugins use the same public contracts as external plugins. If an integration cannot be expressed through those contracts, improve the contract instead of reaching into core internals.
 
-See the Plugin API specification and the contributor guide to [extending
-Dispach](../../contributing/extending.md).
+Writing one is covered under [Extending](../extending/README.md), and the contract is the [Plugin API
+specification](../../../docs/03-SPEC-PLUGIN-API.md).

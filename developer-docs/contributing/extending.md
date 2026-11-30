@@ -1,30 +1,12 @@
-# Extending Dispach
+# Changing the extension contract
 
-Choose the narrowest public extension point that owns the behavior.
+Writing a plugin, a tool provider or a channel, or embedding the runtime, is covered in the runtime docs under [Extending](../runtime/extending/README.md). This page is for a change to the contract itself.
 
-| Need | Extension point |
-| --- | --- |
-| Receive and deliver messages | Channel plugin |
-| Expose a catalogue of executable capabilities | Tool provider |
-| Wrap model, tool, context, or event behavior | Plugin middleware |
-| Package reusable instructions and resources | Skill |
-| Add shell or filesystem capabilities | System tool package, outside core |
+First-party packages use the public plugin API too: the channels, the tool providers, the Bedrock transport, the AWS media providers and the OTLP exporter all register through `PluginContext`. If a package needs something the API cannot express, the API is wrong and gets fixed. Do not add a private escape hatch for one package.
 
-## Plugin contract
+A change to the contract:
 
-Writing a plugin in 0.2.x needs a repository checkout: the plugin types (`Plugin`, `PluginContext`, and the rest) live in `@dispach/core`, a private workspace package that is not on npm, and the published `dispach` package exports only the client (`dispach`, also reachable as `dispach/client`) and `dispach/wire`.
-
-A plugin exports metadata, an optional Zod config schema, and `setup(ctx)`. Setup registers factories and middleware; it must not perform network I/O. Connections start after runtime readiness.
-
-Plugins are trusted in-process code. Permission metadata is advisory in version 1, so authors should declare it accurately and operators should review the implementation.
-
-## Distribution
-
-Runtime installation is forbidden. A plugin must already be bundled, present in the host plugin root, or resolvable beside the manifest. An installed plugin is self-contained: publish its runnable entry and bundle or vendor any runtime dependencies.
-
-## Contract discipline
-
-First-party packages use the public API too. If your extension needs private core state, treat that as evidence that the public contract is incomplete and discuss the smallest contract change. Do not add a one-off escape hatch.
-
-Read the binding Plugin API specification at `docs/03-SPEC-PLUGIN-API.md`, then use existing channel
-and tool packages as implementation examples.
+1. Changes the [Plugin API specification](../../docs/03-SPEC-PLUGIN-API.md) in the same pull request as the code. The specification is binding, and the site renders it.
+2. Keeps the rule that nothing performs network I/O before `runtime.ready`: a new registration point registers in `setup`, and anything that connects starts after readiness and reports its state through events.
+3. Carries a `hint` on every new error, and a test in `packages/core` for every new behaviour.
+4. Updates the [Extending](../runtime/extending/README.md) pages where they describe the part that changed.

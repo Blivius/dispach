@@ -46,6 +46,12 @@
   - [Sessions](http-api/sessions.md)
   - [Reliability and errors](http-api/reliability-and-errors.md)
   - [Browsers, CORS, and webhooks](http-api/browsers-cors-and-webhooks.md)
+- Extending
+  - [Overview](extending/README.md)
+  - [Writing a plugin](extending/writing-a-plugin.md)
+  - [Tool providers](extending/tool-providers.md)
+  - [Channels](extending/channels.md)
+  - [Embedding the runtime](extending/embedding.md)
 - Runtime reference
   - [Configuration](reference/configuration.md)
   - [Manifest fields](reference/manifest-fields.md)
