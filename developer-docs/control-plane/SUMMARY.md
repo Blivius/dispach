@@ -1,4 +1,4 @@
-# Control Plane
+# Control plane
 
 - [Overview](README.md)
 - [Architecture](architecture.md)

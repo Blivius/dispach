@@ -1,6 +1,18 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Folder, Item, Node, Root } from "fumadocs-core/page-tree"
+import {
+    BookOpen,
+    Braces,
+    Code,
+    Globe,
+    Library,
+    Lightbulb,
+    type LucideIcon,
+    Puzzle,
+    Rocket,
+} from "lucide-react"
+import { createElement } from "react"
 import { source } from "./source"
 import { SPECS_DIR } from "./specs"
 
@@ -8,7 +20,7 @@ import { SPECS_DIR } from "./specs"
  * One tab per section, in this order. Titles come from each SUMMARY.md. `docs:check` fails when this
  * list and the directories under `developer-docs/` disagree.
  */
-const SECTIONS = ["runtime", "contributing", "control-plane", "reference"] as const
+const SECTIONS = ["runtime", "reference", "contributing", "control-plane"] as const
 const DOCS = join(process.cwd(), "..", "developer-docs")
 
 const byPath = new Map(source.getPages().map((page) => [page.path, page]))
@@ -23,9 +35,23 @@ function item(section: string, href: string, name: string): Item {
     return { type: "page", name, url: page.url }
 }
 
+/** A group's icon in the sidebar, by its name in SUMMARY.md. A group not listed has none. */
+const GROUP_ICONS: Record<string, LucideIcon> = {
+    Quickstart: Rocket,
+    Concepts: Lightbulb,
+    Guides: BookOpen,
+    "TypeScript client": Code,
+    "HTTP API": Globe,
+    Extending: Puzzle,
+    "Runtime reference": Library,
+    Specifications: Braces,
+}
+
 /**
  * `SUMMARY.md` stays the navigation source (check-docs already verifies it): `- [Title](path.md)` is a
- * page, a bare `- Title` is a group, and two spaces of indent nest one level.
+ * page, a bare `- Title` is a group, two spaces of indent nest one level, and a `## Heading` line is a
+ * sidebar heading over what follows it. The section's own `README.md` is its tab's landing page and
+ * also its first sidebar row.
  */
 function section(dir: string): Folder {
     const text = readFileSync(join(DOCS, dir, "SUMMARY.md"), "utf8")
@@ -35,6 +61,12 @@ function section(dir: string): Folder {
     const stack: { depth: number; children: Node[] }[] = [{ depth: -1, children: folder.children }]
 
     for (const line of text.split("\n")) {
+        const heading = /^## (.+)$/.exec(line)?.[1]
+        if (heading !== undefined) {
+            folder.children.push({ type: "separator", name: heading.trim() })
+            stack.length = 1
+            continue
+        }
         const match = line.match(/^( *)- (?:\[(.+?)\]\((.+?)\)|(.+))$/)
         if (match === null) continue
         const depth = (match[1]?.length ?? 0) / 2
@@ -44,12 +76,15 @@ function section(dir: string): Folder {
         if (href !== undefined && name !== undefined) {
             const node = item(dir, href, name)
             if (href === "README.md" && depth === 0) folder.index = node
-            else parent.push(node)
+            parent.push(node)
         } else if (group !== undefined) {
             const sub: Folder = {
                 $id: `${dir}/${group.trim()}`,
                 type: "folder",
                 name: group.trim(),
+                ...(GROUP_ICONS[group.trim()] === undefined
+                    ? {}
+                    : { icon: createElement(GROUP_ICONS[group.trim()] as LucideIcon) }),
                 children: [],
             }
             parent.push(sub)

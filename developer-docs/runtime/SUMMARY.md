@@ -1,15 +1,15 @@
-# Build with Dispach
+# Runtime
+
+## Get started
 
 - [Overview](README.md)
-- [What's new since 0.2.0](whats-new-since-0-2-0.md)
-- [Stable and pre-releases](releases.md)
-- [Benchmarks](benchmarks.md)
-- [Limits and evidence](limits-and-evidence.md)
-- Quickstart
-  - [Install and serve](quickstart/install-and-serve.md)
-  - [Run with Docker](quickstart/run-with-docker.md)
-  - [Create an agent](quickstart/create-an-agent.md)
-  - [Send and stream a turn](quickstart/send-and-stream-a-turn.md)
+- [Install and serve](quickstart/install-and-serve.md)
+- [Run with Docker](quickstart/run-with-docker.md)
+- [Create an agent](quickstart/create-an-agent.md)
+- [Send and stream a turn](quickstart/send-and-stream-a-turn.md)
+
+## Learn
+
 - Concepts
   - [Architecture](concepts/architecture.md)
   - [Agents and sessions](concepts/runtime-agents-and-sessions.md)
@@ -30,6 +30,9 @@
   - [Channels, schedules, and teams](guides/channels-schedules-and-teams.md)
   - [Deploy and operate](guides/deploy-and-operate.md)
   - [Troubleshooting](guides/troubleshooting.md)
+
+## Build
+
 - TypeScript client
   - [Overview](client/README.md)
   - [Sending and streaming](client/sending-and-streaming.md)
@@ -52,9 +55,16 @@
   - [Tool providers](extending/tool-providers.md)
   - [Channels](extending/channels.md)
   - [Embedding the runtime](extending/embedding.md)
+
+## Reference
+
 - Runtime reference
   - [Configuration](reference/configuration.md)
   - [Manifest fields](reference/manifest-fields.md)
   - [Events and streaming](reference/events-and-streaming.md)
   - [Errors](reference/errors.md)
   - [Error codes](reference/error-codes.md)
+- [Benchmarks](benchmarks.md)
+- [Limits and evidence](limits-and-evidence.md)
+- [What's new since 0.2.0](whats-new-since-0-2-0.md)
+- [Stable and pre-releases](releases.md)
