@@ -318,8 +318,7 @@ describe("the message mapping", () => {
 
     test("our own messages, groups, status and empty text produce nothing", () => {
         // Each of these is a turn that should not happen rather than a message to drop quietly:
-        // answering our own is an agent talking to itself, and a group's rules are a different
-        // question from `allowFrom`'s per-sender one.
+        // answering our own is an agent talking to itself, and a group nobody listed is off.
         expect(
             toInbound({ key: { ...base.key, fromMe: true }, message: { conversation: "mine" } }),
         ).toBeUndefined()
@@ -360,6 +359,133 @@ describe("the message mapping", () => {
         expect(numberOf("8801711223344:12@s.whatsapp.net")).toBe("8801711223344")
         expect(jidOf("8801711223344")).toBe("8801711223344@s.whatsapp.net")
         expect(jidOf("8801711223344@s.whatsapp.net")).toBe("8801711223344@s.whatsapp.net")
+    })
+})
+
+describe("groups: listed, and only when spoken to", () => {
+    const GROUP = "120363012345678901@g.us"
+    const own = new Set(["8809999000000@s.whatsapp.net", "77001122@lid"])
+    const listed = { ownJids: own, sentIds: [] as string[], groups: new Set([GROUP]) }
+    const inGroup = (text: string, contextInfo?: object, extra: object = {}) => ({
+        key: {
+            remoteJid: GROUP,
+            id: "G1",
+            participant: "55501@lid",
+            participantAlt: "8801711223344@s.whatsapp.net",
+            ...extra,
+        },
+        pushName: "Ada",
+        message: { extendedTextMessage: { text, ...(contextInfo ? { contextInfo } : {}) } },
+    })
+
+    test("an @mention in a listed group is a turn: the group is the peer, the member the sender", () => {
+        const raw = toInbound(
+            inGroup("@77001122 what's on today?", { mentionedJid: ["77001122@lid"] }),
+            listed,
+        )
+        expect(raw).toMatchObject({
+            peerId: GROUP,
+            senderId: "8801711223344@s.whatsapp.net",
+            // The phone form, so allowFrom written from a contact card matches the member.
+            senderHandle: "8801711223344",
+            senderName: "Ada",
+            group: true,
+            // The mention that addressed the agent is not part of the question.
+            text: "what's on today?",
+        })
+    })
+
+    test("a reply to one of the agent's messages is a turn too, by its mark or by memory", () => {
+        expect(
+            toInbound(inGroup("and tomorrow?", { stanzaId: agentMessageId() }), listed)?.text,
+        ).toBe("and tomorrow?")
+        expect(
+            toInbound(inGroup("and tomorrow?", { stanzaId: "WA9" }), {
+                ...listed,
+                sentIds: ["WA9"],
+            }),
+        ).toBeDefined()
+    })
+
+    test("everything else in a group produces nothing", () => {
+        // Chatter, a mention of somebody else, a reply to a person, an unlisted group, and the owner
+        // typing from their phone, which is them talking rather than the agent being asked.
+        expect(toInbound(inGroup("lunch?"), listed)).toBeUndefined()
+        expect(
+            toInbound(inGroup("@555 lunch?", { mentionedJid: ["555@s.whatsapp.net"] }), listed),
+        ).toBeUndefined()
+        expect(toInbound(inGroup("ok", { stanzaId: "3EB0PERSON" }), listed)).toBeUndefined()
+        const mention = inGroup("@77001122 hi", { mentionedJid: ["77001122@lid"] })
+        expect(toInbound(mention, { ...listed, groups: new Set() })).toBeUndefined()
+        expect(toInbound(mention, { ownJids: own, sentIds: [] })).toBeUndefined()
+        expect(
+            toInbound(
+                inGroup("@77001122 hi", { mentionedJid: ["77001122@lid"] }, { fromMe: true }),
+                listed,
+            ),
+        ).toBeUndefined()
+    })
+
+    test("a mention in an unlisted group is reported once, with the line to add", async () => {
+        const fake = fakeBaileys()
+        const { host, received, errors } = recorder()
+        const channel = transport(fake.api)
+        await channel.start(host)
+        await settle()
+        const asked = inGroup("hi", { stanzaId: agentMessageId() })
+        fake.deliver({ type: "notify", messages: [asked, asked, inGroup("chatter")] })
+        expect(received).toEqual([])
+        // Under `bun test` the Bun limitation is reported too; only the group's error is asserted.
+        const named = errors.filter(
+            (e) => (e as { code?: string }).code === "whatsapp_group_not_allowed",
+        )
+        expect(named).toHaveLength(1)
+        expect(JSON.stringify(named[0])).toContain(`groups: [\\"${GROUP}\\"]`)
+        await channel.stop()
+    })
+
+    test("a listed group's reply goes back to the group", async () => {
+        const fake = fakeBaileys()
+        const channel = whatsappChannel({
+            id: "wa",
+            agentId: "test",
+            dir: authDir,
+            env: {},
+            config: { authDir, api: fake.api, groups: [GROUP] },
+        })
+        const { host, received } = recorder()
+        await channel.start(host)
+        await settle()
+        fake.deliver({
+            type: "notify",
+            messages: [inGroup("hi", { stanzaId: agentMessageId() })],
+        })
+        expect(received).toHaveLength(1)
+        fake.emit({ connection: "open" })
+        await channel.send({
+            channelId: "wa",
+            recipient: GROUP,
+            text: "hello all",
+            idempotencyKey: "k",
+            chunkIndex: 0,
+            chunkTotal: 1,
+        })
+        expect(fake.sent.at(-1)).toEqual({ jid: GROUP, text: "hello all" })
+        await channel.stop()
+    })
+
+    test("a groups entry that is not a group JID is refused where it was written", () => {
+        const make = (groups: unknown) => () =>
+            whatsappChannel({
+                id: "wa",
+                agentId: "test",
+                dir: authDir,
+                env: {},
+                config: { authDir, groups },
+            })
+        expect(make(["8801711223344"])).toThrow(/group JID/)
+        expect(make("120363012345678901@g.us")).toThrow(/group JID/)
+        expect(make([GROUP, "8801711223344-1600000000@g.us"])).not.toThrow()
     })
 })
 

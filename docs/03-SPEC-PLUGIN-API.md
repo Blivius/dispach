@@ -337,7 +337,7 @@ type SendResult =
 
 Inbound arrives by calling `host.receive(raw)` with a `RawInbound`: `peerId`, `text`,
 `receivedAt`, and optionally `providerMessageId`, `senderHandle`, `senderName`, `senderId`,
-`senderKind`, `thread`, `audio` and `images`. Core adds
+`senderKind`, `thread`, `group`, `audio` and `images`. Core adds
 the `channelId`, `channelType` and `sessionKey`.
 
 **Rules for channel authors:**

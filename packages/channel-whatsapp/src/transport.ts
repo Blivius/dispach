@@ -41,6 +41,7 @@ import type {
     ChannelLimits,
     ChannelTransport,
     OutboundMessage,
+    RawInbound,
     SendResult,
 } from "@dispach/core"
 
@@ -248,30 +249,44 @@ export interface WhatsAppMessage {
         remoteJidAlt?: string | null
         fromMe?: boolean | null
         id?: string | null
+        /** In a group, the member who wrote it. LID or phone form, like `remoteJid`. */
         participant?: string | null
+        /** The other spelling of `participant`, as `remoteJidAlt` is of `remoteJid`. */
+        participantAlt?: string | null
     }
     pushName?: string | null
     messageTimestamp?: number | { toNumber(): number } | null
     message?: {
         conversation?: string | null
-        extendedTextMessage?: { text?: string | null } | null
+        extendedTextMessage?: { text?: string | null; contextInfo?: ContextInfo | null } | null
         imageMessage?: {
             caption?: string | null
             fileLength?: number | { toNumber(): number } | null
+            contextInfo?: ContextInfo | null
         } | null
-        videoMessage?: { caption?: string | null } | null
+        videoMessage?: { caption?: string | null; contextInfo?: ContextInfo | null } | null
         documentMessage?: {
             caption?: string | null
             mimetype?: string | null
             fileLength?: number | { toNumber(): number } | null
+            contextInfo?: ContextInfo | null
         } | null
         /** A voice note (`ptt`) or an audio file. OGG/Opus for a voice note. */
         audioMessage?: {
             mimetype?: string | null
             seconds?: number | null
             fileLength?: number | { toNumber(): number } | null
+            contextInfo?: ContextInfo | null
         } | null
     } | null
+}
+
+/** What a message says about other messages and people: whom it @mentions, which one it replies to. */
+export interface ContextInfo {
+    /** Every JID the message @mentions, LID or phone form. */
+    mentionedJid?: readonly string[] | null
+    /** The id of the message this one replies to. */
+    stanzaId?: string | null
 }
 
 /** What `start()` needs from Baileys. Injected whole so a test never loads the real package. */
@@ -319,6 +334,12 @@ export interface WhatsAppTransportOptions {
      * refusal names this field when it is set.
      */
     readonly deviceName?: string
+    /**
+     * Group JIDs (`…@g.us`) the agent may answer in. Empty, it answers in none: a group is mostly
+     * people nobody put in `allowFrom`, and the agent may hold tools. In a listed group it answers
+     * only a message that @mentions it or replies to it, and `allowFrom` still applies to the member.
+     */
+    readonly groups?: readonly string[]
     /** Injected by the tests, which never reach WhatsApp. */
     readonly api?: BaileysApi
     /**
@@ -355,6 +376,9 @@ export class WhatsAppTransport implements ChannelTransport {
     readonly #pairWith: string | undefined
     readonly #deviceName: string | undefined
     readonly #pairingDelayMs: number
+    readonly #groups: ReadonlySet<string>
+    /** Unlisted groups already reported, so a busy one is named once rather than on every mention. */
+    readonly #reportedGroups = new Set<string>()
     readonly #api: BaileysApi | undefined
     /** The API the connect loop is using, injected or loaded — what downloads a voice note. */
     #loaded: BaileysApi | undefined
@@ -423,6 +447,7 @@ export class WhatsAppTransport implements ChannelTransport {
         this.alwaysAllow =
             options.pairWith === undefined || options.pairWith === "" ? [] : [options.pairWith]
         this.#pairingDelayMs = options.pairingDelayMs ?? PAIRING_CODE_DELAY_MS
+        this.#groups = new Set(options.groups ?? [])
         this.#api = options.api
     }
 
@@ -775,9 +800,13 @@ export class WhatsAppTransport implements ChannelTransport {
         // answered — a fresh pairing replays days of conversation, and answering all of it is the
         // worst possible first impression.
         if (upsert.type !== "notify") return
+        const context = { ownJids: this.#ownJids, sentIds: this.#sentIds, groups: this.#groups }
         for (const message of upsert.messages) {
-            const raw = toInbound(message, { ownJids: this.#ownJids, sentIds: this.#sentIds })
-            if (raw === undefined) continue
+            const raw = toInbound(message, context)
+            if (raw === undefined) {
+                this.#reportUnlistedGroup(host, message, context)
+                continue
+            }
             const heard = audioOf(message)
             const seen = imageOf(message)
             const baileys = this.#loaded
@@ -793,6 +822,27 @@ export class WhatsAppTransport implements ChannelTransport {
                 ...(seen === undefined ? {} : { images: [{ ...seen, fetch }] }),
             })
         }
+    }
+
+    /**
+     * Somebody @mentioned the agent in a group it is not allowed in: said once per group, with the
+     * line to add, the way a refused sender is. The group's JID is otherwise nowhere a person sees.
+     */
+    #reportUnlistedGroup(
+        host: ChannelHost,
+        message: WhatsAppMessage,
+        context: InboundContext,
+    ): void {
+        const jid = message.key?.remoteJid
+        if (jid === null || jid === undefined || !jid.endsWith("@g.us")) return
+        if (context.groups?.has(jid) === true || this.#reportedGroups.has(jid)) return
+        if (message.key?.fromMe === true || !addressedToAgent(message, context)) return
+        this.#reportedGroups.add(jid)
+        host.error({
+            code: "whatsapp_group_not_allowed",
+            message: `Channel "${this.id}" was mentioned in a WhatsApp group it is not allowed in: ${jid}.`,
+            hint: `Groups are off until listed. To let the agent answer there, add groups: ["${jid}"] to the channel; it then answers only messages that @mention it or reply to it, and allowFrom still decides which members may.`,
+        })
     }
 
     #report(host: ChannelHost, cause: unknown): void {
@@ -853,6 +903,8 @@ export interface InboundContext {
     readonly ownJids: ReadonlySet<string>
     /** Ids of messages this transport sent. */
     readonly sentIds: readonly string[]
+    /** Group JIDs the agent may answer in. Absent or empty: none. */
+    readonly groups?: ReadonlySet<string>
 }
 
 const NO_CONTEXT: InboundContext = { ownJids: new Set(), sentIds: [] }
@@ -860,16 +912,7 @@ const NO_CONTEXT: InboundContext = { ownJids: new Set(), sentIds: [] }
 export function toInbound(
     message: WhatsAppMessage,
     context: InboundContext = NO_CONTEXT,
-):
-    | {
-          providerMessageId?: string
-          peerId: string
-          senderHandle?: string
-          senderName?: string
-          text: string
-          receivedAt: string
-      }
-    | undefined {
+): RawInbound | undefined {
     const jid = message.key?.remoteJid
     if (jid === null || jid === undefined || jid === "") return undefined
     const id = message.key?.id
@@ -908,18 +951,28 @@ export function toInbound(
             context.ownJids.has(peer) || (peerAlt !== undefined && context.ownJids.has(peerAlt))
         if (!isSelfChat) return undefined
     }
-    // A group has its own JID shape and a `participant`. Out of scope in v1 rather than
-    // half-supported: `allowFrom` is per sender and a group's rules are a different question.
-    if (jid.endsWith("@g.us") || jid === "status@broadcast") return undefined
+    if (jid === "status@broadcast") return undefined
+    /**
+     * **A group is answered only where it was listed, and only when spoken to.** Listed because most
+     * of a group is people nobody put in `allowFrom`; spoken to (an @mention, or a reply to one of
+     * the agent's messages) because answering every line of a busy group is noise and a model call
+     * each. The same rule Slack and Teams follow in a channel.
+     */
+    const group = jid.endsWith("@g.us")
+    if (group && (!(context.groups?.has(jid) ?? false) || !addressedToAgent(message, context))) {
+        return undefined
+    }
 
     const body = message.message
-    const text =
+    const written =
         body?.conversation ??
         body?.extendedTextMessage?.text ??
         body?.imageMessage?.caption ??
         body?.videoMessage?.caption ??
         body?.documentMessage?.caption ??
         ""
+    // The @mention that addressed the agent is not part of what was asked.
+    const text = group ? withoutOwnMentions(written, context.ownJids) : written
     // A voice note has no words of its own; the runtime transcribes it into some. A photo is shown.
     if (
         text.trim() === "" &&
@@ -941,8 +994,26 @@ export function toInbound(
     // now and puts the phone form in `remoteJidAlt`, or the reverse; `numberOf` on a LID reports
     // digits that are nobody's phone number, so an `allowFrom` written from a contact card matched
     // no one. Delivery uses the same form, so a reply goes back to a JID Baileys can route.
-    const phoneJid = phoneJidOf(jid, message.key?.remoteJidAlt)
     const name = message.pushName
+    if (group) {
+        // The conversation is the group and the person is the member: `allowFrom` matches the member's
+        // number, and a reply goes back to the group.
+        const participant = message.key?.participant
+        if (participant === null || participant === undefined || participant === "")
+            return undefined
+        const member = phoneJidOf(participant, message.key?.participantAlt)
+        return {
+            ...(id === null || id === undefined ? {} : { providerMessageId: id }),
+            peerId: jid,
+            senderId: member,
+            senderHandle: numberOf(member),
+            ...(name === null || name === undefined || name === "" ? {} : { senderName: name }),
+            group: true,
+            text,
+            receivedAt: new Date(seconds === undefined ? Date.now() : seconds * 1000).toISOString(),
+        }
+    }
+    const phoneJid = phoneJidOf(jid, message.key?.remoteJidAlt)
     return {
         ...(id === null || id === undefined ? {} : { providerMessageId: id }),
         peerId: phoneJid,
@@ -953,6 +1024,43 @@ export function toInbound(
         text,
         receivedAt: new Date(seconds === undefined ? Date.now() : seconds * 1000).toISOString(),
     }
+}
+
+/** Whatever kind of message it is, the part that says whom it mentions and what it replies to. */
+function contextInfoOf(message: WhatsAppMessage): ContextInfo | undefined {
+    const body = message.message
+    return (
+        body?.extendedTextMessage?.contextInfo ??
+        body?.imageMessage?.contextInfo ??
+        body?.videoMessage?.contextInfo ??
+        body?.documentMessage?.contextInfo ??
+        body?.audioMessage?.contextInfo ??
+        undefined
+    )
+}
+
+/**
+ * Whether a message speaks to the agent: it @mentions the linked account, in either of its forms,
+ * or replies to a message an agent sent. Groups mention by LID more and more, which is why both of
+ * the account's identities are in `ownJids`.
+ */
+export function addressedToAgent(message: WhatsAppMessage, context: InboundContext): boolean {
+    const info = contextInfoOf(message)
+    if (info === undefined) return false
+    if ((info.mentionedJid ?? []).some((jid) => context.ownJids.has(bareJid(jid)))) return true
+    const quoted = info.stanzaId
+    return (
+        quoted !== null &&
+        quoted !== undefined &&
+        (context.sentIds.includes(quoted) || isAgentMessageId(quoted))
+    )
+}
+
+/** `@8801711223344 what's on today?` → `what's on today?`, for each of the account's own forms. */
+function withoutOwnMentions(text: string, ownJids: ReadonlySet<string>): string {
+    let out = text
+    for (const jid of ownJids) out = out.replaceAll(`@${numberOf(jid)}`, "")
+    return out === text ? text : out.replace(/\s+/g, " ").trim()
 }
 
 /** A voice note's description, without its bytes: those are fetched only if it is transcribed. */

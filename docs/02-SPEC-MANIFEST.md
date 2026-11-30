@@ -877,6 +877,17 @@ it does **not** read `printQr`: the QR is carried through `needs_input`, never p
 | `authDir` | Where the paired session is kept. Relative to the agent; default `./.whatsapp`. Every file is written `0600` and the directory `0700`, re-applied each time a new signal key is written rather than once at creation, because these credentials **are** the linked device. Gitignore it; `init` does. |
 | `deviceName` | Optional. What the phone lists under *Linked devices*, in the bracket: `Google Chrome (<deviceName>)`. Default `Ubuntu`, so the entry reads `Google Chrome (Ubuntu)`. The left-hand token is a fixed enum the phone renders and cannot be changed; only the bracket is free text. **Some accounts refuse a non-standard name under pairing-by-code**: the code is issued, the phone says it could not link, and the transport reports `whatsapp_pairing_refused`. If that happens, remove the field and pair again. Applies to new pairings only: an already-linked device keeps the name it was paired with. 1–32 printable ASCII characters. |
 | `allowFrom` | **Digits, no `+`**: `["8801711223344"]`. Compared literally against what WhatsApp reports, so `+8801711223344` matches nobody. Inbound only, and empty permits nobody; the first refused message prints the exact line to paste. |
+| `groups` | Optional. The group JIDs the agent answers in, such as `["120363012345678901@g.us"]`. Absent or empty, it answers in no group. A malformed entry is refused at load (`whatsapp_groups_invalid`) and the channel is reported broken. To find a group's JID, @mention the agent there: the channel reports `whatsapp_group_not_allowed` once per group, with the exact line to add. |
+
+**In a listed group the agent answers only a message that @mentions it or replies to one of its
+messages**, as Slack and Teams do in a channel, and `allowFrom` still decides which members may: it
+matches the member's number, not the group. The group is one session (`<channel id>:<group JID>`), kept
+under any `sessions.scope`, and each message reaches the model as `Name: text`. A group turn treats
+memory the way a room turn does (`08-MEMORY.md`), even for the agent's owner: it reads shared scopes
+only, the carried `MEMORY.md` is left out, and `memory_write` and `memory_forget` are refused, because
+everyone in the group would hear what the agent knows privately. Messages the agent is not addressed
+in are never read. Because the agent is a linked device of a real account, mentioning that account is
+mentioning the agent: pair a spare number for an agent that sits in groups.
 
 There is no token and nothing to fill into `.env`: pairing is a QR somebody scans, reported as
 `needs_input` with the code as its payload. It is **bundled** and registered by default, so a

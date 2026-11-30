@@ -13,6 +13,8 @@ dispach config allow milo @ada_lovelace
 dispach channels list milo
 ```
 
+In a group, an agent answers only when it is @mentioned (on WhatsApp, also when someone replies to one of its messages), and `allowFrom` still applies to the member who wrote. WhatsApp answers in no group until its JID is listed in the channel's `groups`; @mention the agent in a group and the channel reports the line to add. A WhatsApp group turn reads shared memory only and cannot write the agent's private notes, because everyone in the group would hear them.
+
 ## Schedules
 
 Schedules support cron, interval, and one-shot triggers. Named time zones and daylight-saving transitions are handled by the scheduler. Manifest schedules are declarative; reconciliation restores their configured state after restart.

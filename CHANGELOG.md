@@ -8,6 +8,8 @@
 - Registry rows for hosted Nemotron 3.5 Lightning and Super, Nemotron 3 Ultra, gpt-oss, Kimi K3, Qwen 3.8, Granite 4, Mistral Large 4, DeepSeek V4.1 Flash, MiniMax M3, Llama 4 and Gemma 4. Before, each fell to the 8,192-token default, which `init`'s own reserve does not fit.
 - `tools.groups`: pinned tools kept out of the request until a conversation needs them. A group loads when the person's message mentions one of its keywords and stays loaded for the session; `tools_load` loads one the keywords missed, from the next step of the same turn, and a reply that says it has nothing, without having looked, while a set is unloaded is nudged once to load it and look. Schedules, subagents, handoffs, peer asks and a turn with an explicit allowlist get every tool.
 
+- WhatsApp groups. List a group's JID in the channel's `groups` and the agent answers there when someone @mentions it or replies to one of its messages; `allowFrom` still applies to the member. A group turn reads shared memory only and cannot write private notes, keeps the group as one session under any `sessions.scope`, and tells the model who spoke. Mentioning the agent in an unlisted group reports `whatsapp_group_not_allowed` with the line to add.
+
 ### Changed
 
 - A role's `fallbacks` take over at once when the account cannot pay: a 402 from any provider, or Anthropic's "credit balance is too low" 400 or `enforced_spend_limit_reached` 429. Before, the 400 and the 402 ended the turn and the spend-cap 429 was retried until the attempts ran out. None of these is retried, and `anthropic-messages` reports them as `model_out_of_credit` with a hint naming the key's variable. A 403 still stops the chain.

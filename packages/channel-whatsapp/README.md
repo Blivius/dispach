@@ -29,6 +29,7 @@ channels:
     authDir: ./.whatsapp              # the paired session. Gitignore it.
     pairWith: "8801711223344"         # the account the agent runs as. Omit it to pair by QR.
     allowFrom: ["8801711223344"]      # digits, no +. Inbound only, and closed by default.
+    groups: ["120363012345678901@g.us"]  # optional. Group JIDs it may answer in; none by default.
 ```
 
 `init --whatsapp connected --whatsapp-number <digits>` writes this block for you.
@@ -65,12 +66,26 @@ WhatsApp reports, so `+8801711223344` matches **nobody** and produces a channel 
 perfectly and refuses the one person it was set up for. If you get it wrong, the first refused
 message prints the exact line to paste.
 
+### Groups
+
+Off until listed. In a group named in `groups` the agent answers only a message that @mentions it or
+replies to one of its messages, and `allowFrom` still decides which members may (it matches the
+member's number, not the group). The whole group is one conversation, and each message reaches the
+model as `Name: text`. A group turn reads shared memory only and cannot write the agent's private
+notes, even when the owner asks there: everyone in the group would hear it.
+
+To find a group's JID, @mention the agent in it. The channel reports `whatsapp_group_not_allowed`
+once for that group, with the exact line to add.
+
+The agent is a linked device of a real account, so mentioning that account mentions the agent. One
+more reason to pair a spare number.
+
 ## What it does and does not do
 
 | | |
 | --- | --- |
 | Text in and out | yes, including captions on an image or a document |
-| Groups | **no** — a group has its own addressing and `allowFrom` is per sender; out of scope rather than half-supported |
+| Groups | listed ones only, when @mentioned or replied to (see [Groups](#groups)); messages it is not addressed in are never read |
 | Media out | images, and audio (including voice notes as `ptt`) |
 | Read receipts, presence | `composing` while a turn runs; nothing else |
 | Message ids | reported, but `idempotentSend` is **false** — WhatsApp does not promise to deduplicate a re-sent id, and claiming otherwise would turn the outbox's visible `uncertain` flag into a silent duplicate |

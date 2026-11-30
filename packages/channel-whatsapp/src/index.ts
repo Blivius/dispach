@@ -8,6 +8,7 @@
  *     authDir: ./.whatsapp     # the paired session. 0600, and gitignore it.
  *     pairWith: "8801711223344"      # THIS account is linked. Pairing is a code, not a QR.
  *     allowFrom: ["8801711223344"]   # digits, no +. Inbound only, closed by default.
+ *     groups: ["120363012345678901@g.us"]  # optional; answered only when @mentioned or replied to
  * ```
  *
  * `pairWith` and `allowFrom` answer different questions and are usually different people: the
@@ -116,10 +117,29 @@ export const whatsappChannel: ChannelFactory = (context) => {
             field: `channels[${context.id}].deviceName`,
         })
 
+    /**
+     * The groups it may answer in, by JID. Refused at load when malformed, because a group id with a
+     * typo matches no group, silently, and the agent then looks deaf in exactly the place it was set up.
+     * The JID is what `whatsapp_group_not_allowed` names when the agent is mentioned in an unlisted one.
+     */
+    const groups = context.config.groups
+    if (
+        groups !== undefined &&
+        (!Array.isArray(groups) ||
+            !groups.every((g) => typeof g === "string" && /^[0-9]+(?:-[0-9]+)?@g\.us$/.test(g)))
+    )
+        throw new ConfigError({
+            code: "whatsapp_groups_invalid",
+            message: `Channel "${context.id}" has a groups list that is not WhatsApp group JIDs: ${JSON.stringify(groups)}.`,
+            hint: 'Each entry is a group JID such as "120363012345678901@g.us". To find one, @mention the agent in that group: the channel reports whatsapp_group_not_allowed with the exact line to add. The agent still starts; a channel is optional, so this one is reported broken rather than blocking the load.',
+            field: `channels[${context.id}].groups`,
+        })
+
     const pairingDelayMs = context.config.pairingDelayMs
     return new WhatsAppTransport({
         id: context.id,
         authDir,
+        ...(groups === undefined ? {} : { groups: groups as string[] }),
         ...(pairWith === undefined ? {} : { pairWith }),
         ...(deviceName === undefined ? {} : { deviceName }),
         ...(typeof pairingDelayMs === "number" ? { pairingDelayMs } : {}),
