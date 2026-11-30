@@ -1,4 +1,4 @@
-# 26 — Traces: the OTLP exporter plugin
+# Traces: the OTLP exporter plugin
 
 `@dispach/trace-otlp` sends every turn to an OpenTelemetry backend as a trace, over OTLP/HTTP
 (protobuf). It is bundled with the binary and does nothing until a manifest names it. Decisions

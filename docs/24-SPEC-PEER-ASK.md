@@ -1,8 +1,8 @@
-# 24 — Peer ask between one person's agents
+# Peer ask between one person's agents
 
 Status: **accepted and built** (Moeen, 2026-10-29; issue #34; decisions 15.9, 15.10, 15.15, 15.16).
-Phases 35 and 36 in `22-PLAN-0.2.2.md`, built in one PR. Binding the way `02` and `04` are: a field,
-route or rule it names changes here in the same PR as the code.
+Binding the way `02` and `04` are: a field, route or rule it names changes here in the same PR as
+the code.
 
 ## The problem
 
@@ -14,10 +14,10 @@ agent answers a stranger rather than its own owner's other agent.
 
 ## Terms
 
-- **Owner** — the participant an agent is assigned to (`23-SPEC-SESSIONS.md`).
-- **Peer** — another agent the same person owns, in this silo (local) or in a silo of theirs that
+- **Owner**: the participant an agent is assigned to (`23-SPEC-SESSIONS.md`).
+- **Peer**: another agent the same person owns, in this silo (local) or in a silo of theirs that
   the control plane links (remote).
-- **Principal** — the embedder's opaque id for one human, used only by the control plane to say
+- **Principal**: the embedder's opaque id for one human, used only by the control plane to say
   that a participant in silo A and a participant in silo B are the same person.
 
 ## Decisions taken for this spec (Moeen, 2026-10-29)
@@ -25,7 +25,7 @@ agent answers a stranger rather than its own owner's other agent.
 | | |
 | --- | --- |
 | Scope | In-silo and cross-silo, one PR. |
-| Default | Schema default off; `init` writes it on, as #65 did with `sessions.scope`. Nothing VelaCrew provisions, and nothing already deployed, changes. |
+| Default | Schema default off; `init` writes it on, as #65 did with `sessions.scope`. Nothing an embedder provisions, and nothing already deployed, changes. |
 | Reach | Same owner only. Another member's agent stays the typed `handoff` path; `delegation.to` keeps its meaning. |
 | Asked turn's tools | Its full catalogue, minus `handoff` and `ask_agent`. |
 | Silo → control credential | A per-silo relay token, minted by control, passed in the silo's env, stored hashed. |
@@ -129,7 +129,7 @@ check** recomputes every list and reloads the agents whose list moved. It runs a
 - an assignment through the hub (`agent.assigned`: the API, `runtime.conversations`) or
   `DELETE /v1/agents/:id/assignee`. `init` and `owner adopt` write the store from another process
   and are picked up by the `adopt` or reload that follows them;
-- any `adopt` — a new agent, or one reloaded because its `delegation.ask` or `description` changed;
+- any `adopt` (a new agent, or one reloaded because its `delegation.ask` or `description` changed);
 - a `dispose` other than a replacement;
 - a refresh of the remote list.
 
@@ -151,7 +151,7 @@ next check reloaded them both again, forever. Each reload reports itself on `age
 
 **Relay token.** When control knows its relay URL (`DISPACH_CONTROL_RELAY_URL`, or `HOOK_URL`), it
 mints a token at every `create` **and every `recreate`** and passes it in the silo's environment
-beside the silo token, as `DISPACH_RELAY_URL` and `DISPACH_RELAY_TOKEN` — names that cannot collide
+beside the silo token, as `DISPACH_RELAY_URL` and `DISPACH_RELAY_TOKEN`, names that cannot collide
 with control's own `DISPACH_CONTROL_` prefix. Control stores only a SHA-256, in
 `silos.relay_token_hash`, so it cannot hand the same token back; minting again on recreate is what
 makes that work, and it is also how a silo created before the relay gets one: recreate it. The calling
@@ -196,7 +196,7 @@ a sliding minute over the `relay_asks` audit rows for that principal, written wh
 
 **Silo routes** (relay token; matched before the operator gate, as `/hooks` is):
 
-`GET /v1/relay/peers?participant=<P>` — every agent in the caller's linked silos (other than the
+`GET /v1/relay/peers?participant=<P>` lists every agent in the caller's linked silos (other than the
 caller) that declares `delegation.ask` and is assigned either to that silo's linked participant or to
 nobody (shared). Control wakes each silo, reads `GET /v1/agents` with the silo token (which gains
 `description`, `assignee` and `ask` per agent, and skips a stopped one), and answers
@@ -232,7 +232,7 @@ Both silos already store their own turn.
 - **`peerAsk` on the wire.** `POST /messages` accepts `peerAsk: {askedBy: string}`
   (`message_peer_ask_invalid` otherwise). Any client may set it: it only removes `handoff` and
   `ask_agent`, keeps the session key as sent, and tells the agent who asked, so it narrows what a turn
-  can do and never widens it. That is how the relayed turn stays one hop. Not on the WebSocket `send`
+  can do and never widens it. That is how the relayed turn stays one hop. Not on the WebSocket `message`
   frame: the relay speaks HTTP.
 - **`RelayClient`**, an interface in core (`cachedPeers(agentId)`, `refreshPeers(agentId,
   participantId)`, `ask(...)`), passed in through `RuntimeOptions.relay`. The implementation lives in

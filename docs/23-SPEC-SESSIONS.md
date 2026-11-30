@@ -1,8 +1,8 @@
-# 23 — Sessions across surfaces, and an owner's shared memory
+# Sessions across surfaces, and an owner's shared memory
 
 Status: **accepted and built** (Moeen, 2026-10-29; issue #33; decisions 15.6–15.8, 15.12–15.14).
-Phase 34 in `22-PLAN-0.2.2.md`. This document is binding the way `02` and `04` are: a field, route
-or rule it names changes here in the same PR as the code.
+This document is binding the way `02` and `04` are: a field, route or rule it names changes here in
+the same PR as the code.
 
 ## The problem
 
@@ -15,12 +15,12 @@ and the only shared scope a person has, `owner:<P>`, is written by the person al
 
 ## Terms
 
-- **Owner** — the participant an agent is assigned to (`PUT /v1/agents/:id/assignee`). On a
+- **Owner**: the participant an agent is assigned to (`PUT /v1/agents/:id/assignee`). On a
   self-hosted install, `init` mints one: `me:` plus six base-32 symbols (15.7).
-- **Scope** — `sessions.scope` in the manifest: how a turn's session key is chosen.
-- **Base key** — `owner:<P>` or `peer:<P>`: the name of a person's conversation with this agent.
-- **Head** — the key a base currently points at. A base nobody rotated is its own head.
-- **Pool** — `agents:<P>`, the memory scope P's agents share.
+- **Scope**: `sessions.scope` in the manifest, which decides how a turn's session key is chosen.
+- **Base key**: `owner:<P>` or `peer:<P>`, the name of a person's conversation with this agent.
+- **Head**: the key a base currently points at. A base nobody rotated is its own head.
+- **Pool**: `agents:<P>`, the memory scope P's agents share.
 
 ## Manifest
 
@@ -39,8 +39,8 @@ memory:
 | `owner` | Turns attributed to the owner land in the owner's head, from any surface. Everyone else keeps their surface key. |
 | `peer` | `owner`, and every other registered participant also gets one conversation (`peer:<Q>`) across the surfaces their `channelIds` name. Unregistered senders keep their surface key. |
 
-The default stays `channel-peer` because embedders choose and parse their own keys (VelaCrew's
-per-conversation chat, `api:a2a-<taskId>`, the run id inside a schedule key), and changing it would
+The default stays `channel-peer` because embedders choose and parse their own keys (a
+per-conversation chat key, `api:a2a-<taskId>`, the run id inside a schedule key), and changing it would
 merge conversations an embedder kept apart on purpose. `init` writes `scope: owner` into what it
 generates. `owner` or `peer` on an agent with no assignment loads, behaves as `channel-peer`, and
 puts `sessions_scope_unassigned` on `agent.warnings` naming `owner adopt`.
@@ -58,10 +58,10 @@ returns it unchanged, so the two calls agree. Rules, first match wins:
 | --- | --- | --- |
 | 1 | `scope` is `channel-peer`, or the agent has no assignment | `requested` |
 | 2 | The turn is a peer ask, a child turn, or `from.kind` is `agent` | `requested` |
-| 3 | `source` starts with `schedule:` | `requested` — a `shared:<key>` schedule names its own key |
+| 3 | `source` starts with `schedule:` | `requested` (a `shared:<key>` schedule names its own key) |
 | 4 | `requested`'s channel segment is `room`, `subagent`, `handoff`, `schedule` or `ask` | `requested` |
 | 5 | `requested` is exactly a base key (`owner:<P>`, `peer:<Q>`) the caller may use | that base's head |
-| 6 | `requested`'s channel segment is `owner` or `peer` | `requested` — an older rotation, named on purpose |
+| 6 | `requested`'s channel segment is `owner` or `peer` | `requested` (an older rotation, named on purpose) |
 | 7 | The acting participant is the owner (below), or there is none | head of `owner:<owner>` |
 | 8 | `scope` is `peer` and the participant resolves to a registered participant Q | head of `peer:<Q>` |
 | 9 | otherwise | `requested` |
@@ -88,7 +88,7 @@ which is only its dedupe group and event context.
   participant's channel type and `x` matches the sender's id **or handle** under `allowFrom`'s
   normalisation (`normaliseSender`: case folded, one `@` optional, a phone number folded to digits).
   Telegram stamps a numeric id while `allowFrom` holds `@handle`, and WhatsApp a JID while it holds
-  `+880…`, so `ActingParticipant` gains `handles` — the sender's handle the channel saw. Never the
+  `+880…`, so `ActingParticipant` gains `handles`, the sender's handle the channel saw. Never the
   peer id: in a group that is the group, and matching it would make every member the owner.
 
 `resolveParticipant(participants, participant)` is the same match against every participant's own
@@ -116,12 +116,12 @@ on itself.
 
 ## Wire
 
-- `POST /v1/agents/:id/messages` and the WebSocket `send` frame: `sessionKey` is a **request**. The
+- `POST /v1/agents/:id/messages` and the WebSocket `message` frame: `sessionKey` is a **request**. The
   `202` body and `ws.accepted` carry the key the turn will use, which a client adopts.
 - `POST /v1/agents/:id/sessions/rotate` (`chat`): body `{from?}`, the same sender rules as a
   message. Rotates the caller's base and answers `{sessionKey, previous}`. `409
   session_not_rotatable` when the agent's scope or the caller has no base to rotate.
-- `SessionSummary` gains `head: boolean` — the current conversation of its base.
+- `SessionSummary` gains `head: boolean`, true for the current conversation of its base.
 - `POST /v1/participants` accepts `channelIds` (`participant_channel_ids_invalid`): what `peer`
   scope matches a channel sender by.
 - `GET /v1/agents/:id` gains `sessionScope`.
@@ -134,7 +134,7 @@ on itself.
 ## Shared pool `agents:<P>`
 
 - **Read** exactly where private memory is read (`ReadPlan.private`): the owner's own turns, the
-  owner's DM, the operator, schedules. Never by a stand-in, a room or another member's peer ask —
+  owner's DM, the operator, schedules. Never by a stand-in, a room or another member's peer ask.
   `memory_write` landed in private memory before this, and a stand-in could not read it then
   either (15.13).
 - **Write**: `memory_write` from a turn that reads private memory saves to the agent's own files
@@ -142,7 +142,7 @@ on itself.
   assigned; the space writer still wins (14.41). The copy is written by `agent:<id>`, indexed at the
   next read like any shared scope, and never recalled by the agent that wrote it.
 - **API**: P (a bound key) and P's agents write it; a key bound to anybody else, an admin
-  included, gets `403 memory_scope_forbidden` — the 14.41 rule with no admin exception (15.8).
+  included, gets `403 memory_scope_forbidden`: the 14.41 rule with no admin exception (15.8).
   Reads through the API follow the same rule. The unbound operator token is not a participant and
   passes, exactly as it does for `owner:<P>`.
 - **Forget**: `memory_forget` on private memory lists and deletes pool notes too.
@@ -153,18 +153,18 @@ on itself.
 `init` reads `<stateDir>/agents/.owner` (beside the host token, the path a test redirects), minting
 `me:<6 symbols>` the first time, so every agent in the sandbox has the same owner. It registers the
 participant (`role: admin`) in the sandbox store and assigns the new agent, before any host adopts
-it, with `channelIds` derived from each channel's `allowFrom` as `<type>:<entry>` (`*` skipped) —
+it, with `channelIds` derived from each channel's `allowFrom` as `<type>:<entry>` (`*` skipped);
 at `init` that list is the person's own handle. Only for an agent written inside the sandbox; one
 written elsewhere is told the command below. `POST /v1/agents` does the same through
 `Provisioner.claim`; an agent made from a template is not claimed, since its manifest is the
 operator's.
 
 `allowFrom` entries added later are **not** copied into `channelIds`: `config allow @colleague`
-lets a colleague in, and copying it would make them the owner. Fail-closed — the cost is a handle
+lets a colleague in, and copying it would make them the owner. Fail-closed: the cost is a handle
 not recognised as the owner, never a stranger recognised as one. Re-running `owner adopt` merges
 what `allowFrom` holds then, on purpose.
 
-`dispach owner adopt <agent>` does the same for an agent that already exists — registers, assigns
+`dispach owner adopt <agent>` does the same for an agent that already exists: it registers, assigns
 (merging `channelIds` already there), writes `sessions.scope: owner` and asks a running host to
 reload it. Idempotent. An agent assigned to somebody else is refused (`owner_assigned_elsewhere`)
 rather than taken over. `owner show` prints the id.

@@ -1,8 +1,8 @@
-# 25 — Fan-out subagents, and compacting a session on demand
+# Fan-out subagents, and compacting a session on demand
 
-Status: **accepted and built** (Moeen, 2026-11-02; issue #56; decisions 15.20, 15.21). Phase 37,
-0.2.3. Asked for by VelaCrew. This document is binding the way `02` and `04` are: a field, route, or
-event it names changes here in the same PR as the code.
+Status: **accepted and built** (Moeen, 2026-11-02; issue #56; decisions 15.20, 15.21; shipped in
+0.2.3). This document is binding the way `02` and `04` are: a field, route, or event it names changes
+here in the same PR as the code.
 
 ## The problem
 
@@ -10,12 +10,12 @@ A person asks the agent to research several things. Today all of it lands in one
 search result, every fetched page, all of it billed on every later step and every later turn.
 
 The runtime already has the pieces for a better shape: a child of the same agent, in its own
-session, returning one artifact (pilot.6, `team/subagents.ts`). But a child starts only when the
+session, returning one artifact (`team/subagents.ts`). But a child starts only when the
 parent calls a **routed tool**, the harness's decision. Nothing lets the model say "these three
-questions, separately". VelaCrew wants that Claude Code shape: N tasks, N small contexts, N
-findings handed back.
+questions, separately". The shape wanted is Claude Code's: N tasks, N small contexts, N findings
+handed back.
 
-Separately, VelaCrew wants a "compact now" control for a long chat. Reading the code for it found
+Separately, a long chat wants a "compact now" control. Reading the code for it found
 that compaction has nothing durable to act on (see Part 2), so that half is a design, not a route.
 
 ## What exists (read from the code at 145cb09)
@@ -41,7 +41,7 @@ that compaction has nothing durable to act on (see Part 2), so that half is a de
 
 ---
 
-## Part 1 — `delegate`: the model fans out
+## Part 1: `delegate`, the model fans out
 
 ### Manifest
 
@@ -97,7 +97,7 @@ delegate(tasks)
   also says the child starts with nothing from this conversation.
 - **Deadline.** The call is bounded by `max(timeoutMs)` over the spawn children, else
   `limits.toolTimeoutMs`. That uses `ToolRuntime.timeoutFor`, the mechanism routed children
-  already use. Each task's child ends 5 s before its own bound (`SUBAGENT_DEADLINE_MARGIN_MS`), so
+  already use. Each task's child ends 1 s before its own bound (`SUBAGENT_DEADLINE_MARGIN_MS`), so
   it reports a timeout rather than being abandoned.
 
 ### Each task
@@ -132,7 +132,7 @@ The fetch timed out.  Transcript: session subagent:01J…
 - A task that fails is a section, not a thrown call: two good answers are not lost to a third.
 - Only when **every** task fails does the call throw (`delegate_failed`). Its hint names the
   sessions, and says that calling again with the same tasks will end the same way.
-- The parent's prompt never holds a transcript, asserted on the request body, as 10B did.
+- The parent's prompt never holds a transcript, asserted on the request body.
 
 ### Events and views
 
@@ -143,8 +143,7 @@ The fetch timed out.  Transcript: session subagent:01J…
 - The child's own events already nest through `parentTurnId`/`parentSessionKey`. A view groups
   them by `callId`, then `index`.
 - **Web console:** a `delegate` tool row renders as a collapsible "Researching 3 things" block,
-  with one line per task (label, status, steps, tokens), expandable to that child's steps. This is
-  docs/19 §5's block.
+  with one line per task (label, status, steps, tokens), expandable to that child's steps.
 - **TUI:** the same one-line-per-task summary. Expansion is a non-goal here.
 
 ### Errors (each with a hint)
@@ -154,12 +153,12 @@ text), `delegate_subagent_unknown`, `delegate_failed`.
 
 ---
 
-## Part 2 — compacting a session on demand
+## Part 2: compacting a session on demand
 
 ### What the code does today
 
-- **Compaction rewrites the prompt and never the store** (CLAUDE.md, "Compaction rewrites the
-  prompt, never the store").
+- **Compaction rewrites the prompt and never the store** (`packages/core/CLAUDE.md`, "Compaction
+  rewrites the prompt, never the messages").
   - Every turn assembles the whole stored history and runs the ladder over it again.
   - The digest a `collapse` or `reset` writes is a prompt-only message (`origin: "digest"`,
     `compaction/stages.ts:471,498`), and nothing caches it (`agent.ts:505-522`).
@@ -188,7 +187,8 @@ text), `delegate_subagent_unknown`, `delegate_failed`.
     is declared, else mechanically (and says which).
   - It writes or replaces the checkpoint, and emits `session.compacted`.
   - It answers `200 {sessionKey, before, after, digest: "model"|"mechanical", keptTurns}`.
-  - A session too short to compact answers `409 session_too_short`.
+  - A session too short to compact answers `409 session_too_short`, and one whose digest would
+    leave it no smaller answers `409 nothing_to_gain`. Either way nothing is written.
   - An unknown session answers `404`.
 - **Event:** `session.compacted {before, after, digest, keptTurns}`, a new type (append-only in
   `v: 1`). It is not a new `compaction.stage` member: a client's exhaustive switch over that union
@@ -214,7 +214,7 @@ Decided by Moeen, 2026-11-02.
 - **Why this is needed, not just tidier.** Without it, a session whose history is over `reset`
   fires `reset` on every turn. That costs a compactor call per turn when one is declared. It also
   emits `context.reset`'s "more than once" warning every turn from the second
-  (`loop/turn.ts:959-977`). VelaCrew's 100k thresholds hit exactly this.
+  (`loop/turn.ts:959-977`). A deployment with 100k thresholds hit exactly this.
 - **The checkpoint is written after the turn's messages are stored, under the per-key lock.**
   A crash before the write loses only the checkpoint; the next turn recomputes it.
 - **`context.reset`'s count** then means "resets of a session that had already been checkpointed".
@@ -250,7 +250,7 @@ Decided by Moeen, 2026-11-02.
 
 ## Decisions
 
-- 15.20 — `delegate(tasks[])`: one call that fans out, opt-in per child (`spawn`), parallel only
+- Decision 15.20: `delegate(tasks[])`, one call that fans out, opt-in per child (`spawn`), parallel only
   for read-only children.
-- 15.21 — Session checkpoints: compaction's first durable state. The store stays canonical, and
+- Decision 15.21: session checkpoints, compaction's first durable state. The store stays canonical, and
   the prompt starts from the checkpoint.
