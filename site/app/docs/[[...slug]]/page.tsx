@@ -61,5 +61,9 @@ export async function generateMetadata(props: PageProps<"/docs/[[...slug]]">): P
     const params = await props.params
     const page = source.getPage(params.slug)
     if (!page) notFound()
-    return { title: `${page.data.title} · ${brand.name}`, description: page.data.description }
+    return {
+        title: `${page.data.title} · ${brand.name}`,
+        description: page.data.description,
+        alternates: { canonical: `${siteUrl}${page.url}` },
+    }
 }

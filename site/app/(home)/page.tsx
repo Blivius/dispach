@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import { ArchitectureBand } from "@/components/architecture-band"
 import { BenchmarkTable } from "@/components/benchmark-table"
@@ -18,6 +19,28 @@ import {
     repoUrl,
     siteUrl,
 } from "@/lib/shared"
+
+export const metadata: Metadata = { alternates: { canonical: siteUrl } }
+
+/**
+ * What this is, for search engines and answer engines, in schema.org's words. Every value is derived:
+ * the version from the CLI's package.json, the rest from the brand and the parent company.
+ */
+const softwareSchema = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: brand.name,
+    description: `Open-source, self-hosted agent runtime your product calls over HTTP: memory, tools, schedules, channels and approvals on any OpenAI-compatible model.`,
+    applicationCategory: "DeveloperApplication",
+    operatingSystem: "Linux, macOS",
+    softwareVersion: evidence.version,
+    license: "https://www.apache.org/licenses/LICENSE-2.0",
+    url: siteUrl,
+    downloadUrl: `https://www.npmjs.com/package/${brand.slug}`,
+    sameAs: [repoUrl],
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    publisher: { "@type": "Organization", name: parentCompany.name, url: parentCompany.url },
+}
 
 const QUICKSTART = "/docs/runtime/quickstart/install-and-serve"
 const BENCHMARK = "/docs/runtime/benchmarks"
@@ -86,6 +109,11 @@ export default function HomePage() {
 
     return (
         <main className="flex flex-1 flex-col">
+            <script
+                type="application/ld+json"
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: static build-time JSON-LD schema
+                dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareSchema) }}
+            />
             <div className="mx-auto w-full max-w-6xl border-x border-fd-border/70">
                 {/* Hero */}
                 <section className="relative px-5 pt-12 pb-16 sm:px-8 lg:pt-20 lg:pb-20">
