@@ -57,7 +57,7 @@ export function SiteFooter() {
                             </li>
                             <li>
                                 <Link
-                                    href={`${docsRoute}/runtime/guides/typescript-client`}
+                                    href={`${docsRoute}/runtime/client`}
                                     className="hover:text-fd-foreground"
                                 >
                                     TypeScript client

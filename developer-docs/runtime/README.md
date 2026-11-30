@@ -12,7 +12,7 @@ Choose the path that matches what you are building:
 - [Create an agent](quickstart/create-an-agent.md), then
   [send and stream a turn](quickstart/send-and-stream-a-turn.md).
 - Check [stable and pre-releases](releases.md) before choosing an install or deployment tag.
-- Use the [TypeScript client](guides/typescript-client.md) when Dispach sits behind an application.
+- Use the [TypeScript client](client/README.md) when Dispach sits behind an application.
 - Read [runtime, agents, and sessions](concepts/runtime-agents-and-sessions.md) before designing a
   multi-tenant integration.
 - Read [security and trust](concepts/security-and-trust.md) before enabling system or web tools.

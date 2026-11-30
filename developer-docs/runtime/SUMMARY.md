@@ -24,13 +24,19 @@
   - [Schedules](concepts/schedules.md)
   - [Multi-agent work](concepts/multi-agent.md)
 - Guides
-  - [TypeScript client](guides/typescript-client.md)
   - [Configure an agent](guides/configure-an-agent.md)
   - [Workspaces and memory](guides/workspaces-and-memory.md)
   - [Tools, skills, and plugins](guides/tools-skills-and-plugins.md)
   - [Channels, schedules, and teams](guides/channels-schedules-and-teams.md)
   - [Deploy and operate](guides/deploy-and-operate.md)
   - [Troubleshooting](guides/troubleshooting.md)
+- TypeScript client
+  - [Overview](client/README.md)
+  - [Sending and streaming](client/sending-and-streaming.md)
+  - [Errors and retries](client/errors-and-retries.md)
+  - [Events](client/events.md)
+  - [Administration](client/administration.md)
+  - [Client reference](client/reference.md)
 - HTTP API
   - [Overview](http-api/README.md)
   - [Authentication](http-api/authentication.md)
@@ -42,5 +48,7 @@
   - [Browsers, CORS, and webhooks](http-api/browsers-cors-and-webhooks.md)
 - Runtime reference
   - [Configuration](reference/configuration.md)
+  - [Manifest fields](reference/manifest-fields.md)
   - [Events and streaming](reference/events-and-streaming.md)
   - [Errors](reference/errors.md)
+  - [Error codes](reference/error-codes.md)

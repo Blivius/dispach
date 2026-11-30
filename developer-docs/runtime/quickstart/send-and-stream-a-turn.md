@@ -51,4 +51,4 @@ curl --fail -X POST \
   "http://localhost:7420/v1/agents/milo/turns/$TURN_ID/stop"
 ```
 
-For application code, the [TypeScript client](../guides/typescript-client.md) handles these stream states as a discriminated union.
+For application code, the [TypeScript client](../client/README.md) handles these stream states as a discriminated union.

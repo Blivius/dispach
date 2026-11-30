@@ -153,7 +153,7 @@ A stream that closes without the turn's `turn.end` was cut off, not finished. Th
 3. If `truncated` is true, the replay starts mid-turn; take the final text from the stored record once the turn ends.
 4. On `stream.ended`, or `stream.unavailable`, stop streaming and read `GET /v1/agents/{id}/turns/{turnId}`.
 
-A browser `EventSource` reconnects by itself, but it cannot send an `Authorization` header. Which credential a browser should hold, and how it presents it, is on [Browsers, CORS, and webhooks](browsers-cors-and-webhooks.md). The [TypeScript client](../guides/typescript-client.md) implements this procedure and exposes the four stream states as a discriminated union.
+A browser `EventSource` reconnects by itself, but it cannot send an `Authorization` header. Which credential a browser should hold, and how it presents it, is on [Browsers, CORS, and webhooks](browsers-cors-and-webhooks.md). The [TypeScript client](../client/README.md) implements this procedure and exposes the four stream states as a discriminated union.
 
 ## Reading turns
 

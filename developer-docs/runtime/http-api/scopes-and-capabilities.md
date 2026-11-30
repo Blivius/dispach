@@ -101,7 +101,7 @@ A listing is how a client discovers what it can reach, so listings narrow rather
 
 The event firehose follows the same rule. `GET /v1/events` and `/v1/ws` opened with no agent named deliver only events from reachable agents and sessions; a subagent's events are visible to a key that reaches the session that started it. Naming an agent outside the scope is `404` at the request or the handshake, not an empty stream. Without this, a key narrowed to one agent could read every other agent's prompts and tool calls by leaving a parameter out.
 
-`GET /v1/keys` is the exception: it is an `admin` route and lists every key on the server.
+`GET /v1/keys` filters the same way: a scoped `admin` key lists only the keys within its own scope ([above](#a-scoped-admin-key-manages-only-narrower-keys)).
 
 ### A scoped key must name its session
 
