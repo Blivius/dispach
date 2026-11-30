@@ -16,19 +16,6 @@ Each stage has a trigger in `context.thresholds`, and the triggers must ascend i
 | `reset` | <!-- fact:default:context.thresholds.reset -->0.88<!-- /fact --> | Digests everything except the current turn | A digest, then the person's requests verbatim |
 | `trim` | <!-- fact:default:context.thresholds.trim -->0.95<!-- /fact --> | Drops replies and tool output outright | The person's requests and any digests, under a header saying the rest is gone |
 
-```mermaid
-flowchart LR
-    S["snip 0.6: head and tail"] --> M["micro 0.7: pointer only"]
-    M --> C["collapse 0.8: digest, keep 2 turns"]
-    C --> R["reset 0.88: digest, keep this turn"]
-    R --> T["trim 0.95: drop detail"]
-    S -.-> P1["leaves artifact_read pointer"]
-    M -.-> P1
-    C -.-> P2["leaves a digest"]
-    R -.-> P2
-    T -.-> P3["leaves nothing"]
-```
-
 The thresholds are fractions of the prompt budget, which is `context.window` minus `context.reserveOutput` (default <!-- fact:default:context.reserveOutput -->4096<!-- /fact -->), not of the whole window. On a small model with a large output reserve the difference is the whole game: an 8,000-token window with a 2,000-token reserve puts a 5,800-token prompt at 72% of the window but 97% of the space the prompt may actually use.
 
 ### Ordered by what each stage destroys
@@ -57,14 +44,10 @@ The target is the threshold of the rung below the deepest one that fired. With t
 If every allowed stage runs and history is still over target, the ladder stops there rather than reaching for a stage the pressure has not authorised. `assembleContext` then drops the oldest messages that still do not fit and emits `context.dropped`.
 
 ```mermaid
-flowchart TD
-    A["Assemble the prompt"] --> B["Pressure = corrected tokens / prompt budget"]
-    B --> C{"Any threshold exceeded?"}
-    C -- no --> G["Emit context.pressure, call the model"]
-    C -- yes --> D["Target = threshold one rung below"]
-    D --> E["Run allowed stages in order until under target"]
-    E --> F["Persist displaced results, reassemble"]
-    F --> G
+flowchart LR
+  A["Assemble the prompt"] --> D{"Over a threshold?"}
+  D -- no --> M(["Call the model"])
+  D -- yes --> S["Run stages down to the rung below"] --> R["Persist, reassemble"] --> M
 ```
 
 ## What survives every stage

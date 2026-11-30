@@ -59,28 +59,13 @@ The default stays `channel-peer` because an embedder that chooses and parses its
 
 The resolution is `Agent.resolveSessionKey`, a pure read over the store. Rules apply in order, and the first that matches decides:
 
-```mermaid
-flowchart TD
-    start["Requested key and sender"] --> cp{"scope is channel-peer?"}
-    cp -->|yes| keep["Use the requested key"]
-    cp -->|no| agent{"Agent sender or peer ask?"}
-    agent -->|yes| keep
-    agent -->|no| sched{"Schedule source?"}
-    sched -->|yes| keep
-    sched -->|no| kept{"Room, delegation or schedule key?"}
-    kept -->|yes| keep
-    kept -->|no| assigned{"Agent has an owner?"}
-    assigned -->|no| keep
-    assigned -->|yes| who{"Operator or the owner?"}
-    who -->|yes| ownerBase["Base owner:P"]
-    who -->|no| peer{"scope peer, known participant?"}
-    peer -->|no| keep
-    peer -->|yes| peerBase["Base peer:Q"]
-    ownerBase --> named{"Names another owner or peer key?"}
-    peerBase --> named
-    named -->|yes| keep
-    named -->|no| head["Use the base's current head"]
-```
+1. **`sessions.scope` is `channel-peer`:** the requested key is used as sent.
+2. **The sender is an agent, or the turn is a peer ask:** the requested key.
+3. **The turn came from a schedule, or the key is a room, delegation or schedule key:** the requested key.
+4. **The agent has no owner:** the requested key.
+5. **The sender is the operator or the owner P:** the base is `owner:P`.
+6. **Otherwise, under `sessions.scope: peer`, a registered participant Q:** the base is `peer:Q`. Anyone else keeps the requested key.
+7. **A base was chosen:** a requested key that names another owner or peer key is used as sent; otherwise the turn runs in the base's current head.
 
 Three details in that walk matter in practice.
 

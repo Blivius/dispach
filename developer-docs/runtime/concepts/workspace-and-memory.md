@@ -84,23 +84,18 @@ Selection then applies the threshold, then `memory.maxActive` (default <!-- fact
 
 ## What gets indexed, and from where
 
+| Source | Indexed into | When |
+| --- | --- | --- |
+| The memory file `memory_write` appends to, which slot 4 carries every turn | the agent's corpus | at recall, every turn |
+| Its archive in `memory.dir`, where the oldest entries go when the file is over budget | the agent's corpus | at recall, every turn |
+| Conversations, prose only, when `includeHistory` is on | the agent's corpus, under `session:<key>` | at turn end |
+| Notes in a shared scope | that scope's own corpus | see [Shared scopes](#shared-scopes) |
+
+Recall reads those corpora and keeps the best passages:
+
 ```mermaid
-flowchart TD
-  MW["memory_write"] --> WT["Write target (volatile file)"]
-  WT --> S4["Slot 4: carried every turn"]
-  WT -->|"over budget, eviction: oldest"| AR["Archive in memory.dir"]
-  WT --> SF["syncFiles at recall"]
-  AR --> SF
-  TE["Turn end"] -->|"includeHistory, prose only"| SS["syncSessions"]
-  SF --> IX["Agent's FTS5 corpus"]
-  SS --> IX
-  SN["Shared scope notes"] --> SC["Scope corpus"]
-  IN["Turn input"] --> RQ["Candidates from FTS5"]
-  IX --> RQ
-  SC --> RQ
-  RQ --> SCORE["BM25 x coverage x recency"]
-  SCORE --> SEL["threshold, maxActive, budget"]
-  SEL --> S10["Slot 10: remembered passages"]
+flowchart LR
+  I["Turn input"] --> C["FTS5 candidates"] --> S["Score: BM25, coverage, recency"] --> L["Select: threshold, maxActive, budget"] --> M(["Slot 10"])
 ```
 
 An agent's own corpus has two reconciliation namespaces. **Files** (the carried file and the archive) are synced at recall, every turn. **Conversations** are indexed at turn end under `session:<key>`, after the reply exists; indexing at recall would leave every conversation one turn stale, and that is the turn somebody is most likely to ask about. The two passes are separate because reconciliation drops any source it was not handed: one shared pass would delete every indexed conversation on the next file sync. Recall excludes the live session and the carried file, since both are already in the prompt.

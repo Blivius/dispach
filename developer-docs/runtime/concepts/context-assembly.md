@@ -5,25 +5,8 @@ Before every model call the runtime builds the prompt from fixed slots in a fixe
 ## The slot order
 
 ```mermaid
-flowchart TD
-  subgraph A["Cache-stable prefix, ends at breakpoint A"]
-    S0["0 identity: static workspace tier"]
-    S1["1 tools: catalogue, not-enabled note"]
-    S2["2 config: what this agent is"]
-    S3["3 examples (examplesIn: user)"]
-  end
-  subgraph T["Changes per write or per turn"]
-    S4["4 volatile workspace tier"]
-    S5["5 active skill (breakpoint B)"]
-    S6["6 knowledge entries"]
-    S8["8 prior history (H1, H2 marks)"]
-    S9["9 reminder tier"]
-    S10["10 recalled memory"]
-    S11["11 embedder's note"]
-    S12["12 input"]
-    TR["current turn's trace"]
-  end
-  S0 --> S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S8 --> S9 --> S10 --> S11 --> S12 --> TR
+flowchart LR
+  P["Stable prefix: slots 0 to 3"] -- "breakpoint A" --> V["Per-turn content: slots 4 to 12"] --> T["This turn's trace"]
 ```
 
 Slot number equals prompt position, so the table reads in order. Every reference in the code is by name (`SLOT.input`, never a number), which makes inserting a slot a renumbering with no logic change.

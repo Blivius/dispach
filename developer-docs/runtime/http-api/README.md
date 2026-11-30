@@ -37,20 +37,13 @@ Branch on `code`; `hint` says what to change. [Reliability and errors](reliabili
 
 An unknown path is `404 not_found`, never an HTML page: the server has no catch-all route, so a typo in a path fails as a JSON error at the typo. A path that exists under another method is `405 method_not_allowed` with an `Allow` header. `OPTIONS` on any real path answers `204` with `Allow`, and `HEAD` runs the matching `GET` and returns its status and headers without a body. The two stream routes refuse `HEAD` with `405`, because answering it would open a subscription that nothing ever closes.
 
-```mermaid
-flowchart TD
-    A[Request] --> B{"Route matches?"}
-    B -- "no path" --> N["404 not_found"]
-    B -- "wrong method" --> M["405 method_not_allowed"]
-    B -- yes --> C{"Origin and Host allowed?"}
-    C -- no --> O["403 origin or host refusal"]
-    C -- yes --> D{"Credential valid?"}
-    D -- no --> U["401 unauthorized"]
-    D -- yes --> E{"Capability held?"}
-    E -- no --> F["403 capability_required"]
-    E -- yes --> H[Route handler]
-    H --> R["2xx, 4xx from the route, or 500"]
-```
+A request is checked in this order, and the first failure answers:
+
+1. **Route.** No such path is `404 not_found`; a path that exists under another method is `405 method_not_allowed`.
+2. **Origin and Host.** A browser origin or a `Host` this server does not accept is `403` ([Browsers, CORS, and webhooks](browsers-cors-and-webhooks.md)).
+3. **Credential.** A missing or unaccepted one is `401 unauthorized`.
+4. **Capability.** A scoped key without the route's capability is `403 capability_required`.
+5. **The route.** Its own refusals are `4xx`; anything unexpected is `500 internal_error`.
 
 The origin and Host checks run before authentication because one state-changing route, the inbound channel webhook, needs no credential. Open paths skip the credential and capability checks.
 

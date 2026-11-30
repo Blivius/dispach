@@ -33,6 +33,13 @@ export function Mermaid({ chart }: { chart: string }) {
                     // label, and a box measured in one font and drawn in another clips the last line.
                     fontFamily: getComputedStyle(document.body).fontFamily,
                     theme: dark ? "dark" : "default",
+                    // Tighter than mermaid's 50/50: a docs column is about 670 px wide, and a wide chart is
+                    // scaled to fit it, which shrinks every label with it.
+                    flowchart: { nodeSpacing: 28, rankSpacing: 36, padding: 12 },
+                    // Long messages set the gap between participants; wrapping them keeps a sequence diagram
+                    // near the column's width instead of shrinking its text to fit.
+                    sequence: { wrap: true, width: 120, actorMargin: 24, messageMargin: 28 },
+                    state: { nodeSpacing: 28, rankSpacing: 36 },
                 })
                 const { svg } = await mermaid.render(`mermaid-${id}-${dark ? "d" : "l"}`, chart)
                 if (live) setSvg(svg)

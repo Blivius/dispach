@@ -18,15 +18,9 @@ Routes that take the key in the path (`/v1/agents/{id}/sessions/{key}`) percent-
 
 The server decides the key before it answers `202`, in three steps:
 
-```mermaid
-flowchart TD
-    req["sessionKey from the body"] --> reach{"Credential reaches it?"}
-    reach -->|no| nf["404 session_not_found"]
-    reach -->|yes| res["Resolve by sessions.scope and from"]
-    res --> back{"Credential reaches the result?"}
-    back -->|yes| used["Run in the resolved key"]
-    back -->|no| kept["Run in the requested key"]
-```
+1. **Reach.** A requested key the credential cannot reach is `404 session_not_found`.
+2. **Resolve.** The agent's `sessions.scope`, with `from`, turns it into the key the turn runs in.
+3. **Check the result.** When the credential cannot reach the resolved key, the requested key stands.
 
 The last check is the server's own. When `sessions.scope` would move a turn somewhere the caller's credential cannot read back, the requested key stands, so a turn never lands in a conversation its caller could not see.
 

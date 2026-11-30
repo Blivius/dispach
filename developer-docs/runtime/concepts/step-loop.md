@@ -7,33 +7,13 @@ The loop is shaped by two commitments. It reports how a turn ended as what it wa
 ## One step
 
 ```mermaid
-flowchart TD
-  S([Step starts]) --> AB{"Turn aborted?"}
-  AB -- yes --> SX(["stopped or timeout"])
-  AB -- no --> CTX["Assemble context, compact"]
-  CTX --> M["Model call (streamed)"]
-  M --> P["Dialect parses the reply"]
-  P --> FR{"Finish reason"}
-  FR -- "length, no call" --> TR(["truncated, or error if empty"])
-  FR -- refusal --> RF(["error: model_refused"])
-  FR -- other --> C{"Tool call in reply?"}
-  C -- no --> NU{"Silent or unkept promise?"}
-  NU -- "yes, first time" --> NOTE["Append runtime note"]
-  NU -- no --> F([final])
-  C -- yes --> R{"Repeating itself?"}
-  R -- yes --> NP([no_progress])
-  R -- no --> V["Resolve and coerce arguments"]
-  V -- invalid --> RP{"First repair?"}
-  RP -- no --> E(["error: tool_repair_failed"])
-  RP -- yes --> RN["Append repair note"]
-  V -- valid --> X["Policy, then execute"]
-  X --> O["Append observations"]
-  O --> N{"Under maxSteps?"}
-  RN --> N
-  NOTE --> N
-  N -- yes --> S
-  N -- no --> MS([max_steps])
+flowchart LR
+  A["Assemble context"] --> M["Call the model"] --> P["Parse the reply"] --> D{"Tool calls?"}
+  D -- yes --> R["Run the tools, append results"] --> A
+  D -- no --> F(["Answer: final"])
 ```
+
+That is the whole loop. Every other way out of it is a limit or a failure checked at a fixed point in the step, and [How a turn ends](#how-a-turn-ends) lists each one.
 
 In order, a step does this:
 

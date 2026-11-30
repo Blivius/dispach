@@ -61,21 +61,20 @@ Keys are remembered per agent for 24 hours. A second request with a key the agen
 
 The session compared is the one the turn actually runs in, after the server applies the agent's `sessions.scope` (see [Sessions](sessions.md)). A replay is `200` rather than `202` because nothing was accepted for processing. A mismatch is `409` rather than a replay because answering with the first turn's id would tell a client that recycled a key by accident that its different message had succeeded.
 
-```mermaid
-flowchart TD
-    A["POST .../messages"] --> B{"Body, scope, sender valid?"}
-    B -- no --> X["400, 403 or 404"]
-    B -- yes --> K{"Idempotency-Key well formed?"}
-    K -- no --> KI["400 idempotency_key_invalid"]
-    K -- "yes or absent" --> G{"Admitted by limits?"}
-    G -- no --> T["429, nothing recorded"]
-    G -- yes --> C{"Key sent?"}
-    C -- no --> RUN["202, turn starts"]
-    C -- yes --> CL{"Claim key for agent"}
-    CL -- new --> RUN
-    CL -- "same input" --> RP["200 replayed: true"]
-    CL -- "different input" --> MM["409 idempotency_key_reused"]
-```
+`POST .../messages` decides in this order:
+
+1. **Body, scope and sender.** A refusal is `400`, `403` or `404`, and nothing is recorded.
+2. **The key's syntax.** A malformed `Idempotency-Key` is `400 idempotency_key_invalid`.
+3. **Admission.** Over the agent's limits is `429`, and nothing is recorded.
+4. **The key itself**, when one was sent:
+
+| The key is | Answer |
+| --- | --- |
+| new | `202`, and the turn starts |
+| held by a turn with the same input | `200` with that turn and `replayed: true`; nothing runs |
+| held by a turn with different input | `409 idempotency_key_reused` |
+
+Without a key, the turn starts with `202` after step 3.
 
 Two consequences of this order matter to a retry loop:
 

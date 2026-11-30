@@ -72,33 +72,17 @@ An `ask`, from `mode: ask` or from `onMutate: confirm` on a tainted call, reache
 Every refusal, by the floor, a rule, the gate or a person, emits `tool.gated` and no `tool.call` or `tool.result`, since nothing ran. Event payloads are in [events and streaming](../reference/events-and-streaming.md).
 
 ```mermaid
-flowchart TD
-    C["Model asks for a call"] --> F{"Hardline floor?"}
-    F -- yes --> X["Refused: tool.gated"]
-    F -- no --> D{"Deny rule touches it?"}
-    D -- yes --> X
-    D -- no --> A{"Allow rule covers it?"}
-    A -- no --> MO{"tools.policy.mode"}
-    MO -- deny --> X
-    A -- yes --> G{"Tainted and mutating?"}
-    MO -- "allow or ask" --> G
-    G -- "no, or rule matched" --> Q{"Effect is ask?"}
-    G -- "yes, no rule" --> OM{"onMutate"}
-    OM -- allow --> Q
-    OM -- refuse --> X
-    OM -- confirm --> CP{"Approver reachable?"}
-    CP -- no --> X
-    CP -- yes --> AP
-    Q -- no --> R["Run the tool"]
-    Q -- yes --> P
-    P -- no --> NA{"onNoApprover"}
-    NA -- deny --> X
-    NA -- allow --> R
-    P -- yes --> AP["approval.requested, wait"]
-    AP -- granted --> R
-    AP -- "denied or abandoned" --> X
-    R --> T["Tool checks: protected paths, roots"]
+flowchart LR
+  C["Model asks for a call"] --> P["Policy"] --> G["Write gate"] --> A["Approval"] --> R(["Run the tool"])
 ```
+
+| Stage | Refuses the call when | Setting |
+| --- | --- | --- |
+| Policy | the hardline floor matches, a deny rule touches the call, or no allow rule covers it and the mode is `deny` | `tools.policy` |
+| Write gate | the turn is tainted, the call mutates, no allow rule named it, and `onMutate` is `refuse`, or `confirm` with no approver reachable | `tools.untrusted.onMutate` |
+| Approval | an `ask`, from the policy mode or from `onMutate: confirm`, is denied or abandoned; with no approver, a policy `ask` follows `onNoApprover` | `tools.policy.onNoApprover` |
+
+After all three pass, the tool still applies its own checks, such as protected paths and write roots ([below](#files-shells-and-the-network)).
 
 Plugin middleware wraps the decision as well as the execution, so a middleware that short-circuits can only refuse a call, never grant one.
 

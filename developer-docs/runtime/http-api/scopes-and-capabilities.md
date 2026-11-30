@@ -52,20 +52,13 @@ A scope is fixed when the key is minted. To change one, mint a new key and revok
 
 ## How a request is checked
 
-```mermaid
-flowchart TD
-    R["Request"] --> A{"Credential valid?"}
-    A -- no --> U["401 unauthorized"]
-    A -- yes --> C{"can includes the route's capability?"}
-    C -- no --> F["403 capability_required"]
-    C -- yes --> G{"Agent in scope.agents?"}
-    G -- no --> N["404 agent_not_found"]
-    G -- yes --> S{"Session or turn in scope.sessions?"}
-    S -- no --> M["404 session_not_found or turn_not_found"]
-    S -- yes --> P{"from matches scope.participant?"}
-    P -- no --> B["403 sender_not_bound_participant"]
-    P -- yes --> OK["Route runs"]
-```
+A request is checked in this order, and the first failure answers:
+
+1. **Credential.** A missing or unaccepted one is `401 unauthorized`.
+2. **Capability.** `scope.can` without the route's capability is `403 capability_required`.
+3. **Agent.** An agent outside `scope.agents` is `404 agent_not_found`, the same answer as an agent that does not exist.
+4. **Session or turn.** One outside `scope.sessions` is `404 session_not_found` or `404 turn_not_found`.
+5. **Sender.** A `from` naming anyone but `scope.participant` is `403 sender_not_bound_participant`.
 
 The capability check comes first, before the route looks anything up. The participant check applies only to the routes that start a turn.
 

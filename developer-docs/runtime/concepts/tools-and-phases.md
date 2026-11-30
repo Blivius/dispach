@@ -108,21 +108,24 @@ How a call is parsed, batched and repaired is in [the step loop](step-loop.md). 
 ## From manifest to catalogue
 
 ```mermaid
-flowchart TD
-    M["agent.yaml: tools, phases, skills"] --> RP["resolveProviders: map or alias"]
-    RP --> L["Built-in provider resolves first"]
-    L --> P["Providers resolve pinned slugs from disk"]
-    P --> U{"Slug unresolved?"}
-    U -- yes --> W["Warning, explainUnresolved, tool absent"]
-    U -- no --> T["Default trust, trim to budget"]
-    W --> T
-    T --> N["available() minus pinned: not enabled"]
-    N --> S1["Slot 1 catalogue, fixed at load"]
-    S1 --> PH["Filter by the session's phase"]
-    PH --> PS["Add phase_set and tools_load"]
-    PS --> G["Hold back unloaded tool groups"]
-    G --> SK["Add active skill scripts for this turn"]
-    SK --> MD["What the model can call this step"]
+flowchart TB
+  subgraph load["At load"]
+    direction LR
+    M["agent.yaml"] --> R["Resolve pinned slugs"] --> C["Catalogue in slot 1"]
+  end
+  subgraph step["Each step"]
+    direction LR
+    PH["Phase filter"] --> G["Hold back unloaded groups"] --> SK["Add skill scripts"]
+  end
+  load --> step
 ```
+
+| When | Stage | What happens |
+| --- | --- | --- |
+| At load | Resolve | The built-in provider resolves first, then each provider resolves its pinned slugs from disk. An unresolved slug is a warning, and the tool is left out. |
+| At load | Catalogue | Default trust is applied and the catalogue is trimmed to its budget. Tools a provider offers but nobody pinned are listed as not enabled. Slot 1 is then fixed. |
+| Each step | Phase filter | The session's phase narrows the catalogue, and `phase_set` and `tools_load` are added. |
+| Each step | Groups | Tool groups the conversation has not loaded are held back. |
+| Each step | Skill scripts | The active skill's scripts are added for this turn. |
 
 The exhaustive field rules are in the [manifest specification](https://github.com/blivius/dispach/blob/main/docs/02-SPEC-MANIFEST.md), and the provider contract (`resolve`, `refresh`, `available`, `explainUnresolved`) is in the [plugin API specification](https://github.com/blivius/dispach/blob/main/docs/03-SPEC-PLUGIN-API.md). Configuration is in [tools, skills, and plugins](../guides/tools-skills-and-plugins.md).

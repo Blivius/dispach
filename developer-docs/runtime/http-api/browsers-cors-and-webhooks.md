@@ -16,24 +16,6 @@ Every request except an `OPTIONS` preflight passes an origin check before authen
 
 Anything else is `403 origin_not_allowed`. `Origin: null`, which a browser sends from a sandboxed iframe or a `file://` page, is always refused. There is no wildcard.
 
-```mermaid
-flowchart TD
-    R[Request] --> B{"Loopback bind?"}
-    B -- yes --> H{"Host loopback or allowedHosts?"}
-    H -- no --> HX["403 host_not_allowed"]
-    H -- yes --> O{"Origin header present?"}
-    B -- no --> O
-    O -- no --> AUTH[Authenticate]
-    O -- yes --> L{"Origin host loopback?"}
-    L -- yes --> AUTH
-    L -- no --> AO{"Host in allowedOrigins?"}
-    AO -- yes --> AUTH
-    AO -- no --> S{"Public bind and same host?"}
-    S -- yes --> AUTH
-    S -- no --> OX["403 origin_not_allowed"]
-    AUTH --> CORS["Route runs, CORS headers added"]
-```
-
 Ports are never compared. `docker run -p 8080:7420` makes a browser send `Origin: http://localhost:8080` to a server bound to port <!-- fact:default:server.port -->7420<!-- /fact -->, and a dev server proxying from another port does the same; both are legitimate, and a rebinding attacker's origin differs by hostname, not port. Entries in `server.allowedOrigins` are written in full (`https://app.example.com`) but matched on hostname alone, so the scheme and port in an entry do not narrow it. `server.allowedHosts` is ignored on a non-loopback bind, where the legitimate names are the operator's to know.
 
 ```yaml

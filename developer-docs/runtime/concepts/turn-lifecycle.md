@@ -81,6 +81,7 @@ A turn's status is `running` until it ends, then one of seven end reasons. The s
 
 ```mermaid
 stateDiagram-v2
+    direction LR
     [*] --> running : row written
     running --> final : model answered
     running --> max_steps : step budget spent
