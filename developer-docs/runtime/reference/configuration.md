@@ -35,5 +35,4 @@ dispach validate milo
 
 Secrets are values in the environment; configuration stores only their variable names. Plugins resolve at boot, and the runtime never installs packages on demand.
 
-The authoritative field-by-field contracts are the Agent manifest specification and Workspace
-specification. The current full example is `examples/reference/agent.yaml`.
+Every field, with its type, default and meaning, is in [Manifest fields](manifest-fields.md), generated from the schema the loader validates against. That page also shows how to get completion and hover help for `agent.yaml` in an editor. The binding contracts are the Agent manifest specification and Workspace specification, and the current full example is `examples/reference/agent.yaml`.

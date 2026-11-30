@@ -14,7 +14,7 @@ Every API failure has a stable machine-readable `code`, a human-readable `messag
 
 Treat `code` as the application branch and `message` or `hint` as diagnostic text. Do not parse prose.
 
-This page does not list every code. The [generated HTTP API](../../reference/README.md) names the code each invalid request field produces; codes from the runtime itself are defined beside the code that raises them.
+Every code, with its status or hint and where it is raised, is in [Error codes](error-codes.md), generated from the source. The [HTTP API reference](../../reference/README.md) names the code each invalid request field produces.
 
 | HTTP status | Typical action |
 | --- | --- |

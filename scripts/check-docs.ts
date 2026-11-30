@@ -77,10 +77,32 @@ for (const file of allPages) {
     )
 }
 
+// fumadocs-openapi's route for an operation: the path lowercased without braces, then the method.
+const operationRoutes = new Set<string>()
+for (const [path, methods] of Object.entries(
+    (
+        JSON.parse(readFileSync(join(DOCS, "reference", "openapi.json"), "utf8")) as {
+            paths: Record<string, Record<string, unknown>>
+        }
+    ).paths,
+))
+    for (const method of Object.keys(methods))
+        operationRoutes.add(
+            `/docs/reference/http${path.toLowerCase().replace(/[{}]/g, "")}/${method}`,
+        )
+
 const navigated = new Set<string>()
 for (const [source, targets] of links) {
     for (const raw of targets) {
         if (raw === "" || /^(?:https?:|mailto:)/.test(raw)) continue
+        // A generated API page is a route, not a file: it must name an operation in openapi.json.
+        if (raw.startsWith("/docs/reference/http/")) {
+            if (!operationRoutes.has(raw.split("#")[0] as string))
+                failures.push(
+                    `${relative(ROOT, source)} links ${raw}, which is no operation in openapi.json`,
+                )
+            continue
+        }
         const [encodedPath, anchor] = raw.split("#", 2)
         const localPath = decodeURIComponent(encodedPath ?? "")
         let target = localPath === "" ? source : resolve(dirname(source), localPath)
