@@ -110,7 +110,11 @@ function linkApi(folder: Folder): void {
     // The anchor is load-bearing: the sidebar shows whichever section is the first to hold the current
     // URL, so the bare URL here made the reference index open under the runtime sidebar, with the
     // operations it introduces nowhere on screen. With the anchor, only the reference holds that URL.
-    group.children.unshift({ type: "page", name: "HTTP API", url: `${API_INDEX}#api-reference` })
+    group.children.unshift({
+        type: "page",
+        name: "HTTP API reference",
+        url: `${API_INDEX}#api-reference`,
+    })
 }
 
 export const tree: Root = {

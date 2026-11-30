@@ -32,6 +32,15 @@
   - [Channels, schedules, and teams](guides/channels-schedules-and-teams.md)
   - [Deploy and operate](guides/deploy-and-operate.md)
   - [Troubleshooting](guides/troubleshooting.md)
+- HTTP API
+  - [Overview](http-api/README.md)
+  - [Authentication](http-api/authentication.md)
+  - [Scopes and capabilities](http-api/scopes-and-capabilities.md)
+  - [Turns and streaming](http-api/turns-and-streaming.md)
+  - [The WebSocket](http-api/websocket.md)
+  - [Sessions](http-api/sessions.md)
+  - [Reliability and errors](http-api/reliability-and-errors.md)
+  - [Browsers, CORS, and webhooks](http-api/browsers-cors-and-webhooks.md)
 - Runtime reference
   - [Configuration](reference/configuration.md)
   - [Events and streaming](reference/events-and-streaming.md)
