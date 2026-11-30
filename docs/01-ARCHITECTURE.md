@@ -61,6 +61,7 @@ dispach/
 │   ├── tools-web/               @dispach/tools-web          search + fetch
 │   ├── model-bedrock/           @dispach/model-bedrock      the bedrock-converse transport
 │   ├── media-aws/               @dispach/media-aws          Amazon Transcribe, Nova Canvas
+│   ├── trace-otlp/              @dispach/trace-otlp         OTLP trace exporter, opt-in by name
 │   └── control/                 @dispach/control            the control plane — FSL-1.1-ALv2, not bundled
 ├── examples/
 │   ├── minimal/                 # smallest thing that runs: one model, no tools
@@ -78,8 +79,8 @@ dispach/
     └── rename-brand.ts
 ```
 
-Seventeen workspace packages, **one published name**. `packages/cli` publishes as `dispach` with the
-command at `bin`, the client at `dispach/client` and the event types at `dispach/wire`; every other
+Eighteen workspace packages, **one published name**. `packages/cli` publishes as `dispach` with the
+command at `bin`, the client at `dispach` and `dispach/client` and the event types at `dispach/wire`; every other
 package is `"private": true`, and all of them but `control` are bundled into that tarball, so there is
 one thing to install, version and trust. Only `packages/cli/package.json` is versioned
 (`bun run release`), so only the published version means anything. `packages/control` is the
@@ -968,15 +969,15 @@ figures and the commit they were taken at). A heavier manifest is not what that 
 
 ```
 1. parse argv / read env
-2. read + validate manifest (zod)
-3. open SQLite, run pending migrations
-4. import plugins, run setup()                      200 ms budget, warned per plugin
-5. load skill index from cache (mtime check)
-6. load tool schemas from cache
-7. register channels (construct only, no connect)
+2. per agent: read the plugins: header, import plugins, run setup()   200 ms budget, warned per plugin
+3. read, expand env and validate each manifest (zod)
+4. open SQLite, run pending migrations, claim leases
+5. reap turns a dead process left running; emit store.ready
+6. tool catalogue from local tools and on-disk caches
+7. construct channels (no connect) and agents (skill index from frontmatter)
 8. emit runtime.ready ────────────────────────────── READY
 9. (async) channels connect, status via events
-10.(async) tool schema refresh, skill index rebuild
+10.(async) schedules reconcile and arm, tool catalogues refresh, outbound webhooks start
 ```
 
 **Hard rules:**

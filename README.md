@@ -258,8 +258,9 @@ has the `docker compose` version.
 
 Where to read next:
 
-- **[`docs/09-API-GUIDE.md`](docs/09-API-GUIDE.md) is the walkthrough**: provisioning over the
-  wire, streaming, reattaching after a dropped connection, approvals and keys.
+- **The [HTTP API guide](https://dispach.blivius.com/docs/runtime/http-api) is the walkthrough**: keys and scopes,
+  streaming, reattaching after a dropped connection, sessions and errors. The
+  [TypeScript client guide](https://dispach.blivius.com/docs/runtime/client) does the same from code, approvals included.
 - **The reference** is [on the docs site](https://dispach.blivius.com/docs/reference) and served by
   every server at `/docs`.
 - **The contract** is [`docs/04-SPEC-WIRE.md`](docs/04-SPEC-WIRE.md).
@@ -878,16 +879,17 @@ bun scripts/rename-brand.ts acme --dry
 | Doc | Contents |
 | --- | --- |
 | [`docs/00-DECISIONS.md`](docs/00-DECISIONS.md) | Every locked decision, with rationale |
-| [`docs/01-ARCHITECTURE.md`](docs/01-ARCHITECTURE.md) | Module map, loop, context assembly, compaction, boot budget |
-| [`docs/02-SPEC-MANIFEST.md`](docs/02-SPEC-MANIFEST.md) | `agent.yaml`, the configuration contract |
+| [Architecture](https://dispach.blivius.com/docs/runtime/concepts/architecture) | How the runtime fits together, on the docs site; [`docs/01-ARCHITECTURE.md`](docs/01-ARCHITECTURE.md) is the long-form design |
+| [`docs/02-SPEC-MANIFEST.md`](docs/02-SPEC-MANIFEST.md) | `agent.yaml`, the configuration contract. This and the other binding specs are also [rendered on the docs site](https://dispach.blivius.com/docs/reference/specifications/manifest) |
 | [`docs/03-SPEC-PLUGIN-API.md`](docs/03-SPEC-PLUGIN-API.md) | Plugin and middleware contracts |
 | [`docs/04-SPEC-WIRE.md`](docs/04-SPEC-WIRE.md) | HTTP/SSE surface and lifecycle event schema |
 | [`docs/05-PLAN.md`](docs/05-PLAN.md) | Every phase with acceptance criteria, and what is ticked |
 | [`docs/07-SPEC-WORKSPACE.md`](docs/07-SPEC-WORKSPACE.md) | Workspace file tiers, budgets, and prompt-style rendering |
 | [`docs/08-MEMORY.md`](docs/08-MEMORY.md) | How memory is stored, retrieved and injected, with measured numbers |
-| [`docs/09-API-GUIDE.md`](docs/09-API-GUIDE.md) | The agent server, walked through from `compose up` to a streamed reply |
+| [HTTP API guide](https://dispach.blivius.com/docs/runtime/http-api) | The agent server over HTTP: keys, turns, streaming, sessions, errors |
 | [`docs/12-OPENCLAW-CUTOVER.md`](docs/12-OPENCLAW-CUTOVER.md) | Moving off the runtime this one replaces |
-| [`packages/client/README.md`](packages/client/README.md) | The typed client: turns, streams, reattach, typed errors |
+| [TypeScript client guide](https://dispach.blivius.com/docs/runtime/client) | The typed client: turns, streams, reattach, typed errors, with a generated reference |
+| [Extending](https://dispach.blivius.com/docs/runtime/extending) | Plugins, tool providers, channels, and embedding the runtime |
 | [`developer-docs/`](developer-docs/) | Source of the public docs at [dispach.blivius.com/docs](https://dispach.blivius.com/docs) |
 | [`site/`](site/) | The landing page and docs site, built with Next.js and Fumadocs |
 | [`evals/`](evals/) | Every performance claim, with the number and a script to reproduce it |

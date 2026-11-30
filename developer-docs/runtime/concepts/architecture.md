@@ -186,4 +186,4 @@ Middleware has four wrap points, composed outermost-first in manifest order: `wr
 
 Plugins resolve at boot from the manifest's `plugins:` list (the binary's bundled plugins, the sandbox plugin directory, then beside the agent) and are never installed at runtime. They run in-process with full privileges. `permissions` is advisory vocabulary in this version: recorded and surfaced, not enforced, because real isolation means separate processes or V8 isolates and both cost the startup time the runtime is built around.
 
-Using plugins is covered in [Tools, skills, and plugins](../guides/tools-skills-and-plugins.md); writing one is in [Extending](../extending/README.md). The binding contract is the [Plugin API specification](../../../docs/03-SPEC-PLUGIN-API.md), and the full design is in the [Architecture specification](https://github.com/blivius/dispach/blob/main/docs/01-ARCHITECTURE.md).
+Using plugins is covered in [Tools, skills, and plugins](../guides/tools-skills-and-plugins.md); writing one is in [Extending](../extending/README.md). The binding contract is the [Plugin API specification](../../../docs/03-SPEC-PLUGIN-API.md).
