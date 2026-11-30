@@ -1,6 +1,6 @@
 # What's new since 0.2.0
 
-What 0.2.1 through the current 0.2.x release added on top of [0.2.0](whats-new-0-2-0.md). A manifest, store or client written for 0.2.0 keeps working. The one breaking change is 0.2.12's: an npm install needs Node 26.13.0 or later (the container image and the standalone archives carry their own Node). The [changelog](https://github.com/blivius/dispach/blob/main/CHANGELOG.md) has every entry, each release's store migrations, and its "Upgrading" notes.
+What 0.2.1 through the current 0.2.x release added on top of [0.2.0](https://github.com/blivius/dispach/blob/main/CHANGELOG.md#020--2026-10-24). A manifest, store or client written for 0.2.0 keeps working. The one breaking change is 0.2.12's: an npm install needs Node 26.13.0 or later (the container image and the standalone archives carry their own Node). The [changelog](https://github.com/blivius/dispach/blob/main/CHANGELOG.md) has every entry, each release's store migrations, and its "Upgrading" notes.
 
 ## 0.2.15
 

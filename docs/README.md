@@ -59,7 +59,7 @@ which is the drift the closing paragraph below warns about — so it is now a po
 second copy of the plan:
 
 > **`05-PLAN.md` marks every phase through 19 `built` with the date it landed.** The 0.2.0 work
-> after it is summarised in `CHANGELOG.md` and `developer-docs/runtime/whats-new-0-2-0.md`. Read it
+> after it is summarised in `CHANGELOG.md`. Read it
 > there. A status summary maintained by hand in a second file is a status summary that is right on
 > the day it is written, which is the whole lesson of the six phantom event rows in doc 04 — and of
 > this section, which went on calling WhatsApp and the MCP provider unbuilt after both had shipped.
