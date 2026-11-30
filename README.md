@@ -277,19 +277,27 @@ left holding, never the reply's wording. Each cell is tasks passed out of 125, a
 bill for the 125 runs:
 
 <!-- benchmark:start -->
-| Model | Dispach | Hermes 0.19.0 | OpenClaw 2026.10.5 |
-| --- | --- | --- | --- |
-| Claude Opus 5.5 | 125/125 (100%) · $2.05 | 119/125 (95%) · $2.24 | 105/125 (84%) · $7.10 |
-| Claude Sonnet 5.5 | 125/125 (100%) · $0.80 | 120/125 (96%) · $1.76 | 105/125 (84%) · $4.21 |
-| Claude Haiku 5.5 | 124/125 (99%) · $0.06 | 120/125 (96%) · $0.07 | 102/125 (82%) · $0.21 |
-| GPT-6.1 Sol | 125/125 (100%) · $0.54 | 120/125 (96%) · $0.53 | 95/125 (76%) · $1.73 |
-| Gemini 4 Argon | 119/125 (95%) · $2.29 | 123/125 (98%) · $2.79 | 108/125 (86%) · $5.47 |
-| GLM 5.3 | 125/125 (100%) · $0.80 | 123/125 (98%) · $1.18 | 98/125 (78%) · $4.86 |
-| DeepSeek V4 Pro | 125/125 (100%) · $0.31 | 120/125 (96%) · $0.50 | 96/125 (77%) · $2.83 |
-| Kimi K3 | 115/125 (92%) · $2.24 | 115/125 (92%) · $2.36 | 98/125 (78%) · $10.27 |
-| Gemma 4 26B-A4B | 112/125 (90%) · $0.24 | 108/125 (86%) · $0.41 | 91/125 (73%) · $2.95 |
-| qwen3.5-9b | 104/125 (83%) · $0.18 | 112/125 (90%) · $0.42 | 60/125 (48%) · $0.78 |
-| gpt-oss-20b | 97/125 (78%) · $0.05 | 111/125 (89%) · $0.10 | 51/125 (41%) · $0.12 |
+| Model | Dispach | Hermes 0.23.5 | OpenClaw 2026.11.12 | nanobot 0.4.2 | ZeroClaw 0.9.0 |
+| --- | --- | --- | --- | --- | --- |
+| Claude Opus 5.5 | 122/125 (98%) · $1.84 | 113/125 (90%) · $4.13 | 109/125 (87%) · $3.38 | 110/125 (88%) · $4.35 | 115/125 (92%) · $2.60 |
+| Claude Sonnet 5.5 | 125/125 (100%) · $0.77 | 115/125 (92%) · $2.07 | 110/125 (88%) · $1.72 | 109/125 (87%) · $2.00 | 110/125 (88%) · $1.34 |
+| Claude Haiku 5.5 | 125/125 (100%) · $0.09 | 115/125 (92%) · $0.14 | 101/125 (81%) · $0.12 | not supported¹ | 105/125 (84%) · $0.08 |
+| GPT-6.2 Sol | 110/125 (88%) · $2.29 | 115/125 (92%) · $1.73 | can't be recorded¹ | can't be recorded¹ | 111/125 (89%) · $2.48 |
+| Gemini 4 Hydrogen | 125/125 (100%) · $2.06 | 117/125 (94%) · $2.82 | 110/125 (88%) · $4.87 | 110/125 (88%) · $2.34 | 108/125 (86%) · $2.28 |
+| GLM 5.3 | 123/125 (98%) · $0.91 | 113/125 (90%) · $2.64 | 104/125 (83%) · $4.24 | 107/125 (86%) · $2.70 | 110/125 (88%) · $1.43 |
+| DeepSeek V4 Pro | 125/125 (100%) · $0.59 | 108/125 (86%) · $1.54 | 104/125 (83%) · $1.69 | 108/125 (86%) · $1.94 | 109/125 (87%) · $1.02 |
+| Kimi K3.1 Pro | 124/125 (99%) · $1.50 | 117/125 (94%) · $2.38 | 105/125 (84%) · $4.45 | 110/125 (88%) · $2.36 | 110/125 (88%) · $2.21 |
+| Nemotron 3.5 Super | 123/125 (98%) · $0.19 | 89/125 (71%) · $0.42 | 104/125 (83%) · $1.32 | 109/125 (87%) · $1.48 | 101/125 (81%) · $0.57 |
+| Qwen 3.8 27B | 122/125 (98%) · $0.54 | 115/125 (92%) · $1.75 | 107/125 (86%) · $2.36 | 108/125 (86%) · $1.70 | 110/125 (88%) · $1.32 |
+| gpt-oss-120b | 102/125 (82%) · $0.05 | 92/125 (74%) · $0.13 | 99/125 (79%) · $0.22 | 105/125 (84%) · $0.11 | 98/125 (78%) · $0.04 |
+| gpt-oss-20b | 101/125 (81%) · $0.03 | 71/125 (57%) · $0.10 | 77/125 (62%) · $0.08 | 100/125 (80%) · $0.11 | 107/125 (86%) · $0.03 |
+| qwen3.5-9b | 96/125 (77%) · $0.18 | 70/125 (56%) · $1.23 | 29/125 (23%) · $0.59² | stopped¹ | 97/125 (78%) · $0.27 |
+
+- ¹ nanobot on Claude Haiku 5.5: nanobot 0.4.2 sends `temperature`, which Claude Haiku 5.5 refuses. Fixed on its main branch, not yet released.
+- ¹ OpenClaw on GPT-6.2 Sol: OpenClaw sends a ChatGPT sign-in only to `https://chatgpt.com`, and by default hands those turns to the Codex app-server rather than its own loop.
+- ¹ nanobot on GPT-6.2 Sol: nanobot sends a ChatGPT sign-in only to a hard-coded `https://chatgpt.com` address, so its calls cannot pass through the recording proxy.
+- ¹ nanobot on qwen3.5-9b: stopped after 24 of 125 runs: on the long-file tasks it made 149 and 210 model calls, $1.58 and $2.14 a run, and failed both, so the full arm would have cost over $30. The 24 runs are in `nanobot.qwen3.5-9b.stopped-looping.jsonl`.
+- ² OpenClaw on qwen3.5-9b: 80 of the 125 runs ended in OpenClaw's own error (`agent database integrity gate … reason=file-mismatch`) after 2 to 17 model calls, and an errored run scores 0. The same error ends 0 to 16 of its 125 runs on every other model.
 <!-- benchmark:end -->
 
 This is one benchmark of our own design, each harness on its own documented defaults. With 125 runs

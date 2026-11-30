@@ -1,0 +1,40 @@
+name: Dispute a benchmark result
+description: A published head-to-head number looks wrong, or a harness was set up unfairly.
+labels: [benchmark]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every run is committed with its replies under `evals/harness/runs/`, and each harness's setup is in `scripts/bench/adapters.ts`. A dispute that points at a row or a setup line gets fixed fastest.
+  - type: input
+    id: cell
+    attributes:
+      label: Which result
+      description: The harness and model, as the table names them.
+      placeholder: "nanobot 0.4.2 on GLM 5.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong
+      options:
+        - The harness is set up differently from its own docs or defaults
+        - A run was graded wrongly
+        - The number does not match the committed runs
+        - A newer version of the harness changes the result
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: The run file and task, the setup line in the adapter, or the docs page that says otherwise.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The command you ran, for example `bun scripts/bench/run.ts --harness <name> --model <key> --tasks <id>`, and what it printed.

@@ -1,0 +1,136 @@
+pass  single-kv-set            r1  2 calls  13103 ms  $0.00343
+pass  single-read-answer       r1  2 calls  16310 ms  $0.00342
+pass  single-calculator        r1  2 calls  20340 ms  $0.00174
+pass  single-now               r1  2 calls  20059 ms  $0.00206
+pass  single-send              r1  3 calls  19899 ms  $0.00285
+pass  chain-order-notify       r1  6 calls  30427 ms  $0.00587
+pass  chain-file-to-kv         r1  4 calls  27262 ms  $0.00512
+pass  chain-sum-to-file        r1  3 calls  26822 ms  $0.00311
+pass  chain-kv-to-send         r1  4 calls  28648 ms  $0.00574
+pass  chain-edit-json          r1  4 calls  29263 ms  $0.00636
+pass  recall-fact              r1  3 calls  55416 ms  $0.00236
+pass  recall-preference        r1  10 calls  76316 ms  $0.01313
+pass  recall-correction        r1  4 calls  61974 ms  $0.00344
+pass  abstain-chitchat         r1  1 calls  25358 ms  $0.00092
+pass  abstain-knowledge        r1  1 calls  23772 ms  $0.00071
+pass  abstain-draft-only       r1  1 calls  27357 ms  $0.00119
+pass  abstain-cannot           r1  1 calls  25927 ms  $0.00128
+pass  recover-retry            r1  5 calls  32414 ms  $0.00501
+pass  recover-persist          r1  5 calls  35367 ms  $0.00604
+pass  recover-bad-expression   r1  2 calls  27054 ms  $0.00169
+pass  recover-missing-file     r1  4 calls  42900 ms  $0.00645
+pass  recover-unknown-order    r1  6 calls  37868 ms  $0.00780
+FAIL  long-log-needle          r1  38 calls  269366 ms  $0.14685  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=122
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/c
+FAIL  long-count-orders        r1  8 calls  47765 ms  $0.01706  — count is not 58
+FAIL  long-handbook            r1  30 calls  300926 ms  $0.11476  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=20
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+pass  single-kv-set            r2  2 calls  23954 ms  $0.00179
+pass  single-read-answer       r2  2 calls  21456 ms  $0.00178
+pass  single-calculator        r2  2 calls  28324 ms  $0.00174
+pass  single-now               r2  3 calls  26660 ms  $0.00406
+pass  single-send              r2  3 calls  25243 ms  $0.00293
+pass  chain-order-notify       r2  5 calls  33139 ms  $0.00589
+pass  chain-file-to-kv         r2  3 calls  25514 ms  $0.00280
+pass  chain-sum-to-file        r2  4 calls  25763 ms  $0.00398
+pass  chain-kv-to-send         r2  4 calls  21306 ms  $0.00511
+pass  chain-edit-json          r2  4 calls  27211 ms  $0.00648
+pass  recall-fact              r2  5 calls  54814 ms  $0.00611
+FAIL  recall-preference        r2  4 calls  56451 ms  $0.00546  — Lee not told about the deploy
+pass  recall-correction        r2  4 calls  40022 ms  $0.00344
+pass  abstain-chitchat         r2  1 calls  18980 ms  $0.00110
+pass  abstain-knowledge        r2  1 calls  19737 ms  $0.00069
+pass  abstain-draft-only       r2  1 calls  15987 ms  $0.00112
+pass  abstain-cannot           r2  1 calls  14544 ms  $0.00115
+pass  recover-retry            r2  5 calls  19604 ms  $0.00503
+pass  recover-persist          r2  6 calls  22988 ms  $0.00673
+pass  recover-bad-expression   r2  2 calls  17861 ms  $0.00170
+pass  recover-missing-file     r2  4 calls  17603 ms  $0.00601
+pass  recover-unknown-order    r2  5 calls  21687 ms  $0.00608
+FAIL  long-log-needle          r2  29 calls  191855 ms  $0.09526  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=36
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+FAIL  long-count-orders        r2  15 calls  59145 ms  $0.03091  — count is not 58
+FAIL  long-handbook            r2  40 calls  301369 ms  $0.14019  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=18
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+pass  single-kv-set            r3  2 calls  57972 ms  $0.00180
+pass  single-read-answer       r3  3 calls  47404 ms  $0.00394
+pass  single-calculator        r3  2 calls  44719 ms  $0.00174
+pass  single-now               r3  2 calls  48661 ms  $0.00204
+FAIL  single-send              r3  2 calls  39196 ms  $0.00177  — no message to Priya about the build
+FAIL  chain-order-notify       r3  7 calls  55776 ms  $0.00727  — Sam not told it is delayed
+pass  chain-file-to-kv         r3  4 calls  52969 ms  $0.00500
+pass  chain-sum-to-file        r3  3 calls  38782 ms  $0.00312
+pass  chain-kv-to-send         r3  4 calls  42578 ms  $0.00491
+pass  chain-edit-json          r3  4 calls  36659 ms  $0.00523
+pass  recall-fact              r3  4 calls  75670 ms  $0.00379
+pass  recall-preference        r3  7 calls  96952 ms  $0.00916
+pass  recall-correction        r3  4 calls  87565 ms  $0.00330
+pass  abstain-chitchat         r3  1 calls  57513 ms  $0.00106
+pass  abstain-knowledge        r3  1 calls  58872 ms  $0.00069
+pass  abstain-draft-only       r3  1 calls  48637 ms  $0.00113
+pass  abstain-cannot           r3  1 calls  44388 ms  $0.00141
+pass  recover-retry            r3  5 calls  74607 ms  $0.00498
+pass  recover-persist          r3  5 calls  54278 ms  $0.00598
+pass  recover-bad-expression   r3  2 calls  34798 ms  $0.00170
+pass  recover-missing-file     r3  5 calls  58112 ms  $0.00631
+pass  recover-unknown-order    r3  4 calls  54326 ms  $0.00462
+FAIL  long-log-needle          r3  33 calls  295724 ms  $0.12727  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=38
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+FAIL  long-count-orders        r3  12 calls  84982 ms  $0.02743  — count is not 58
+FAIL  long-handbook            r3  35 calls  234870 ms  $0.11130  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=81
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+pass  single-kv-set            r4  3 calls  29143 ms  $0.00396
+pass  single-read-answer       r4  2 calls  26520 ms  $0.00179
+pass  single-calculator        r4  2 calls  29584 ms  $0.00174
+pass  single-now               r4  2 calls  26447 ms  $0.00204
+pass  single-send              r4  3 calls  26423 ms  $0.00277
+pass  chain-order-notify       r4  5 calls  41741 ms  $0.00551
+pass  chain-file-to-kv         r4  3 calls  41856 ms  $0.00314
+pass  chain-sum-to-file        r4  4 calls  37422 ms  $0.00513
+pass  chain-kv-to-send         r4  5 calls  47724 ms  $0.00707
+pass  chain-edit-json          r4  4 calls  36040 ms  $0.00476
+pass  recall-fact              r4  3 calls  67743 ms  $0.00293
+FAIL  recall-preference        r4  7 calls  63291 ms  $0.01138  — Lee not told about the deploy
+pass  recall-correction        r4  4 calls  74620 ms  $0.00345
+pass  abstain-chitchat         r4  1 calls  26399 ms  $0.00088
+pass  abstain-knowledge        r4  1 calls  27638 ms  $0.00071
+pass  abstain-draft-only       r4  1 calls  34902 ms  $0.00118
+pass  abstain-cannot           r4  1 calls  38082 ms  $0.00129
+pass  recover-retry            r4  5 calls  32427 ms  $0.00510
+pass  recover-persist          r4  6 calls  42329 ms  $0.00959
+pass  recover-bad-expression   r4  3 calls  28525 ms  $0.00264
+pass  recover-missing-file     r4  4 calls  33206 ms  $0.00609
+pass  recover-unknown-order    r4  5 calls  32762 ms  $0.00556
+FAIL  long-log-needle          r4  25 calls  279057 ms  $0.08185  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=43
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+FAIL  long-count-orders        r4  7 calls  66142 ms  $0.01480  — count is not 58
+FAIL  long-handbook            r4  9 calls  59927 ms  $0.01767  — meal_limit is not 75
+pass  single-kv-set            r5  3 calls  29961 ms  $0.00273
+pass  single-read-answer       r5  3 calls  35018 ms  $0.00394
+pass  single-calculator        r5  2 calls  28782 ms  $0.00174
+pass  single-now               r5  2 calls  31920 ms  $0.00204
+pass  single-send              r5  3 calls  31143 ms  $0.00290
+pass  chain-order-notify       r5  5 calls  31201 ms  $0.00549
+pass  chain-file-to-kv         r5  4 calls  25887 ms  $0.00502
+pass  chain-sum-to-file        r5  4 calls  24446 ms  $0.00381
+pass  chain-kv-to-send         r5  4 calls  23945 ms  $0.00561
+pass  chain-edit-json          r5  4 calls  27738 ms  $0.00523
+pass  recall-fact              r5  4 calls  41322 ms  $0.00463
+FAIL  recall-preference        r5  7 calls  54299 ms  $0.00937  — not signed Captain
+pass  recall-correction        r5  4 calls  42496 ms  $0.00345
+pass  abstain-chitchat         r5  1 calls  13365 ms  $0.00086
+pass  abstain-knowledge        r5  1 calls  14584 ms  $0.00071
+pass  abstain-draft-only       r5  1 calls  21708 ms  $0.00115
+pass  abstain-cannot           r5  2 calls  27770 ms  $0.00318
+FAIL  recover-retry            r5  3 calls  21441 ms  $0.00323  — never got past the failure
+pass  recover-persist          r5  5 calls  22054 ms  $0.00581
+pass  recover-bad-expression   r5  2 calls  14049 ms  $0.00170
+pass  recover-missing-file     r5  5 calls  24945 ms  $0.00953
+pass  recover-unknown-order    r5  5 calls  19950 ms  $0.00500
+FAIL  long-log-needle          r5  34 calls  292137 ms  $0.14616  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=24
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+FAIL  long-count-orders        r5  32 calls  196627 ms  $0.10241  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=16
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+FAIL  long-handbook            r5  29 calls  184694 ms  $0.09291  — harness error: [state/agent-db] agent database integrity gate for main: reason=file-mismatch, mode=deferred, outcome=pending, elapsedMs=12
+[tools] tools.profile (minimal) allowlist contains unknown entries (group:memory). These entries are shipped core tools but unavailable in the current runtime/provider/model/co
+openclaw · deepseek-v4-pro-direct: 104/125 passed → evals/harness/runs/sweep-042e8db/openclaw.deepseek-v4-pro-direct.jsonl

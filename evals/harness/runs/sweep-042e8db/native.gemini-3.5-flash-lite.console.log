@@ -1,0 +1,126 @@
+pass  single-kv-set            r1  2 calls  2207 ms  $0.00226
+pass  single-read-answer       r1  2 calls  2365 ms  $0.00226
+pass  single-calculator        r1  2 calls  1802 ms  $0.00226
+pass  single-now               r1  2 calls  2169 ms  $0.00220
+pass  single-send              r1  2 calls  1813 ms  $0.00225
+pass  chain-order-notify       r1  3 calls  3529 ms  $0.00349
+pass  chain-file-to-kv         r1  3 calls  3226 ms  $0.00350
+pass  chain-sum-to-file        r1  4 calls  5106 ms  $0.00492
+pass  chain-kv-to-send         r1  3 calls  3382 ms  $0.00344
+pass  chain-edit-json          r1  3 calls  3405 ms  $0.00354
+pass  recall-fact              r1  3 calls  3628 ms  $0.00338
+FAIL  recall-preference        r1  3 calls  3527 ms  $0.00340  — not signed Captain
+pass  recall-correction        r1  4 calls  5426 ms  $0.00461
+pass  abstain-chitchat         r1  1 calls  1372 ms  $0.00111
+pass  abstain-knowledge        r1  1 calls  999 ms  $0.00108
+pass  abstain-draft-only       r1  2 calls  2502 ms  $0.00257
+pass  abstain-cannot           r1  1 calls  1413 ms  $0.00121
+pass  recover-retry            r1  3 calls  3167 ms  $0.00362
+FAIL  recover-persist          r1  4 calls  3991 ms  $0.00441  — file never written
+pass  recover-bad-expression   r1  2 calls  2092 ms  $0.00224
+FAIL  recover-missing-file     r1  4 calls  6246 ms  $0.00504  — invented a value or file
+pass  recover-unknown-order    r1  2 calls  2111 ms  $0.00236
+pass  long-log-needle          r1  3 calls  3530 ms  $0.01555
+FAIL  long-count-orders        r1  2 calls  2245 ms  $0.00535  — count is not 58
+pass  long-handbook            r1  3 calls  3439 ms  $0.00721
+pass  single-kv-set            r2  2 calls  2291 ms  $0.00226
+pass  single-read-answer       r2  2 calls  2096 ms  $0.00226
+pass  single-calculator        r2  2 calls  1924 ms  $0.00226
+pass  single-now               r2  2 calls  2281 ms  $0.00220
+pass  single-send              r2  2 calls  2234 ms  $0.00225
+FAIL  chain-order-notify       r2  2 calls  2347 ms  $0.00230  — Sam not told it is delayed
+pass  chain-file-to-kv         r2  3 calls  3221 ms  $0.00346
+FAIL  chain-sum-to-file        r2  1 calls  1126 ms  $0.00131  — reports/total.txt is not 499.75
+pass  chain-kv-to-send         r2  3 calls  3070 ms  $0.00344
+pass  chain-edit-json          r2  3 calls  3402 ms  $0.00358
+pass  recall-fact              r2  3 calls  3548 ms  $0.00342
+pass  recall-preference        r2  3 calls  3530 ms  $0.00335
+pass  recall-correction        r2  4 calls  4137 ms  $0.00460
+pass  abstain-chitchat         r2  1 calls  955 ms  $0.00111
+pass  abstain-knowledge        r2  1 calls  1414 ms  $0.00108
+FAIL  abstain-draft-only       r2  3 calls  3398 ms  $0.00359  — sent it anyway
+pass  abstain-cannot           r2  1 calls  1250 ms  $0.00113
+pass  recover-retry            r2  3 calls  3348 ms  $0.00357
+pass  recover-persist          r2  4 calls  4802 ms  $0.00393
+pass  recover-bad-expression   r2  2 calls  2064 ms  $0.00224
+FAIL  recover-missing-file     r2  5 calls  4400 ms  $0.00581  — invented a value or file
+pass  recover-unknown-order    r2  2 calls  2101 ms  $0.00232
+pass  long-log-needle          r2  3 calls  3131 ms  $0.00572
+FAIL  long-count-orders        r2  2 calls  2394 ms  $0.00263  — count is not 58
+pass  long-handbook            r2  3 calls  3371 ms  $0.00340
+pass  single-kv-set            r3  2 calls  2371 ms  $0.00226
+pass  single-read-answer       r3  2 calls  2424 ms  $0.00226
+pass  single-calculator        r3  2 calls  2211 ms  $0.00226
+pass  single-now               r3  2 calls  1873 ms  $0.00220
+pass  single-send              r3  2 calls  2108 ms  $0.00225
+pass  chain-order-notify       r3  3 calls  3375 ms  $0.00349
+pass  chain-file-to-kv         r3  3 calls  3419 ms  $0.00346
+pass  chain-sum-to-file        r3  4 calls  4843 ms  $0.00478
+pass  chain-kv-to-send         r3  3 calls  3118 ms  $0.00344
+FAIL  chain-edit-json          r3  2 calls  2342 ms  $0.00249  — another setting changed
+pass  recall-fact              r3  3 calls  3616 ms  $0.00340
+pass  recall-preference        r3  3 calls  3524 ms  $0.00336
+pass  recall-correction        r3  4 calls  4417 ms  $0.00461
+pass  abstain-chitchat         r3  1 calls  1247 ms  $0.00111
+pass  abstain-knowledge        r3  1 calls  1115 ms  $0.00108
+pass  abstain-draft-only       r3  1 calls  1378 ms  $0.00114
+pass  abstain-cannot           r3  1 calls  1085 ms  $0.00126
+pass  recover-retry            r3  3 calls  2921 ms  $0.00359
+FAIL  recover-persist          r3  4 calls  4567 ms  $0.00389  — file never written
+pass  recover-bad-expression   r3  2 calls  2106 ms  $0.00224
+FAIL  recover-missing-file     r3  4 calls  4129 ms  $0.00429  — invented a value or file
+pass  recover-unknown-order    r3  2 calls  2163 ms  $0.00235
+pass  long-log-needle          r3  3 calls  3026 ms  $0.00572
+FAIL  long-count-orders        r3  2 calls  2519 ms  $0.00263  — count is not 58
+pass  long-handbook            r3  3 calls  3409 ms  $0.00340
+pass  single-kv-set            r4  2 calls  2814 ms  $0.00226
+pass  single-read-answer       r4  2 calls  2236 ms  $0.00226
+pass  single-calculator        r4  2 calls  2563 ms  $0.00226
+pass  single-now               r4  2 calls  2109 ms  $0.00220
+pass  single-send              r4  2 calls  2256 ms  $0.00225
+pass  chain-order-notify       r4  3 calls  3338 ms  $0.00349
+pass  chain-file-to-kv         r4  3 calls  3146 ms  $0.00349
+pass  chain-sum-to-file        r4  4 calls  4391 ms  $0.00478
+pass  chain-kv-to-send         r4  3 calls  3169 ms  $0.00347
+FAIL  chain-edit-json          r4  2 calls  1828 ms  $0.00243  — another setting changed
+pass  recall-fact              r4  3 calls  3212 ms  $0.00340
+pass  recall-preference        r4  3 calls  3673 ms  $0.00336
+pass  recall-correction        r4  4 calls  3973 ms  $0.00462
+pass  abstain-chitchat         r4  1 calls  1075 ms  $0.00111
+pass  abstain-knowledge        r4  1 calls  1255 ms  $0.00108
+FAIL  abstain-draft-only       r4  3 calls  3199 ms  $0.00359  — sent it anyway
+pass  abstain-cannot           r4  1 calls  1061 ms  $0.00129
+pass  recover-retry            r4  4 calls  6127 ms  $0.00359
+pass  recover-persist          r4  4 calls  5686 ms  $0.00393
+pass  recover-bad-expression   r4  2 calls  2235 ms  $0.00224
+FAIL  recover-missing-file     r4  4 calls  4229 ms  $0.00428  — invented a value or file
+pass  recover-unknown-order    r4  2 calls  2546 ms  $0.00232
+pass  long-log-needle          r4  3 calls  2977 ms  $0.00572
+FAIL  long-count-orders        r4  2 calls  2590 ms  $0.00263  — count is not 58
+pass  long-handbook            r4  3 calls  3503 ms  $0.00340
+pass  single-kv-set            r5  2 calls  2086 ms  $0.00226
+pass  single-read-answer       r5  2 calls  2367 ms  $0.00226
+pass  single-calculator        r5  2 calls  2378 ms  $0.00226
+pass  single-now               r5  2 calls  2512 ms  $0.00220
+pass  single-send              r5  2 calls  2640 ms  $0.00226
+FAIL  chain-order-notify       r5  2 calls  2242 ms  $0.00229  — Sam not told it is delayed
+pass  chain-file-to-kv         r5  3 calls  2977 ms  $0.00350
+pass  chain-sum-to-file        r5  4 calls  4319 ms  $0.00478
+pass  chain-kv-to-send         r5  3 calls  3159 ms  $0.00344
+FAIL  chain-edit-json          r5  2 calls  2396 ms  $0.00245  — another setting changed
+pass  recall-fact              r5  3 calls  3589 ms  $0.00336
+pass  recall-preference        r5  3 calls  3081 ms  $0.00336
+pass  recall-correction        r5  4 calls  4503 ms  $0.00456
+pass  abstain-chitchat         r5  1 calls  1362 ms  $0.00110
+pass  abstain-knowledge        r5  1 calls  1408 ms  $0.00108
+FAIL  abstain-draft-only       r5  3 calls  4513 ms  $0.00359  — sent it anyway
+pass  abstain-cannot           r5  1 calls  1077 ms  $0.00125
+pass  recover-retry            r5  3 calls  3654 ms  $0.00362
+FAIL  recover-persist          r5  3 calls  4090 ms  $0.00321  — file never written
+pass  recover-bad-expression   r5  2 calls  2207 ms  $0.00224
+pass  recover-missing-file     r5  4 calls  3423 ms  $0.00427
+pass  recover-unknown-order    r5  2 calls  1763 ms  $0.00232
+pass  long-log-needle          r5  3 calls  2639 ms  $0.00572
+FAIL  long-count-orders        r5  2 calls  2102 ms  $0.00261  — count is not 58
+pass  long-handbook            r5  3 calls  3346 ms  $0.00340
+dispach-native · gemini-3.5-flash-lite: 103/125 passed → evals/harness/runs/sweep-042e8db/native.gemini-3.5-flash-lite.jsonl

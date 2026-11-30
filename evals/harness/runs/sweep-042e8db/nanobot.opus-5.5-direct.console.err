@@ -1,0 +1,13 @@
+444 |             responseTail: tail,
+445 |         })
+446 |     }
+447 |     const relay = new ReadableStream<Uint8Array>({
+448 |         async pull(controller) {
+449 |             const chunk = await reader?.read()
+                                              ^
+TypeError: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()
+  path: "https://api.anthropic.com/v1/messages",
+ errno: 0,
+  code: "ECONNRESET"
+
+      at async pull (/Users/moeen/Personal/prowlhq/project-dispach/dispach/scripts/bench/proxy.ts:449:41)

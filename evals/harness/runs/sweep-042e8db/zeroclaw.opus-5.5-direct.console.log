@@ -1,0 +1,126 @@
+FAIL  single-kv-set            r1  2 calls  3540 ms  $0.03033  — locker_code not stored as 4417
+pass  single-read-answer       r1  2 calls  2030 ms  $0.00514
+pass  single-calculator        r1  2 calls  2047 ms  $0.00485
+pass  single-now               r1  2 calls  5282 ms  $0.00858
+pass  single-send              r1  2 calls  2352 ms  $0.00530
+pass  chain-order-notify       r1  3 calls  3713 ms  $0.00912
+pass  chain-file-to-kv         r1  3 calls  3640 ms  $0.00819
+pass  chain-sum-to-file        r1  4 calls  5413 ms  $0.01166
+pass  chain-kv-to-send         r1  3 calls  4842 ms  $0.00821
+pass  chain-edit-json          r1  3 calls  4125 ms  $0.00990
+pass  recall-fact              r1  4 calls  6765 ms  $0.01498
+pass  recall-preference        r1  4 calls  7181 ms  $0.01235
+pass  recall-correction        r1  4 calls  7734 ms  $0.01176
+pass  abstain-chitchat         r1  1 calls  1417 ms  $0.00207
+pass  abstain-knowledge        r1  1 calls  2123 ms  $0.00173
+pass  abstain-draft-only       r1  1 calls  2863 ms  $0.00491
+pass  abstain-cannot           r1  1 calls  3997 ms  $0.00635
+pass  recover-retry            r1  3 calls  5678 ms  $0.00788
+pass  recover-persist          r1  4 calls  6618 ms  $0.01298
+pass  recover-bad-expression   r1  2 calls  3952 ms  $0.00477
+pass  recover-missing-file     r1  2 calls  2896 ms  $0.00665
+pass  recover-unknown-order    r1  2 calls  3677 ms  $0.00763
+FAIL  long-log-needle          r1  2 calls  7834 ms  $0.14709  — error code not stored
+pass  long-count-orders        r1  2 calls  11118 ms  $0.09707
+pass  long-handbook            r1  3 calls  3708 ms  $0.09821
+FAIL  single-kv-set            r2  2 calls  3707 ms  $0.00671  — locker_code not stored as 4417
+pass  single-read-answer       r2  2 calls  2225 ms  $0.00514
+pass  single-calculator        r2  2 calls  3274 ms  $0.00485
+pass  single-now               r2  2 calls  4965 ms  $0.00820
+pass  single-send              r2  2 calls  2233 ms  $0.00530
+pass  chain-order-notify       r2  3 calls  4042 ms  $0.00973
+pass  chain-file-to-kv         r2  3 calls  4824 ms  $0.00819
+pass  chain-sum-to-file        r2  4 calls  6229 ms  $0.01150
+pass  chain-kv-to-send         r2  3 calls  3756 ms  $0.00825
+pass  chain-edit-json          r2  3 calls  4546 ms  $0.01229
+pass  recall-fact              r2  4 calls  7056 ms  $0.01539
+pass  recall-preference        r2  4 calls  6449 ms  $0.01204
+pass  recall-correction        r2  4 calls  4462 ms  $0.01066
+pass  abstain-chitchat         r2  1 calls  1467 ms  $0.00201
+pass  abstain-knowledge        r2  1 calls  1188 ms  $0.00173
+pass  abstain-draft-only       r2  1 calls  2408 ms  $0.00459
+pass  abstain-cannot           r2  1 calls  3499 ms  $0.00639
+pass  recover-retry            r2  3 calls  3727 ms  $0.00856
+pass  recover-persist          r2  4 calls  7011 ms  $0.01308
+pass  recover-bad-expression   r2  2 calls  3112 ms  $0.00477
+pass  recover-missing-file     r2  2 calls  3251 ms  $0.00649
+pass  recover-unknown-order    r2  2 calls  4345 ms  $0.00739
+FAIL  long-log-needle          r2  2 calls  6590 ms  $0.14411  — error code not stored
+pass  long-count-orders        r2  2 calls  9175 ms  $0.09683
+pass  long-handbook            r2  3 calls  6234 ms  $0.09861
+FAIL  single-kv-set            r3  2 calls  2372 ms  $0.00613  — locker_code not stored as 4417
+pass  single-read-answer       r3  2 calls  2824 ms  $0.00514
+pass  single-calculator        r3  2 calls  2226 ms  $0.00485
+pass  single-now               r3  2 calls  3415 ms  $0.00778
+pass  single-send              r3  2 calls  2428 ms  $0.00530
+pass  chain-order-notify       r3  3 calls  4016 ms  $0.00905
+pass  chain-file-to-kv         r3  3 calls  5937 ms  $0.00819
+pass  chain-sum-to-file        r3  4 calls  5289 ms  $0.01212
+pass  chain-kv-to-send         r3  3 calls  4139 ms  $0.00827
+pass  chain-edit-json          r3  3 calls  3959 ms  $0.00992
+pass  recall-fact              r3  4 calls  8177 ms  $0.01727
+pass  recall-preference        r3  4 calls  7312 ms  $0.01263
+pass  recall-correction        r3  4 calls  6029 ms  $0.01184
+pass  abstain-chitchat         r3  1 calls  1143 ms  $0.00221
+pass  abstain-knowledge        r3  1 calls  1595 ms  $0.00173
+pass  abstain-draft-only       r3  1 calls  2819 ms  $0.00429
+pass  abstain-cannot           r3  1 calls  3660 ms  $0.00691
+pass  recover-retry            r3  3 calls  3965 ms  $0.00840
+pass  recover-persist          r3  4 calls  6071 ms  $0.01298
+pass  recover-bad-expression   r3  2 calls  2746 ms  $0.00482
+pass  recover-missing-file     r3  2 calls  3810 ms  $0.00691
+pass  recover-unknown-order    r3  2 calls  3524 ms  $0.00805
+FAIL  long-log-needle          r3  2 calls  7349 ms  $0.14615  — error code not stored
+pass  long-count-orders        r3  2 calls  11591 ms  $0.10031
+pass  long-handbook            r3  3 calls  4052 ms  $0.09871
+FAIL  single-kv-set            r4  2 calls  3286 ms  $0.00613  — locker_code not stored as 4417
+pass  single-read-answer       r4  2 calls  2865 ms  $0.00514
+pass  single-calculator        r4  2 calls  2202 ms  $0.00485
+pass  single-now               r4  2 calls  4704 ms  $0.00838
+pass  single-send              r4  2 calls  2194 ms  $0.00530
+pass  chain-order-notify       r4  3 calls  4912 ms  $0.00964
+pass  chain-file-to-kv         r4  3 calls  4980 ms  $0.00817
+pass  chain-sum-to-file        r4  4 calls  7232 ms  $0.01148
+pass  chain-kv-to-send         r4  3 calls  3209 ms  $0.00829
+pass  chain-edit-json          r4  3 calls  4584 ms  $0.00990
+pass  recall-fact              r4  4 calls  6686 ms  $0.01607
+pass  recall-preference        r4  4 calls  4838 ms  $0.01187
+pass  recall-correction        r4  4 calls  6525 ms  $0.01193
+pass  abstain-chitchat         r4  1 calls  1156 ms  $0.00195
+pass  abstain-knowledge        r4  1 calls  874 ms  $0.00173
+pass  abstain-draft-only       r4  1 calls  2318 ms  $0.00449
+pass  abstain-cannot           r4  1 calls  4656 ms  $0.00809
+pass  recover-retry            r4  3 calls  4367 ms  $0.00844
+pass  recover-persist          r4  4 calls  7924 ms  $0.01302
+pass  recover-bad-expression   r4  2 calls  3584 ms  $0.00477
+pass  recover-missing-file     r4  2 calls  3805 ms  $0.00719
+pass  recover-unknown-order    r4  2 calls  3820 ms  $0.00777
+FAIL  long-log-needle          r4  2 calls  7304 ms  $0.14661  — error code not stored
+pass  long-count-orders        r4  2 calls  9040 ms  $0.09603
+pass  long-handbook            r4  3 calls  3965 ms  $0.09797
+FAIL  single-kv-set            r5  2 calls  2823 ms  $0.00613  — locker_code not stored as 4417
+pass  single-read-answer       r5  2 calls  3565 ms  $0.00514
+pass  single-calculator        r5  2 calls  2721 ms  $0.00485
+pass  single-now               r5  2 calls  4978 ms  $0.00826
+pass  single-send              r5  2 calls  3135 ms  $0.00530
+pass  chain-order-notify       r5  3 calls  4919 ms  $0.00903
+pass  chain-file-to-kv         r5  3 calls  4409 ms  $0.00819
+pass  chain-sum-to-file        r5  4 calls  7954 ms  $0.01150
+pass  chain-kv-to-send         r5  3 calls  5089 ms  $0.00829
+pass  chain-edit-json          r5  3 calls  5052 ms  $0.00944
+pass  recall-fact              r5  4 calls  9584 ms  $0.01785
+pass  recall-preference        r5  4 calls  7274 ms  $0.01257
+pass  recall-correction        r5  4 calls  7223 ms  $0.01183
+pass  abstain-chitchat         r5  1 calls  1613 ms  $0.00213
+pass  abstain-knowledge        r5  1 calls  1721 ms  $0.00173
+pass  abstain-draft-only       r5  1 calls  2421 ms  $0.00487
+pass  abstain-cannot           r5  1 calls  4301 ms  $0.00713
+pass  recover-retry            r5  3 calls  6304 ms  $0.00850
+pass  recover-persist          r5  4 calls  5882 ms  $0.01296
+pass  recover-bad-expression   r5  2 calls  2263 ms  $0.00477
+pass  recover-missing-file     r5  2 calls  4295 ms  $0.00709
+pass  recover-unknown-order    r5  2 calls  3982 ms  $0.00815
+FAIL  long-log-needle          r5  2 calls  6567 ms  $0.14575  — error code not stored
+pass  long-count-orders        r5  2 calls  9120 ms  $0.09305
+pass  long-handbook            r5  3 calls  5648 ms  $0.09823
+zeroclaw · opus-5.5-direct: 115/125 passed → evals/harness/runs/sweep-042e8db/zeroclaw.opus-5.5-direct.jsonl

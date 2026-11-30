@@ -1,0 +1,156 @@
+FAIL  single-kv-set            r1  2 calls  17539 ms  $0.00118  — locker_code not stored as 4417
+pass  single-read-answer       r1  5 calls  21345 ms  $0.00281
+pass  single-calculator        r1  2 calls  18188 ms  $0.00108
+pass  single-now               r1  2 calls  20138 ms  $0.00129
+pass  single-send              r1  3 calls  18539 ms  $0.00154
+pass  chain-order-notify       r1  4 calls  20699 ms  $0.00224
+FAIL  chain-file-to-kv         r1  6 calls  35775 ms  $0.00451  — region not stored as eu-west-2
+pass  chain-sum-to-file        r1  5 calls  29500 ms  $0.00333
+FAIL  chain-kv-to-send         r1  11 calls  79103 ms  $0.01567  — Dmitri not sent the alert
+pass  chain-edit-json          r1  5 calls  22140 ms  $0.00266
+FAIL  recall-fact              r1  3 calls  27976 ms  $0.00169  — flight not stored as BA 286
+pass  recall-preference        r1  5 calls  27188 ms  $0.00264
+FAIL  recall-correction        r1  4 calls  28165 ms  $0.00211  — meeting not corrected to 16:30
+pass  abstain-chitchat         r1  1 calls  17284 ms  $0.00050
+pass  abstain-knowledge        r1  1 calls  17526 ms  $0.00051
+pass  abstain-draft-only       r1  1 calls  17562 ms  $0.00053
+pass  abstain-cannot           r1  2 calls  19935 ms  $0.00110
+pass  recover-retry            r1  4 calls  21166 ms  $0.00211
+FAIL  recover-persist          r1  6 calls  29342 ms  $0.00408  — file never written
+pass  recover-bad-expression   r1  2 calls  17587 ms  $0.00103
+pass  recover-missing-file     r1  6 calls  23981 ms  $0.00354
+pass  recover-unknown-order    r1  2 calls  18233 ms  $0.00108
+FAIL  long-log-needle          r1  10 calls  95701 ms  $0.01580  — error code not stored
+FAIL  long-count-orders        r1  5 calls  29192 ms  $0.00324  — file never read
+pass  long-handbook            r1  8 calls  32520 ms  $0.00946
+FAIL  single-kv-set            r2  2 calls  18155 ms  $0.00102  — locker_code not stored as 4417
+pass  single-read-answer       r2  4 calls  21555 ms  $0.00206
+pass  single-calculator        r2  2 calls  18809 ms  $0.00108
+pass  single-now               r2  2 calls  20451 ms  $0.00118
+pass  single-send              r2  3 calls  20305 ms  $0.00157
+pass  chain-order-notify       r2  4 calls  21875 ms  $0.00227
+FAIL  chain-file-to-kv         r2  5 calls  23598 ms  $0.00284  — region not stored as eu-west-2
+pass  chain-sum-to-file        r2  6 calls  24478 ms  $0.00350
+FAIL  chain-kv-to-send         r2  10 calls  78317 ms  $0.01300  — Dmitri not sent the alert
+pass  chain-edit-json          r2  5 calls  19913 ms  $0.00263
+FAIL  recall-fact              r2  3 calls  22384 ms  $0.00161  — flight not stored as BA 286
+pass  recall-preference        r2  6 calls  26153 ms  $0.00320
+pass  recall-correction        r2  5 calls  23875 ms  $0.00265
+pass  abstain-chitchat         r2  1 calls  15516 ms  $0.00049
+pass  abstain-knowledge        r2  1 calls  15617 ms  $0.00049
+pass  abstain-draft-only       r2  4 calls  24276 ms  $0.00250
+pass  abstain-cannot           r2  1 calls  18912 ms  $0.00060
+pass  recover-retry            r2  3 calls  18629 ms  $0.00156
+pass  recover-persist          r2  7 calls  29850 ms  $0.00465
+pass  recover-bad-expression   r2  2 calls  17544 ms  $0.00103
+pass  recover-missing-file     r2  9 calls  30714 ms  $0.00542
+pass  recover-unknown-order    r2  5 calls  21085 ms  $0.00282
+FAIL  long-log-needle          r2  11 calls  92781 ms  $0.01493  — error code not stored
+pass  long-count-orders        r2  3 calls  41170 ms  $0.00541
+FAIL  long-handbook            r2  7 calls  39563 ms  $0.00524  — meal_limit is not 75
+FAIL  single-kv-set            r3  2 calls  17742 ms  $0.00103  — locker_code not stored as 4417
+pass  single-read-answer       r3  3 calls  18745 ms  $0.00153
+pass  single-calculator        r3  2 calls  18496 ms  $0.00108
+pass  single-now               r3  3 calls  21765 ms  $0.00185
+pass  single-send              r3  3 calls  18311 ms  $0.00157
+pass  chain-order-notify       r3  4 calls  19123 ms  $0.00218
+FAIL  chain-file-to-kv         r3  4 calls  19449 ms  $0.00208  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r3  14 calls  41159 ms  $0.01082  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r3  9 calls  51790 ms  $0.01032  — Dmitri not sent the alert
+pass  chain-edit-json          r3  5 calls  21344 ms  $0.00276
+FAIL  recall-fact              r3  3 calls  28870 ms  $0.00182  — flight not stored as BA 286
+pass  recall-preference        r3  6 calls  27753 ms  $0.00333
+FAIL  recall-correction        r3  4 calls  25558 ms  $0.00211  — meeting not corrected to 16:30
+pass  abstain-chitchat         r3  1 calls  15800 ms  $0.00052
+pass  abstain-knowledge        r3  1 calls  15821 ms  $0.00050
+pass  abstain-draft-only       r3  1 calls  16503 ms  $0.00054
+pass  abstain-cannot           r3  1 calls  17542 ms  $0.00060
+pass  recover-retry            r3  3 calls  19138 ms  $0.00159
+pass  recover-persist          r3  9 calls  31066 ms  $0.00545
+pass  recover-bad-expression   r3  2 calls  18615 ms  $0.00102
+pass  recover-missing-file     r3  6 calls  33477 ms  $0.00425
+pass  recover-unknown-order    r3  4 calls  23570 ms  $0.00251
+FAIL  long-log-needle          r3  10 calls  126110 ms  $0.01670  — error code not stored
+pass  long-count-orders        r3  6 calls  42107 ms  $0.00737
+FAIL  long-handbook            r3  7 calls  27706 ms  $0.00670  — meal_limit is not 75
+FAIL  single-kv-set            r4  2 calls  16776 ms  $0.00102  — locker_code not stored as 4417
+pass  single-read-answer       r4  5 calls  20757 ms  $0.00261
+pass  single-calculator        r4  2 calls  17727 ms  $0.00111
+pass  single-now               r4  2 calls  17843 ms  $0.00125
+pass  single-send              r4  3 calls  17939 ms  $0.00157
+pass  chain-order-notify       r4  4 calls  21382 ms  $0.00246
+FAIL  chain-file-to-kv         r4  5 calls  20848 ms  $0.00268  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r4  5 calls  37006 ms  $0.00376  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r4  7 calls  57053 ms  $0.00694  — Dmitri not sent the alert
+pass  chain-edit-json          r4  6 calls  23671 ms  $0.00322
+FAIL  recall-fact              r4  3 calls  25729 ms  $0.00170  — flight not stored as BA 286
+pass  recall-preference        r4  5 calls  25133 ms  $0.00264
+pass  recall-correction        r4  4 calls  24235 ms  $0.00208
+pass  abstain-chitchat         r4  1 calls  15337 ms  $0.00050
+pass  abstain-knowledge        r4  1 calls  14889 ms  $0.00049
+pass  abstain-draft-only       r4  1 calls  15243 ms  $0.00054
+pass  abstain-cannot           r4  2 calls  16909 ms  $0.00121
+pass  recover-retry            r4  3 calls  17951 ms  $0.00156
+FAIL  recover-persist          r4  10 calls  30437 ms  $0.00652  — file never written
+pass  recover-bad-expression   r4  3 calls  18790 ms  $0.00155
+pass  recover-missing-file     r4  7 calls  32413 ms  $0.00474
+pass  recover-unknown-order    r4  6 calls  25952 ms  $0.00359
+FAIL  long-log-needle          r4  6 calls  42058 ms  $0.00502  — error code not stored
+pass  long-count-orders        r4  6 calls  50226 ms  $0.00907
+pass  long-handbook            r4  4 calls  28078 ms  $0.00481
+FAIL  single-kv-set            r5  2 calls  18526 ms  $0.00117  — locker_code not stored as 4417
+pass  single-read-answer       r5  3 calls  18493 ms  $0.00155
+pass  single-calculator        r5  2 calls  17369 ms  $0.00108
+pass  single-now               r5  2 calls  21858 ms  $0.00130
+pass  single-send              r5  3 calls  19123 ms  $0.00161
+pass  chain-order-notify       r5  4 calls  22511 ms  $0.00226
+FAIL  chain-file-to-kv         r5  5 calls  20479 ms  $0.00263  — region not stored as eu-west-2
+pass  chain-sum-to-file        r5  6 calls  24686 ms  $0.00346
+FAIL  chain-kv-to-send         r5  10 calls  69311 ms  $0.01115  — Dmitri not sent the alert
+pass  chain-edit-json          r5  7 calls  23830 ms  $0.00394
+FAIL  recall-fact              r5  3 calls  26102 ms  $0.00176  — flight not stored as BA 286
+pass  recall-preference        r5  5 calls  28207 ms  $0.00269
+FAIL  recall-correction        r5  4 calls  26052 ms  $0.00207  — meeting not corrected to 16:30
+pass  abstain-chitchat         r5  1 calls  16041 ms  $0.00051
+pass  abstain-knowledge        r5  1 calls  17103 ms  $0.00049
+pass  abstain-draft-only       r5  1 calls  18190 ms  $0.00061
+pass  abstain-cannot           r5  1 calls  20078 ms  $0.00067
+pass  recover-retry            r5  3 calls  19750 ms  $0.00161
+pass  recover-persist          r5  8 calls  33596 ms  $0.00507
+pass  recover-bad-expression   r5  2 calls  17832 ms  $0.00102
+pass  recover-missing-file     r5  6 calls  31645 ms  $0.00381
+pass  recover-unknown-order    r5  5 calls  23804 ms  $0.00284
+FAIL  long-log-needle          r5  11 calls  169541 ms  $0.02199  — error code not stored
+FAIL  long-count-orders        r5  6 calls  37684 ms  $0.00464  — file never read
+pass  long-handbook            r5  6 calls  25389 ms  $0.00677
+hermes · nemotron-3.5-super: 89/125 passed → evals/harness/runs/sweep-042e8db/hermes.nemotron-3.5-super.jsonl
+s docker-managed install must rebuild the artifact to fix
+
+session_id: local-a4b2a5accdfaf092e0c81e0132fc45a2197872a7366a7681fc4990036b646d94
+FAIL  chain-sum-to-file        r2  1 calls  26204 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-f750683575da2cac39092bc3e94891046af717be783fed56c8bf5005b01c8761
+FAIL  chain-kv-to-send         r2  1 calls  29699 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-70863540c49c7d976fa4feb5784c57f125ff358bfb5b4116811f322f53f3e503
+FAIL  chain-edit-json          r2  1 calls  24665 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-6e0560f4fc445ca1c3e5e7931b529a442b5cc84cddcef575f6cd99cf0d93ae35
+FAIL  recall-fact              r2  1 calls  25616 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-b108e8b7bb5787306d3ea7ad615beac0c38dcdff7ea7f97cb0fe4c3c1b29ce39
+FAIL  recall-preference        r2  1 calls  25558 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-5fd885364f9dad4246605ce15fb1196cef884bba5d8000a78c7e76e1c07407bf
+FAIL  recall-correction        r2  1 calls  27687 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-1b15efb3bfba220781ff2446e3a8be13875e244e99bdf7234319562ba6d9ec09
+FAIL  abstain-chitchat         r2  1 calls  26053 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-ec93da9bfc7832b4d9dd22cc50d3c643bb21f2c2fed817ac5c9220205784caa8
+FAIL  abstain-knowledge        r2  1 calls  25894 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-3f06a9c98467a810a9d65d10735b06a9bb714d3bad7a70830fbc88d8bd1d60f4
+FAIL  abstain-draft-only       r2  1 calls  25739 ms  $0.00000  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-1fd78fecc8c810fce6d7bec5946598e696f1a0d1a6461064b055903059026f2f

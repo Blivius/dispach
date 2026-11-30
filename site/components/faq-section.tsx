@@ -14,12 +14,12 @@ interface FaqItem {
 export function FaqSection() {
     const [openIndex, setOpenIndex] = useState<number | null>(null)
     const sonnet = benchmark.sonnet
-    const { openclaw } = benchmark.rivals
+    const openclaw = benchmark.rivals.find((r) => r.id === "openclaw") ?? { name: "OpenClaw" }
 
     const items: readonly FaqItem[] = [
         {
             question: `How is ${brand.name} different from agent frameworks like LangGraph, CrewAI, or ${openclaw.name}?`,
-            plainAnswer: `${brand.name} is a long-running HTTP agent runtime rather than an orchestration library embedded inside your web app. Your product calls it over OpenAPI 3.1 HTTP, SSE, or WebSockets while ${brand.name} owns detached turns, SQLite FTS5 memory, schedules, policy gates, and tool execution. On our ${benchmark.runs}-run ${sonnet?.name ?? "Claude Sonnet 5.5"} benchmark, ${brand.name} completed ${sonnet ? `${sonnet.runtime.pass}/${sonnet.runtime.n} tasks at $${sonnet.runtime.cost.toFixed(2)} versus ${openclaw.name}'s ${sonnet.openclaw.pass}/${sonnet.openclaw.n} at $${sonnet.openclaw.cost.toFixed(2)}` : `${benchmark.perfect} of ${benchmark.rows.length} models at ${benchmark.runs}/${benchmark.runs}`}.`,
+            plainAnswer: `${brand.name} is a long-running HTTP agent runtime rather than an orchestration library embedded inside your web app. Your product calls it over OpenAPI 3.1 HTTP, SSE, or WebSockets while ${brand.name} owns detached turns, SQLite FTS5 memory, schedules, policy gates, and tool execution. On our ${benchmark.runs}-run ${sonnet?.name ?? "Claude Sonnet 5.5"} benchmark, ${brand.name} completed ${sonnet ? `${sonnet.runtime.pass}/${sonnet.runtime.n} tasks at $${sonnet.runtime.cost.toFixed(2)}; the other ${benchmark.rivals.length} harnesses finished ${sonnet.rivals.passLow}–${sonnet.rivals.passHigh} at $${sonnet.rivals.costLow.toFixed(2)}–$${sonnet.rivals.costHigh.toFixed(2)}` : `${benchmark.perfect} of ${benchmark.rows.length} models at ${benchmark.runs}/${benchmark.runs}`}.`,
             render: () => (
                 <>
                     {brand.name} is a long-running HTTP runtime, not a library embedded inside your
@@ -36,9 +36,10 @@ export function FaqSection() {
                         <>
                             On our {benchmark.runs}-run {sonnet.name} benchmark, it finished{" "}
                             {sonnet.runtime.pass}/{sonnet.runtime.n} tasks at $
-                            {sonnet.runtime.cost.toFixed(2)} versus {openclaw.name}&apos;s{" "}
-                            {sonnet.openclaw.pass}/{sonnet.openclaw.n} at $
-                            {sonnet.openclaw.cost.toFixed(2)} (
+                            {sonnet.runtime.cost.toFixed(2)}; the other {benchmark.rivals.length}{" "}
+                            harnesses finished {sonnet.rivals.passLow}–{sonnet.rivals.passHigh} at $
+                            {sonnet.rivals.costLow.toFixed(2)}–${sonnet.rivals.costHigh.toFixed(2)}{" "}
+                            (
                             <Link
                                 href={`${docsRoute}/runtime/benchmarks`}
                                 className="underline underline-offset-4 hover:text-fd-foreground"
@@ -95,7 +96,7 @@ export function FaqSection() {
         {
             question:
                 "Can I switch models or run open-weight local models without rewriting agents?",
-            plainAnswer: `Yes. One loop speaks OpenAI-compatible endpoints and AWS Bedrock, and lets you pin native tool calling or the natural-language tool (nlt) dialect per agent. Our published benchmarks evaluate ${benchmark.rows.length} frontier and open-weight models across Anthropic, OpenAI, Google, DeepSeek, GLM, Kimi, Gemma, Qwen, and GPT-OSS.`,
+            plainAnswer: `Yes. One loop speaks OpenAI-compatible endpoints and AWS Bedrock, and lets you pin native tool calling or the natural-language tool (nlt) dialect per agent. Our published benchmarks evaluate ${benchmark.rows.length} frontier and open-weight models across Anthropic, OpenAI, Google, DeepSeek, GLM, Kimi, Nemotron, Qwen, and gpt-oss.`,
             render: () => (
                 <>
                     Yes. One runtime loop speaks OpenAI-compatible endpoints and AWS Bedrock, and

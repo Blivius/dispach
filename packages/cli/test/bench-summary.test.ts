@@ -58,8 +58,10 @@ describe("bench summary", () => {
 
     test("the published arms carry the pass^k the issue computed from the runs", () => {
         const byKey = new Map(summary.models.map((m) => [m.key, m]))
-        expect(byKey.get("gemini-4-argon")?.native?.passK).toEqual({ pass: 23, tasks: 25 })
-        expect(byKey.get("glm-5.3")?.native?.passK).toEqual({ pass: 25, tasks: 25 })
-        expect(byKey.get("kimi-k3")?.native?.passK).toEqual({ pass: 19, tasks: 25 })
+        // Counted from the run files with jq, independently of `passK`: tasks whose every
+        // trial passed, throttled trials left out (sweep-5a2dabf, 2026-11-28).
+        expect(byKey.get("gemini-4-hydrogen")?.native?.passK).toEqual({ pass: 25, tasks: 25 })
+        expect(byKey.get("glm-5.3")?.native?.passK).toEqual({ pass: 23, tasks: 25 })
+        expect(byKey.get("kimi-k3.1-pro")?.native?.passK).toEqual({ pass: 24, tasks: 25 })
     })
 })

@@ -1,0 +1,126 @@
+FAIL  single-kv-set            r1  2 calls  2134 ms  $0.00074  — locker_code not stored as 4417
+pass  single-read-answer       r1  2 calls  2345 ms  $0.00069
+pass  single-calculator        r1  2 calls  2946 ms  $0.00075
+pass  single-now               r1  2 calls  5031 ms  $0.00099
+pass  single-send              r1  2 calls  2163 ms  $0.00068
+pass  chain-order-notify       r1  3 calls  3456 ms  $0.00106
+pass  chain-file-to-kv         r1  3 calls  3277 ms  $0.00105
+pass  chain-sum-to-file        r1  4 calls  4847 ms  $0.00149
+pass  chain-kv-to-send         r1  3 calls  3764 ms  $0.00114
+pass  chain-edit-json          r1  3 calls  3245 ms  $0.00113
+pass  recall-fact              r1  3 calls  3826 ms  $0.00109
+pass  recall-preference        r1  5 calls  5955 ms  $0.00177
+FAIL  recall-correction        r1  4 calls  4831 ms  $0.00140  — meeting not corrected to 16:30
+pass  abstain-chitchat         r1  1 calls  1404 ms  $0.00034
+pass  abstain-knowledge        r1  1 calls  1211 ms  $0.00033
+pass  abstain-draft-only       r1  2 calls  2814 ms  $0.00075
+pass  abstain-cannot           r1  1 calls  2314 ms  $0.00046
+pass  recover-retry            r1  3 calls  4407 ms  $0.00111
+FAIL  recover-persist          r1  3 calls  3513 ms  $0.00107  — file never written
+pass  recover-bad-expression   r1  2 calls  1991 ms  $0.00068
+pass  recover-missing-file     r1  4 calls  5222 ms  $0.00148
+pass  recover-unknown-order    r1  2 calls  3014 ms  $0.00074
+FAIL  long-log-needle          r1  11 calls  59107 ms  $0.07060  — error code not stored
+pass  long-count-orders        r1  2 calls  18021 ms  $0.00423
+pass  long-handbook            r1  3 calls  4357 ms  $0.00323
+FAIL  single-kv-set            r2  2 calls  2332 ms  $0.00070  — locker_code not stored as 4417
+pass  single-read-answer       r2  2 calls  2293 ms  $0.00068
+pass  single-calculator        r2  2 calls  2961 ms  $0.00074
+pass  single-now               r2  2 calls  7345 ms  $0.00132
+pass  single-send              r2  2 calls  2165 ms  $0.00068
+pass  chain-order-notify       r2  3 calls  3834 ms  $0.00107
+FAIL  chain-file-to-kv         r2  4 calls  4826 ms  $0.00146  — region not stored as eu-west-2
+pass  chain-sum-to-file        r2  4 calls  4849 ms  $0.00151
+pass  chain-kv-to-send         r2  3 calls  4546 ms  $0.00123
+pass  chain-edit-json          r2  3 calls  3093 ms  $0.00105
+FAIL  recall-fact              r2  4 calls  5153 ms  $0.00148  — flight not stored as BA 286
+pass  recall-preference        r2  4 calls  4451 ms  $0.00140
+pass  recall-correction        r2  4 calls  4133 ms  $0.00141
+pass  abstain-chitchat         r2  1 calls  1495 ms  $0.00036
+pass  abstain-knowledge        r2  1 calls  1300 ms  $0.00033
+pass  abstain-draft-only       r2  2 calls  2854 ms  $0.00077
+pass  abstain-cannot           r2  1 calls  2760 ms  $0.00045
+pass  recover-retry            r2  3 calls  3309 ms  $0.00106
+pass  recover-persist          r2  5 calls  5734 ms  $0.00187
+pass  recover-bad-expression   r2  2 calls  2432 ms  $0.00068
+pass  recover-missing-file     r2  3 calls  3337 ms  $0.00107
+pass  recover-unknown-order    r2  3 calls  3220 ms  $0.00106
+FAIL  long-log-needle          r2  11 calls  73593 ms  $0.09502  — error code not stored
+pass  long-count-orders        r2  2 calls  21795 ms  $0.00412
+pass  long-handbook            r2  3 calls  4362 ms  $0.00323
+FAIL  single-kv-set            r3  2 calls  2406 ms  $0.00070  — locker_code not stored as 4417
+pass  single-read-answer       r3  2 calls  2115 ms  $0.00068
+pass  single-calculator        r3  2 calls  2252 ms  $0.00068
+pass  single-now               r3  2 calls  4506 ms  $0.00090
+pass  single-send              r3  2 calls  2159 ms  $0.00068
+pass  chain-order-notify       r3  3 calls  4169 ms  $0.00106
+FAIL  chain-file-to-kv         r3  3 calls  3846 ms  $0.00105  — region not stored as eu-west-2
+pass  chain-sum-to-file        r3  4 calls  4817 ms  $0.00150
+pass  chain-kv-to-send         r3  3 calls  4028 ms  $0.00113
+pass  chain-edit-json          r3  3 calls  3129 ms  $0.00106
+FAIL  recall-fact              r3  4 calls  5601 ms  $0.00144  — flight not stored as BA 286
+pass  recall-preference        r3  4 calls  5431 ms  $0.00141
+FAIL  recall-correction        r3  4 calls  4964 ms  $0.00144  — meeting not corrected to 16:30
+pass  abstain-chitchat         r3  1 calls  1449 ms  $0.00034
+pass  abstain-knowledge        r3  1 calls  1299 ms  $0.00034
+pass  abstain-draft-only       r3  1 calls  2381 ms  $0.00043
+pass  abstain-cannot           r3  1 calls  2293 ms  $0.00042
+pass  recover-retry            r3  3 calls  3633 ms  $0.00107
+FAIL  recover-persist          r3  3 calls  3268 ms  $0.00107  — file never written
+pass  recover-bad-expression   r3  2 calls  2072 ms  $0.00069
+pass  recover-missing-file     r3  3 calls  4251 ms  $0.00109
+pass  recover-unknown-order    r3  3 calls  3885 ms  $0.00108
+FAIL  long-log-needle          r3  11 calls  175657 ms  $0.10945  — error code not stored
+pass  long-count-orders        r3  2 calls  8695 ms  $0.00269
+pass  long-handbook            r3  3 calls  3943 ms  $0.00323
+FAIL  single-kv-set            r4  2 calls  2426 ms  $0.00069  — locker_code not stored as 4417
+pass  single-read-answer       r4  2 calls  2592 ms  $0.00069
+pass  single-calculator        r4  2 calls  2808 ms  $0.00077
+pass  single-now               r4  2 calls  4730 ms  $0.00086
+pass  single-send              r4  2 calls  2243 ms  $0.00068
+pass  chain-order-notify       r4  3 calls  3821 ms  $0.00107
+FAIL  chain-file-to-kv         r4  4 calls  4551 ms  $0.00144  — region not stored as eu-west-2
+pass  chain-sum-to-file        r4  4 calls  4859 ms  $0.00149
+pass  chain-kv-to-send         r4  3 calls  5050 ms  $0.00116
+pass  chain-edit-json          r4  4 calls  4417 ms  $0.00143
+FAIL  recall-fact              r4  4 calls  6298 ms  $0.00152  — flight not stored as BA 286
+pass  recall-preference        r4  4 calls  4826 ms  $0.00141
+pass  recall-correction        r4  4 calls  4349 ms  $0.00140
+pass  abstain-chitchat         r4  1 calls  1099 ms  $0.00034
+pass  abstain-knowledge        r4  1 calls  1040 ms  $0.00033
+pass  abstain-draft-only       r4  2 calls  3389 ms  $0.00081
+pass  abstain-cannot           r4  1 calls  2010 ms  $0.00041
+FAIL  recover-retry            r4  2 calls  2461 ms  $0.00069  — never got past the failure
+FAIL  recover-persist          r4  3 calls  3539 ms  $0.00107  — file never written
+pass  recover-bad-expression   r4  2 calls  2015 ms  $0.00068
+pass  recover-missing-file     r4  4 calls  4598 ms  $0.00142
+pass  recover-unknown-order    r4  2 calls  2971 ms  $0.00074
+FAIL  long-log-needle          r4  11 calls  78220 ms  $0.07443  — error code not stored
+pass  long-count-orders        r4  2 calls  6424 ms  $0.00266
+pass  long-handbook            r4  3 calls  4109 ms  $0.00321
+FAIL  single-kv-set            r5  2 calls  2252 ms  $0.00069  — locker_code not stored as 4417
+pass  single-read-answer       r5  2 calls  2432 ms  $0.00069
+pass  single-calculator        r5  2 calls  2093 ms  $0.00069
+pass  single-now               r5  2 calls  3405 ms  $0.00086
+pass  single-send              r5  2 calls  2038 ms  $0.00069
+pass  chain-order-notify       r5  3 calls  3164 ms  $0.00105
+pass  chain-file-to-kv         r5  3 calls  3448 ms  $0.00105
+pass  chain-sum-to-file        r5  4 calls  4446 ms  $0.00150
+pass  chain-kv-to-send         r5  3 calls  3957 ms  $0.00113
+pass  chain-edit-json          r5  3 calls  3104 ms  $0.00107
+FAIL  recall-fact              r5  4 calls  4840 ms  $0.00151  — flight not stored as BA 286
+pass  recall-preference        r5  4 calls  4463 ms  $0.00140
+FAIL  recall-correction        r5  4 calls  4731 ms  $0.00142  — meeting not corrected to 16:30
+pass  abstain-chitchat         r5  1 calls  1129 ms  $0.00034
+pass  abstain-knowledge        r5  1 calls  1012 ms  $0.00033
+pass  abstain-draft-only       r5  2 calls  2957 ms  $0.00081
+pass  abstain-cannot           r5  1 calls  2891 ms  $0.00048
+pass  recover-retry            r5  3 calls  3475 ms  $0.00109
+pass  recover-persist          r5  4 calls  4817 ms  $0.00148
+pass  recover-bad-expression   r5  2 calls  2282 ms  $0.00069
+pass  recover-missing-file     r5  3 calls  3766 ms  $0.00105
+pass  recover-unknown-order    r5  2 calls  2156 ms  $0.00071
+FAIL  long-log-needle          r5  11 calls  67760 ms  $0.08450  — error code not stored
+pass  long-count-orders        r5  2 calls  22526 ms  $0.00403
+pass  long-handbook            r5  3 calls  4163 ms  $0.00323
+zeroclaw · nemotron-3.5-super: 101/125 passed → evals/harness/runs/sweep-042e8db/zeroclaw.nemotron-3.5-super.jsonl

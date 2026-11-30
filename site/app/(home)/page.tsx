@@ -21,7 +21,6 @@ import {
 
 const QUICKSTART = "/docs/runtime/quickstart/install-and-serve"
 const BENCHMARK = "/docs/runtime/benchmarks"
-const { hermes, openclaw } = benchmark.rivals
 
 const INSTALL_OPTIONS: readonly InstallOption[] = [
     {
@@ -64,7 +63,7 @@ export default function HomePage() {
                 ? `${sonnet.runtime.pass}/${sonnet.runtime.n}`
                 : `${benchmark.perfect}/${benchmark.rows.length}`,
             label: sonnet
-                ? `${sonnet.name} for $${sonnet.runtime.cost.toFixed(2)}; ${openclaw.name} cost $${sonnet.openclaw.cost.toFixed(2)}`
+                ? `${sonnet.name} for $${sonnet.runtime.cost.toFixed(2)}; the other harnesses ${sonnet.rivals.passLow}–${sonnet.rivals.passHigh} for $${sonnet.rivals.costLow.toFixed(2)}–$${sonnet.rivals.costHigh.toFixed(2)}`
                 : "Perfect multi-turn harness runs",
             href: BENCHMARK,
         },
@@ -189,19 +188,21 @@ export default function HomePage() {
                 {/* Interactive Head-to-Head Benchmarks */}
                 <BenchmarkTable
                     brandName={brand.name}
-                    commit={benchmark.commit}
                     runs={benchmark.runs}
                     tasks={benchmark.tasks}
                     repeats={benchmark.repeats}
-                    atLeastHermes={benchmark.atLeastHermes}
-                    cheapest={benchmark.cheapest}
-                    openclawLast={benchmark.openclawLast}
-                    hermesName={hermes.name}
-                    hermesVersion={hermes.version}
-                    openclawName={openclaw.name}
-                    openclawVersion={openclaw.version}
+                    commits={benchmark.commits}
+                    rivals={benchmark.rivals}
                     rows={benchmark.rows}
+                    ahead={benchmark.ahead}
+                    tied={benchmark.tied}
+                    behind={benchmark.behind}
+                    cheapest={benchmark.cheapest}
+                    measured={benchmark.measured}
                     benchmarkHref={BENCHMARK}
+                    runsHref={`${repoUrl}/tree/main/evals/harness/runs`}
+                    scriptHref={`${repoUrl}/blob/main/scripts/bench/run.ts`}
+                    disputeHref={`${repoUrl}/issues/new?template=benchmark.yml`}
                 />
 
                 {/* Architecture & Built-in primitives */}

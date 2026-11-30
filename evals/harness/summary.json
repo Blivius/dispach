@@ -2,80 +2,123 @@
     "generatedBy": "scripts/bench/summary.ts",
     "tasks": 25,
     "repeats": 5,
-    "sweep": {
-        "dir": "sweep-4f3e00a",
-        "commit": "4f3e00a",
-        "harness": "Dispach"
-    },
+    "sweeps": [
+        {
+            "dir": "sweep-5a2dabf",
+            "commit": "5a2dabf",
+            "harness": "Dispach"
+        },
+        {
+            "dir": "sweep-042e8db",
+            "commit": "042e8db",
+            "harness": "Dispach"
+        }
+    ],
     "rivals": {
         "hermes": {
             "name": "Hermes",
-            "version": "0.19.0"
+            "version": "0.23.5"
         },
         "openclaw": {
             "name": "OpenClaw",
-            "version": "2026.10.5"
+            "version": "2026.11.12"
+        },
+        "nanobot": {
+            "name": "nanobot",
+            "version": "0.4.2"
+        },
+        "zeroclaw": {
+            "name": "ZeroClaw",
+            "version": "0.9.0"
         }
     },
     "models": [
         {
-            "key": "opus-5.5",
+            "key": "opus-5.5-direct",
             "name": "Claude Opus 5.5",
             "native": {
-                "pass": 125,
+                "pass": 122,
                 "n": 125,
-                "rate": 1,
-                "low": 0.9702,
-                "high": 1,
+                "rate": 0.976,
+                "low": 0.9318,
+                "high": 0.9918,
                 "passK": {
-                    "pass": 25,
+                    "pass": 24,
                     "tasks": 25
                 },
-                "cost": 2.0485,
-                "measured": "2026-10-23"
+                "cost": 1.837,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "nlt": {
-                "pass": 125,
+                "pass": 124,
                 "n": 125,
-                "rate": 1,
-                "low": 0.9702,
-                "high": 1,
+                "rate": 0.992,
+                "low": 0.9561,
+                "high": 0.9986,
                 "passK": {
-                    "pass": 25,
+                    "pass": 24,
                     "tasks": 25
                 },
-                "cost": 2.5809,
-                "measured": "2026-10-23"
+                "cost": 2.5344,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "hermes": {
-                "pass": 119,
+                "pass": 113,
                 "n": 125,
-                "rate": 0.952,
-                "low": 0.8992,
-                "high": 0.9778,
+                "rate": 0.904,
+                "low": 0.8397,
+                "high": 0.9442,
                 "passK": {
-                    "pass": 23,
+                    "pass": 22,
                     "tasks": 25
                 },
-                "cost": 2.2399,
-                "measured": "2026-10-22"
+                "cost": 4.125,
+                "measured": "2026-11-29"
             },
             "openclaw": {
-                "pass": 105,
+                "pass": 109,
                 "n": 125,
-                "rate": 0.84,
-                "low": 0.7658,
-                "high": 0.894,
+                "rate": 0.872,
+                "low": 0.8022,
+                "high": 0.9197,
                 "passK": {
                     "pass": 21,
                     "tasks": 25
                 },
-                "cost": 7.1018,
-                "measured": "2026-10-22"
+                "cost": 3.3826,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 4.349,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 115,
+                "n": 125,
+                "rate": 0.92,
+                "low": 0.859,
+                "high": 0.956,
+                "passK": {
+                    "pass": 23,
+                    "tasks": 25
+                },
+                "cost": 2.5985,
+                "measured": "2026-11-29"
             }
         },
         {
-            "key": "sonnet-5.5",
+            "key": "sonnet-5.5-direct",
             "name": "Claude Sonnet 5.5",
             "native": {
                 "pass": 125,
@@ -87,206 +130,170 @@
                     "pass": 25,
                     "tasks": 25
                 },
-                "cost": 0.7972,
-                "measured": "2026-10-23"
+                "cost": 0.7726,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "nlt": {
-                "pass": 124,
+                "pass": 125,
                 "n": 125,
-                "rate": 0.992,
-                "low": 0.9561,
-                "high": 0.9986,
+                "rate": 1,
+                "low": 0.9702,
+                "high": 1,
                 "passK": {
-                    "pass": 24,
+                    "pass": 25,
                     "tasks": 25
                 },
-                "cost": 1.9537,
-                "measured": "2026-10-23"
+                "cost": 1.3084,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "hermes": {
-                "pass": 120,
+                "pass": 115,
                 "n": 125,
-                "rate": 0.96,
-                "low": 0.9098,
-                "high": 0.9828,
+                "rate": 0.92,
+                "low": 0.859,
+                "high": 0.956,
                 "passK": {
-                    "pass": 24,
+                    "pass": 23,
                     "tasks": 25
                 },
-                "cost": 1.7635,
-                "measured": "2026-10-22"
+                "cost": 2.0669,
+                "measured": "2026-11-29"
             },
             "openclaw": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 1.7154,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 109,
+                "n": 125,
+                "rate": 0.872,
+                "low": 0.8022,
+                "high": 0.9197,
+                "passK": {
+                    "pass": 21,
+                    "tasks": 25
+                },
+                "cost": 2.0021,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 1.3371,
+                "measured": "2026-11-29"
+            }
+        },
+        {
+            "key": "haiku-5.5-direct",
+            "name": "Claude Haiku 5.5",
+            "native": {
+                "pass": 125,
+                "n": 125,
+                "rate": 1,
+                "low": 0.9702,
+                "high": 1,
+                "passK": {
+                    "pass": 25,
+                    "tasks": 25
+                },
+                "cost": 0.0898,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 123,
+                "n": 125,
+                "rate": 0.984,
+                "low": 0.9435,
+                "high": 0.9956,
+                "passK": {
+                    "pass": 23,
+                    "tasks": 25
+                },
+                "cost": 0.087,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "hermes": {
+                "pass": 115,
+                "n": 125,
+                "rate": 0.92,
+                "low": 0.859,
+                "high": 0.956,
+                "passK": {
+                    "pass": 23,
+                    "tasks": 25
+                },
+                "cost": 0.143,
+                "measured": "2026-11-29"
+            },
+            "openclaw": {
+                "pass": 101,
+                "n": 125,
+                "rate": 0.808,
+                "low": 0.7302,
+                "high": 0.8674,
+                "passK": {
+                    "pass": 19,
+                    "tasks": 25
+                },
+                "cost": 0.1229,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
                 "pass": 105,
                 "n": 125,
                 "rate": 0.84,
                 "low": 0.7658,
                 "high": 0.894,
                 "passK": {
-                    "pass": 21,
-                    "tasks": 25
-                },
-                "cost": 4.2064,
-                "measured": "2026-10-22"
-            }
-        },
-        {
-            "key": "haiku-5.5",
-            "name": "Claude Haiku 5.5",
-            "native": {
-                "pass": 124,
-                "n": 125,
-                "rate": 0.992,
-                "low": 0.9561,
-                "high": 0.9986,
-                "passK": {
-                    "pass": 24,
-                    "tasks": 25
-                },
-                "cost": 0.0596,
-                "measured": "2026-10-23"
-            },
-            "nlt": {
-                "pass": 124,
-                "n": 125,
-                "rate": 0.992,
-                "low": 0.9561,
-                "high": 0.9986,
-                "passK": {
-                    "pass": 24,
-                    "tasks": 25
-                },
-                "cost": 0.0745,
-                "measured": "2026-10-23"
-            },
-            "hermes": {
-                "pass": 120,
-                "n": 125,
-                "rate": 0.96,
-                "low": 0.9098,
-                "high": 0.9828,
-                "passK": {
-                    "pass": 24,
-                    "tasks": 25
-                },
-                "cost": 0.0686,
-                "measured": "2026-10-22"
-            },
-            "openclaw": {
-                "pass": 102,
-                "n": 125,
-                "rate": 0.816,
-                "low": 0.739,
-                "high": 0.8741,
-                "passK": {
-                    "pass": 19,
-                    "tasks": 25
-                },
-                "cost": 0.2081,
-                "measured": "2026-10-22"
-            }
-        },
-        {
-            "key": "gpt-6.1-sol",
-            "name": "GPT-6.1 Sol",
-            "native": {
-                "pass": 125,
-                "n": 125,
-                "rate": 1,
-                "low": 0.9702,
-                "high": 1,
-                "passK": {
-                    "pass": 25,
-                    "tasks": 25
-                },
-                "cost": 0.5439,
-                "measured": "2026-10-23"
-            },
-            "nlt": {
-                "pass": 125,
-                "n": 125,
-                "rate": 1,
-                "low": 0.9702,
-                "high": 1,
-                "passK": {
-                    "pass": 25,
-                    "tasks": 25
-                },
-                "cost": 0.8442,
-                "measured": "2026-10-23"
-            },
-            "hermes": {
-                "pass": 120,
-                "n": 125,
-                "rate": 0.96,
-                "low": 0.9098,
-                "high": 0.9828,
-                "passK": {
-                    "pass": 24,
-                    "tasks": 25
-                },
-                "cost": 0.5262,
-                "measured": "2026-10-22"
-            },
-            "openclaw": {
-                "pass": 95,
-                "n": 125,
-                "rate": 0.76,
-                "low": 0.6781,
-                "high": 0.8264,
-                "passK": {
-                    "pass": 19,
-                    "tasks": 25
-                },
-                "cost": 1.7341,
-                "measured": "2026-10-22"
-            }
-        },
-        {
-            "key": "gpt-6-luna",
-            "name": "GPT-6 Luna",
-            "native": {
-                "pass": 114,
-                "n": 125,
-                "rate": 0.912,
-                "low": 0.8493,
-                "high": 0.9502,
-                "passK": {
                     "pass": 20,
                     "tasks": 25
                 },
-                "cost": 0.0463,
-                "measured": "2026-10-23"
+                "cost": 0.0765,
+                "measured": "2026-11-29"
             },
-            "nlt": {
-                "pass": 85,
-                "n": 125,
-                "rate": 0.68,
-                "low": 0.5939,
-                "high": 0.7554,
-                "passK": {
-                    "pass": 9,
-                    "tasks": 25
-                },
-                "cost": 0.0459,
-                "measured": "2026-10-23"
+            "unmeasured": {
+                "nanobot": {
+                    "label": "not supported",
+                    "reason": "nanobot 0.4.2 sends `temperature`, which Claude Haiku 5.5 refuses. Fixed on its main branch, not yet released."
+                }
             }
         },
         {
-            "key": "gemini-4-argon",
-            "name": "Gemini 4 Argon",
+            "key": "gpt-6.2-sol-plan",
+            "name": "GPT-6.2 Sol",
             "native": {
-                "pass": 119,
+                "pass": 110,
                 "n": 125,
-                "rate": 0.952,
-                "low": 0.8992,
-                "high": 0.9778,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
                 "passK": {
-                    "pass": 23,
+                    "pass": 21,
                     "tasks": 25
                 },
-                "cost": 2.2857,
-                "measured": "2026-10-23"
+                "cost": 2.2909,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "nlt": {
                 "pass": 118,
@@ -298,70 +305,65 @@
                     "pass": 22,
                     "tasks": 25
                 },
-                "cost": 2.4809,
-                "measured": "2026-10-23"
+                "cost": 2.9582,
+                "measured": "2026-11-29",
+                "commit": "5a2dabf"
             },
             "hermes": {
-                "pass": 123,
+                "pass": 115,
                 "n": 125,
-                "rate": 0.984,
-                "low": 0.9435,
-                "high": 0.9956,
+                "rate": 0.92,
+                "low": 0.859,
+                "high": 0.956,
                 "passK": {
                     "pass": 23,
                     "tasks": 25
                 },
-                "cost": 2.7896,
-                "measured": "2026-10-22"
+                "cost": 1.7277,
+                "measured": "2026-11-29"
             },
-            "openclaw": {
-                "pass": 108,
+            "zeroclaw": {
+                "pass": 111,
                 "n": 125,
-                "rate": 0.864,
-                "low": 0.793,
-                "high": 0.9133,
-                "passK": {
-                    "pass": 20,
-                    "tasks": 25
-                },
-                "cost": 5.4695,
-                "measured": "2026-10-22"
-            }
-        },
-        {
-            "key": "gemini-3.8-flash",
-            "name": "Gemini 3.8 Flash",
-            "native": {
-                "pass": 125,
-                "n": 125,
-                "rate": 1,
-                "low": 0.9702,
-                "high": 1,
-                "passK": {
-                    "pass": 25,
-                    "tasks": 25
-                },
-                "cost": 1.383,
-                "measured": "2026-10-23"
-            },
-            "nlt": {
-                "pass": 119,
-                "n": 125,
-                "rate": 0.952,
-                "low": 0.8992,
-                "high": 0.9778,
+                "rate": 0.888,
+                "low": 0.8208,
+                "high": 0.9321,
                 "passK": {
                     "pass": 22,
                     "tasks": 25
                 },
-                "cost": 1.8226,
-                "measured": "2026-10-23"
+                "cost": 2.4839,
+                "measured": "2026-11-29"
+            },
+            "unmeasured": {
+                "openclaw": {
+                    "label": "can't be recorded",
+                    "reason": "OpenClaw sends a ChatGPT sign-in only to `https://chatgpt.com`, and by default hands those turns to the Codex app-server rather than its own loop."
+                },
+                "nanobot": {
+                    "label": "can't be recorded",
+                    "reason": "nanobot sends a ChatGPT sign-in only to a hard-coded `https://chatgpt.com` address, so its calls cannot pass through the recording proxy."
+                }
             }
         },
         {
-            "key": "grok-4.7",
-            "name": "Grok 4.7",
+            "key": "gpt-6.1-terra-plan",
+            "name": "GPT-6.1 Terra",
             "native": {
+                "pass": 122,
+                "n": 125,
+                "rate": 0.976,
+                "low": 0.9318,
+                "high": 0.9918,
+                "passK": {
+                    "pass": 23,
+                    "tasks": 25
+                },
+                "cost": 0.4745,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
                 "pass": 124,
                 "n": 125,
                 "rate": 0.992,
@@ -371,26 +373,46 @@
                     "pass": 24,
                     "tasks": 25
                 },
-                "cost": 1.5309,
-                "measured": "2026-10-23"
-            },
-            "nlt": {
-                "pass": 62,
-                "n": 125,
-                "rate": 0.496,
-                "low": 0.4098,
-                "high": 0.5825,
-                "passK": {
-                    "pass": 4,
-                    "tasks": 25
-                },
-                "cost": 1.1165,
-                "measured": "2026-10-23"
+                "cost": 0.6238,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             }
         },
         {
-            "key": "glm-5.3",
-            "name": "GLM 5.3",
+            "key": "gpt-6-luna-plan",
+            "name": "GPT-6 Luna",
+            "native": {
+                "pass": 116,
+                "n": 125,
+                "rate": 0.928,
+                "low": 0.8688,
+                "high": 0.9617,
+                "passK": {
+                    "pass": 20,
+                    "tasks": 25
+                },
+                "cost": 0.0851,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 61,
+                "n": 125,
+                "rate": 0.488,
+                "low": 0.402,
+                "high": 0.5747,
+                "passK": {
+                    "pass": 5,
+                    "tasks": 25
+                },
+                "cost": 0.0411,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen",
             "native": {
                 "pass": 125,
                 "n": 125,
@@ -401,8 +423,125 @@
                     "pass": 25,
                     "tasks": 25
                 },
-                "cost": 0.7993,
-                "measured": "2026-10-23"
+                "cost": 2.059,
+                "measured": "2026-11-29",
+                "commit": "042e8db"
+            },
+            "nlt": {
+                "pass": 123,
+                "n": 125,
+                "rate": 0.984,
+                "low": 0.9435,
+                "high": 0.9956,
+                "passK": {
+                    "pass": 23,
+                    "tasks": 25
+                },
+                "cost": 2.4259,
+                "measured": "2026-11-29",
+                "commit": "042e8db"
+            },
+            "hermes": {
+                "pass": 117,
+                "n": 125,
+                "rate": 0.936,
+                "low": 0.8788,
+                "high": 0.9672,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 2.8199,
+                "measured": "2026-11-29"
+            },
+            "openclaw": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 4.8727,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 2.3431,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 108,
+                "n": 125,
+                "rate": 0.864,
+                "low": 0.793,
+                "high": 0.9133,
+                "passK": {
+                    "pass": 20,
+                    "tasks": 25
+                },
+                "cost": 2.2797,
+                "measured": "2026-11-29"
+            }
+        },
+        {
+            "key": "gemini-3.5-flash-lite",
+            "name": "Gemini 3.5 Flash-Lite",
+            "native": {
+                "pass": 103,
+                "n": 125,
+                "rate": 0.824,
+                "low": 0.7479,
+                "high": 0.8808,
+                "passK": {
+                    "pass": 17,
+                    "tasks": 25
+                },
+                "cost": 0.3883,
+                "measured": "2026-11-29",
+                "commit": "042e8db"
+            },
+            "nlt": {
+                "pass": 98,
+                "n": 125,
+                "rate": 0.784,
+                "low": 0.704,
+                "high": 0.8471,
+                "passK": {
+                    "pass": 16,
+                    "tasks": 25
+                },
+                "cost": 0.3581,
+                "measured": "2026-11-29",
+                "commit": "042e8db"
+            }
+        },
+        {
+            "key": "glm-5.3",
+            "name": "GLM 5.3",
+            "native": {
+                "pass": 123,
+                "n": 125,
+                "rate": 0.984,
+                "low": 0.9435,
+                "high": 0.9956,
+                "passK": {
+                    "pass": 23,
+                    "tasks": 25
+                },
+                "cost": 0.9062,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "nlt": {
                 "pass": 119,
@@ -414,38 +553,65 @@
                     "pass": 20,
                     "tasks": 25
                 },
-                "cost": 1.0769,
-                "measured": "2026-10-23"
+                "cost": 0.9991,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "hermes": {
-                "pass": 123,
+                "pass": 113,
                 "n": 125,
-                "rate": 0.984,
-                "low": 0.9435,
-                "high": 0.9956,
+                "rate": 0.904,
+                "low": 0.8397,
+                "high": 0.9442,
                 "passK": {
-                    "pass": 23,
+                    "pass": 20,
                     "tasks": 25
                 },
-                "cost": 1.1844,
-                "measured": "2026-10-22"
+                "cost": 2.6376,
+                "measured": "2026-11-29"
             },
             "openclaw": {
-                "pass": 98,
+                "pass": 104,
                 "n": 125,
-                "rate": 0.784,
-                "low": 0.704,
-                "high": 0.8471,
+                "rate": 0.832,
+                "low": 0.7568,
+                "high": 0.8874,
                 "passK": {
-                    "pass": 14,
+                    "pass": 17,
                     "tasks": 25
                 },
-                "cost": 4.8562,
-                "measured": "2026-10-22"
+                "cost": 4.236,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 107,
+                "n": 125,
+                "rate": 0.856,
+                "low": 0.7838,
+                "high": 0.9069,
+                "passK": {
+                    "pass": 21,
+                    "tasks": 25
+                },
+                "cost": 2.7031,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 19,
+                    "tasks": 25
+                },
+                "cost": 1.4295,
+                "measured": "2026-11-29"
             }
         },
         {
-            "key": "deepseek-v4-pro",
+            "key": "deepseek-v4-pro-direct",
             "name": "DeepSeek V4 Pro",
             "native": {
                 "pass": 125,
@@ -457,8 +623,9 @@
                     "pass": 25,
                     "tasks": 25
                 },
-                "cost": 0.3115,
-                "measured": "2026-10-23"
+                "cost": 0.59,
+                "measured": "2026-11-29",
+                "commit": "042e8db"
             },
             "nlt": {
                 "pass": 124,
@@ -470,120 +637,9 @@
                     "pass": 24,
                     "tasks": 25
                 },
-                "cost": 0.2533,
-                "measured": "2026-10-23"
-            },
-            "hermes": {
-                "pass": 120,
-                "n": 125,
-                "rate": 0.96,
-                "low": 0.9098,
-                "high": 0.9828,
-                "passK": {
-                    "pass": 24,
-                    "tasks": 25
-                },
-                "cost": 0.5033,
-                "measured": "2026-10-23"
-            },
-            "openclaw": {
-                "pass": 96,
-                "n": 125,
-                "rate": 0.768,
-                "low": 0.6867,
-                "high": 0.8333,
-                "passK": {
-                    "pass": 16,
-                    "tasks": 25
-                },
-                "cost": 2.8347,
-                "measured": "2026-10-23"
-            }
-        },
-        {
-            "key": "kimi-k3",
-            "name": "Kimi K3",
-            "native": {
-                "pass": 115,
-                "n": 125,
-                "rate": 0.92,
-                "low": 0.859,
-                "high": 0.956,
-                "passK": {
-                    "pass": 19,
-                    "tasks": 25
-                },
-                "cost": 2.2448,
-                "measured": "2026-10-23"
-            },
-            "nlt": {
-                "pass": 71,
-                "n": 125,
-                "rate": 0.568,
-                "low": 0.4804,
-                "high": 0.6515,
-                "passK": {
-                    "pass": 6,
-                    "tasks": 25
-                },
-                "cost": 1.2426,
-                "measured": "2026-10-23"
-            },
-            "hermes": {
-                "pass": 115,
-                "n": 125,
-                "rate": 0.92,
-                "low": 0.859,
-                "high": 0.956,
-                "passK": {
-                    "pass": 20,
-                    "tasks": 25
-                },
-                "cost": 2.3637,
-                "measured": "2026-10-23"
-            },
-            "openclaw": {
-                "pass": 98,
-                "n": 125,
-                "rate": 0.784,
-                "low": 0.704,
-                "high": 0.8471,
-                "passK": {
-                    "pass": 15,
-                    "tasks": 25
-                },
-                "cost": 10.2697,
-                "measured": "2026-10-23"
-            }
-        },
-        {
-            "key": "gemma4-26b-a4b",
-            "name": "Gemma 4 26B-A4B",
-            "native": {
-                "pass": 112,
-                "n": 125,
-                "rate": 0.896,
-                "low": 0.8302,
-                "high": 0.9382,
-                "passK": {
-                    "pass": 18,
-                    "tasks": 25
-                },
-                "cost": 0.2351,
-                "measured": "2026-10-23"
-            },
-            "nlt": {
-                "pass": 75,
-                "n": 125,
-                "rate": 0.6,
-                "low": 0.5124,
-                "high": 0.6817,
-                "passK": {
-                    "pass": 10,
-                    "tasks": 25
-                },
-                "cost": 0.1701,
-                "measured": "2026-10-23"
+                "cost": 0.5478,
+                "measured": "2026-11-29",
+                "commit": "042e8db"
             },
             "hermes": {
                 "pass": 108,
@@ -595,133 +651,867 @@
                     "pass": 21,
                     "tasks": 25
                 },
-                "cost": 0.4103,
-                "measured": "2026-10-23"
+                "cost": 1.5446,
+                "measured": "2026-11-29"
             },
             "openclaw": {
-                "pass": 91,
-                "n": 125,
-                "rate": 0.728,
-                "low": 0.6441,
-                "high": 0.7983,
-                "passK": {
-                    "pass": 15,
-                    "tasks": 25
-                },
-                "cost": 2.9536,
-                "measured": "2026-10-23"
-            }
-        },
-        {
-            "key": "qwen3.5-9b",
-            "name": "qwen3.5-9b",
-            "native": {
                 "pass": 104,
                 "n": 125,
                 "rate": 0.832,
                 "low": 0.7568,
                 "high": 0.8874,
                 "passK": {
-                    "pass": 13,
+                    "pass": 18,
                     "tasks": 25
                 },
-                "cost": 0.1828,
-                "measured": "2026-10-23"
+                "cost": 1.6945,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 108,
+                "n": 125,
+                "rate": 0.864,
+                "low": 0.793,
+                "high": 0.9133,
+                "passK": {
+                    "pass": 20,
+                    "tasks": 25
+                },
+                "cost": 1.9386,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 109,
+                "n": 125,
+                "rate": 0.872,
+                "low": 0.8022,
+                "high": 0.9197,
+                "passK": {
+                    "pass": 18,
+                    "tasks": 25
+                },
+                "cost": 1.0193,
+                "measured": "2026-11-29"
+            }
+        },
+        {
+            "key": "deepseek-v4.1-flash-direct",
+            "name": "DeepSeek V4.1 Flash",
+            "native": {
+                "pass": 125,
+                "n": 125,
+                "rate": 1,
+                "low": 0.9702,
+                "high": 1,
+                "passK": {
+                    "pass": 25,
+                    "tasks": 25
+                },
+                "cost": 0.1614,
+                "measured": "2026-11-29",
+                "commit": "042e8db"
             },
             "nlt": {
-                "pass": 101,
+                "pass": 123,
                 "n": 125,
-                "rate": 0.808,
-                "low": 0.7302,
-                "high": 0.8674,
+                "rate": 0.984,
+                "low": 0.9435,
+                "high": 0.9956,
                 "passK": {
-                    "pass": 11,
+                    "pass": 23,
                     "tasks": 25
                 },
-                "cost": 0.1919,
-                "measured": "2026-10-23"
+                "cost": 0.1213,
+                "measured": "2026-11-29",
+                "commit": "042e8db"
+            }
+        },
+        {
+            "key": "kimi-k3.1-pro",
+            "name": "Kimi K3.1 Pro",
+            "native": {
+                "pass": 124,
+                "n": 125,
+                "rate": 0.992,
+                "low": 0.9561,
+                "high": 0.9986,
+                "passK": {
+                    "pass": 24,
+                    "tasks": 25
+                },
+                "cost": 1.4971,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
-            "hermes": {
+            "nlt": {
                 "pass": 112,
                 "n": 125,
                 "rate": 0.896,
                 "low": 0.8302,
                 "high": 0.9382,
                 "passK": {
-                    "pass": 18,
+                    "pass": 15,
                     "tasks": 25
                 },
-                "cost": 0.4167,
-                "measured": "2026-10-23"
+                "cost": 1.4852,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "hermes": {
+                "pass": 117,
+                "n": 125,
+                "rate": 0.936,
+                "low": 0.8788,
+                "high": 0.9672,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 2.3777,
+                "measured": "2026-11-29"
             },
             "openclaw": {
-                "pass": 60,
+                "pass": 105,
                 "n": 125,
-                "rate": 0.48,
-                "low": 0.3943,
-                "high": 0.5669,
+                "rate": 0.84,
+                "low": 0.7658,
+                "high": 0.894,
                 "passK": {
-                    "pass": 4,
+                    "pass": 19,
                     "tasks": 25
                 },
-                "cost": 0.7795,
-                "measured": "2026-10-23"
+                "cost": 4.4503,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 2.3631,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 21,
+                    "tasks": 25
+                },
+                "cost": 2.206,
+                "measured": "2026-11-29"
             }
         },
         {
-            "key": "gpt-oss-20b",
-            "name": "gpt-oss-20b",
+            "key": "kimi-k3",
+            "name": "Kimi K3",
             "native": {
-                "pass": 97,
+                "pass": 119,
                 "n": 125,
-                "rate": 0.776,
-                "low": 0.6953,
-                "high": 0.8402,
+                "rate": 0.952,
+                "low": 0.8992,
+                "high": 0.9778,
                 "passK": {
-                    "pass": 12,
+                    "pass": 21,
                     "tasks": 25
                 },
-                "cost": 0.0461,
-                "measured": "2026-10-23"
+                "cost": 2.1899,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "nlt": {
+                "pass": 71,
+                "n": 125,
+                "rate": 0.568,
+                "low": 0.4804,
+                "high": 0.6515,
+                "passK": {
+                    "pass": 9,
+                    "tasks": 25
+                },
+                "cost": 1.3696,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "minimax-m3.1-flash",
+            "name": "MiniMax M3.1 Flash",
+            "native": {
+                "pass": 118,
+                "n": 125,
+                "rate": 0.944,
+                "low": 0.8889,
+                "high": 0.9726,
+                "passK": {
+                    "pass": 21,
+                    "tasks": 25
+                },
+                "cost": 0.4182,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 15,
+                    "tasks": 25
+                },
+                "cost": 0.3859,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "mistral-large-4",
+            "name": "Mistral Large 4",
+            "native": {
+                "pass": 124,
+                "n": 125,
+                "rate": 0.992,
+                "low": 0.9561,
+                "high": 0.9986,
+                "passK": {
+                    "pass": 24,
+                    "tasks": 25
+                },
+                "cost": 0.3631,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 123,
+                "n": 125,
+                "rate": 0.984,
+                "low": 0.9435,
+                "high": 0.9956,
+                "passK": {
+                    "pass": 23,
+                    "tasks": 25
+                },
+                "cost": 0.3974,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "llama-4-maverick",
+            "name": "Llama 4 Maverick",
+            "native": {
+                "pass": 32,
+                "n": 125,
+                "rate": 0.256,
+                "low": 0.1876,
+                "high": 0.339,
+                "passK": {
+                    "pass": 5,
+                    "tasks": 25
+                },
+                "cost": 0.1752,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 99,
+                "n": 125,
+                "rate": 0.792,
+                "low": 0.7127,
+                "high": 0.8539,
+                "passK": {
+                    "pass": 15,
+                    "tasks": 25
+                },
+                "cost": 0.3783,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "nemotron-3-ultra",
+            "name": "Nemotron 3 Ultra",
+            "native": {
+                "pass": 113,
+                "n": 125,
+                "rate": 0.904,
+                "low": 0.8397,
+                "high": 0.9442,
+                "passK": {
+                    "pass": 18,
+                    "tasks": 25
+                },
+                "cost": 0.8222,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 114,
+                "n": 125,
+                "rate": 0.912,
+                "low": 0.8493,
+                "high": 0.9502,
+                "passK": {
+                    "pass": 20,
+                    "tasks": 25
+                },
+                "cost": 0.7241,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "nemotron-3.5-super",
+            "name": "Nemotron 3.5 Super",
+            "native": {
+                "pass": 123,
+                "n": 125,
+                "rate": 0.984,
+                "low": 0.9435,
+                "high": 0.9956,
+                "passK": {
+                    "pass": 24,
+                    "tasks": 25
+                },
+                "cost": 0.188,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 116,
+                "n": 125,
+                "rate": 0.928,
+                "low": 0.8688,
+                "high": 0.9617,
+                "passK": {
+                    "pass": 19,
+                    "tasks": 25
+                },
+                "cost": 0.2446,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "hermes": {
                 "pass": 89,
                 "n": 125,
                 "rate": 0.712,
                 "low": 0.6272,
                 "high": 0.7841,
                 "passK": {
-                    "pass": 11,
+                    "pass": 15,
                     "tasks": 25
                 },
-                "cost": 0.04,
-                "measured": "2026-10-23"
+                "cost": 0.419,
+                "measured": "2026-11-29"
+            },
+            "openclaw": {
+                "pass": 104,
+                "n": 125,
+                "rate": 0.832,
+                "low": 0.7568,
+                "high": 0.8874,
+                "passK": {
+                    "pass": 19,
+                    "tasks": 25
+                },
+                "cost": 1.3205,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 109,
+                "n": 125,
+                "rate": 0.872,
+                "low": 0.8022,
+                "high": 0.9197,
+                "passK": {
+                    "pass": 21,
+                    "tasks": 25
+                },
+                "cost": 1.4779,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 101,
+                "n": 125,
+                "rate": 0.808,
+                "low": 0.7302,
+                "high": 0.8674,
+                "passK": {
+                    "pass": 18,
+                    "tasks": 25
+                },
+                "cost": 0.5733,
+                "measured": "2026-11-29"
+            }
+        },
+        {
+            "key": "nemotron-3.5-lightning",
+            "name": "Nemotron 3.5 Lightning",
+            "native": {
+                "pass": 93,
+                "n": 125,
+                "rate": 0.744,
+                "low": 0.661,
+                "high": 0.8124,
+                "passK": {
+                    "pass": 13,
+                    "tasks": 25
+                },
+                "cost": 0.1043,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 66,
+                "n": 125,
+                "rate": 0.528,
+                "low": 0.441,
+                "high": 0.6134,
+                "passK": {
+                    "pass": 7,
+                    "tasks": 25
+                },
+                "cost": 0.1015,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "qwen3.8-27b",
+            "name": "Qwen 3.8 27B",
+            "native": {
+                "pass": 122,
+                "n": 125,
+                "rate": 0.976,
+                "low": 0.9318,
+                "high": 0.9918,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 0.543,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 122,
+                "n": 125,
+                "rate": 0.976,
+                "low": 0.9318,
+                "high": 0.9918,
+                "passK": {
+                    "pass": 22,
+                    "tasks": 25
+                },
+                "cost": 0.6618,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
             },
             "hermes": {
-                "pass": 111,
+                "pass": 115,
                 "n": 125,
-                "rate": 0.888,
-                "low": 0.8208,
-                "high": 0.9321,
+                "rate": 0.92,
+                "low": 0.859,
+                "high": 0.956,
+                "passK": {
+                    "pass": 21,
+                    "tasks": 25
+                },
+                "cost": 1.7463,
+                "measured": "2026-11-29"
+            },
+            "openclaw": {
+                "pass": 107,
+                "n": 125,
+                "rate": 0.856,
+                "low": 0.7838,
+                "high": 0.9069,
+                "passK": {
+                    "pass": 19,
+                    "tasks": 25
+                },
+                "cost": 2.3602,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 108,
+                "n": 125,
+                "rate": 0.864,
+                "low": 0.793,
+                "high": 0.9133,
+                "passK": {
+                    "pass": 21,
+                    "tasks": 25
+                },
+                "cost": 1.6972,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 110,
+                "n": 125,
+                "rate": 0.88,
+                "low": 0.8114,
+                "high": 0.9259,
+                "passK": {
+                    "pass": 20,
+                    "tasks": 25
+                },
+                "cost": 1.321,
+                "measured": "2026-11-29"
+            }
+        },
+        {
+            "key": "gemma4-31b",
+            "name": "Gemma 4 31B",
+            "native": {
+                "pass": 109,
+                "n": 125,
+                "rate": 0.872,
+                "low": 0.8022,
+                "high": 0.9197,
+                "passK": {
+                    "pass": 21,
+                    "tasks": 25
+                },
+                "cost": 0.2422,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 103,
+                "n": 125,
+                "rate": 0.824,
+                "low": 0.7479,
+                "high": 0.8808,
+                "passK": {
+                    "pass": 18,
+                    "tasks": 25
+                },
+                "cost": 0.2393,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "gemma4-26b-a4b",
+            "name": "Gemma 4 26B-A4B",
+            "native": {
+                "pass": 114,
+                "n": 125,
+                "rate": 0.912,
+                "low": 0.8493,
+                "high": 0.9502,
+                "passK": {
+                    "pass": 20,
+                    "tasks": 25
+                },
+                "cost": 0.2448,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 94,
+                "n": 125,
+                "rate": 0.752,
+                "low": 0.6695,
+                "high": 0.8194,
+                "passK": {
+                    "pass": 13,
+                    "tasks": 25
+                },
+                "cost": 0.2298,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "granite-4.2-8b",
+            "name": "Granite 4.2 8B",
+            "native": {
+                "pass": 103,
+                "n": 125,
+                "rate": 0.824,
+                "low": 0.7479,
+                "high": 0.8808,
+                "passK": {
+                    "pass": 17,
+                    "tasks": 25
+                },
+                "cost": 0.0943,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 103,
+                "n": 125,
+                "rate": 0.824,
+                "low": 0.7479,
+                "high": 0.8808,
                 "passK": {
                     "pass": 16,
                     "tasks": 25
                 },
-                "cost": 0.0982,
-                "measured": "2026-10-23"
-            },
-            "openclaw": {
-                "pass": 51,
+                "cost": 0.0996,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            }
+        },
+        {
+            "key": "gpt-oss-120b",
+            "name": "gpt-oss-120b",
+            "native": {
+                "pass": 102,
                 "n": 125,
-                "rate": 0.408,
-                "low": 0.3258,
-                "high": 0.4957,
+                "rate": 0.816,
+                "low": 0.739,
+                "high": 0.8741,
                 "passK": {
-                    "pass": 4,
+                    "pass": 20,
                     "tasks": 25
                 },
-                "cost": 0.122,
-                "measured": "2026-10-23"
+                "cost": 0.0461,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 108,
+                "n": 125,
+                "rate": 0.864,
+                "low": 0.793,
+                "high": 0.9133,
+                "passK": {
+                    "pass": 20,
+                    "tasks": 25
+                },
+                "cost": 0.043,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "hermes": {
+                "pass": 92,
+                "n": 125,
+                "rate": 0.736,
+                "low": 0.6525,
+                "high": 0.8054,
+                "passK": {
+                    "pass": 14,
+                    "tasks": 25
+                },
+                "cost": 0.1317,
+                "measured": "2026-11-29"
+            },
+            "openclaw": {
+                "pass": 99,
+                "n": 125,
+                "rate": 0.792,
+                "low": 0.7127,
+                "high": 0.8539,
+                "passK": {
+                    "pass": 19,
+                    "tasks": 25
+                },
+                "cost": 0.219,
+                "measured": "2026-11-29"
+            },
+            "nanobot": {
+                "pass": 105,
+                "n": 125,
+                "rate": 0.84,
+                "low": 0.7658,
+                "high": 0.894,
+                "passK": {
+                    "pass": 20,
+                    "tasks": 25
+                },
+                "cost": 0.1064,
+                "measured": "2026-11-29"
+            },
+            "zeroclaw": {
+                "pass": 98,
+                "n": 125,
+                "rate": 0.784,
+                "low": 0.704,
+                "high": 0.8471,
+                "passK": {
+                    "pass": 17,
+                    "tasks": 25
+                },
+                "cost": 0.0448,
+                "measured": "2026-11-29"
+            }
+        },
+        {
+            "key": "gpt-oss-20b",
+            "name": "gpt-oss-20b",
+            "native": {
+                "pass": 101,
+                "n": 125,
+                "rate": 0.808,
+                "low": 0.7302,
+                "high": 0.8674,
+                "passK": {
+                    "pass": 12,
+                    "tasks": 25
+                },
+                "cost": 0.0304,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 95,
+                "n": 125,
+                "rate": 0.76,
+                "low": 0.6781,
+                "high": 0.8264,
+                "passK": {
+                    "pass": 10,
+                    "tasks": 25
+                },
+                "cost": 0.0275,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "hermes": {
+                "pass": 71,
+                "n": 125,
+                "rate": 0.568,
+                "low": 0.4804,
+                "high": 0.6515,
+                "passK": {
+                    "pass": 9,
+                    "tasks": 25
+                },
+                "cost": 0.0999,
+                "measured": "2026-11-29"
+            },
+            "openclaw": {
+                "pass": 77,
+                "n": 125,
+                "rate": 0.616,
+                "low": 0.5285,
+                "high": 0.6966,
+                "passK": {
+                    "pass": 8,
+                    "tasks": 25
+                },
+                "cost": 0.0783,
+                "measured": "2026-11-30"
+            },
+            "nanobot": {
+                "pass": 100,
+                "n": 125,
+                "rate": 0.8,
+                "low": 0.7214,
+                "high": 0.8607,
+                "passK": {
+                    "pass": 18,
+                    "tasks": 25
+                },
+                "cost": 0.1105,
+                "measured": "2026-11-30"
+            },
+            "zeroclaw": {
+                "pass": 107,
+                "n": 125,
+                "rate": 0.856,
+                "low": 0.7838,
+                "high": 0.9069,
+                "passK": {
+                    "pass": 16,
+                    "tasks": 25
+                },
+                "cost": 0.0265,
+                "measured": "2026-11-30"
+            }
+        },
+        {
+            "key": "qwen3.5-9b",
+            "name": "qwen3.5-9b",
+            "native": {
+                "pass": 96,
+                "n": 125,
+                "rate": 0.768,
+                "low": 0.6867,
+                "high": 0.8333,
+                "passK": {
+                    "pass": 12,
+                    "tasks": 25
+                },
+                "cost": 0.1769,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "nlt": {
+                "pass": 99,
+                "n": 125,
+                "rate": 0.792,
+                "low": 0.7127,
+                "high": 0.8539,
+                "passK": {
+                    "pass": 13,
+                    "tasks": 25
+                },
+                "cost": 0.1777,
+                "measured": "2026-11-28",
+                "commit": "5a2dabf"
+            },
+            "hermes": {
+                "pass": 70,
+                "n": 125,
+                "rate": 0.56,
+                "low": 0.4725,
+                "high": 0.6439,
+                "passK": {
+                    "pass": 8,
+                    "tasks": 25
+                },
+                "cost": 1.2273,
+                "measured": "2026-11-29"
+            },
+            "openclaw": {
+                "pass": 29,
+                "n": 125,
+                "rate": 0.232,
+                "low": 0.1667,
+                "high": 0.3133,
+                "passK": {
+                    "pass": 0,
+                    "tasks": 25
+                },
+                "cost": 0.593,
+                "measured": "2026-11-30"
+            },
+            "zeroclaw": {
+                "pass": 97,
+                "n": 125,
+                "rate": 0.776,
+                "low": 0.6953,
+                "high": 0.8402,
+                "passK": {
+                    "pass": 15,
+                    "tasks": 25
+                },
+                "cost": 0.2654,
+                "measured": "2026-11-30"
+            },
+            "unmeasured": {
+                "nanobot": {
+                    "label": "stopped",
+                    "reason": "stopped after 24 of 125 runs: on the long-file tasks it made 149 and 210 model calls, $1.58 and $2.14 a run, and failed both, so the full arm would have cost over $30. The 24 runs are in `nanobot.qwen3.5-9b.stopped-looping.jsonl`."
+                }
+            },
+            "notes": {
+                "openclaw": "80 of the 125 runs ended in OpenClaw's own error (`agent database integrity gate … reason=file-mismatch`) after 2 to 17 model calls, and an errored run scores 0. The same error ends 0 to 16 of its 125 runs on every other model."
             }
         }
     ],
@@ -731,7 +1521,7 @@
         "repeats": 5,
         "models": [
             {
-                "key": "sonnet-5.5",
+                "key": "sonnet-5.5-direct",
                 "name": "Claude Sonnet 5.5",
                 "pass": 70,
                 "n": 70,
@@ -746,7 +1536,7 @@
                 "measured": "2026-11-25"
             },
             {
-                "key": "haiku-5.5",
+                "key": "haiku-5.5-direct",
                 "name": "Claude Haiku 5.5",
                 "pass": 69,
                 "n": 70,
