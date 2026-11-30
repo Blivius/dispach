@@ -897,15 +897,13 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   never happened, which is worse than doing nothing because somebody would believe it. Found by
   running it, not by reading it. `boundaries.test.ts` polices this for *events*; commands have no
   such guard, so the rule is to change both paths in the same edit.
-- **`PluginContext.defineChannel` does not work through the CLI, and both first-party channels hide
-  it.** `Runtime.create` reads the manifest header for `plugins`, loads them, then validates
-  `channels[].type` against the host's registrations *plus* the plugin's. Every CLI surface
-  pre-loads with `knownChannels: CHANNEL_IDS` first, so a manifest naming a plugin-supplied channel
-  is refused with `channel_type_unknown` before the plugin that would satisfy it is imported — the
-  *"a check that only one surface performs is a check the two disagree on"* hazard with the polarity
-  reversed, refusing a correct manifest rather than admitting a broken one. Invisible because
-  `telegram` arrives as `channels: { telegram }` from the CLI's own table and never through the
-  plugin path, so documented public API has no in-tree consumer. Carried in `docs/05-PLAN.md`.
+- **Check a name a plugin can supply where the thing is built, never in a CLI pre-load.** A channel
+  type or provider id may come from a plugin that is not imported yet, so a CLI pass that validated
+  `channels[].type` before loading plugins refused correct manifests with `channel_type_unknown`
+  (`defineChannel` was unreachable until 0.1.1). The pre-load and its two-pass fix are gone:
+  `buildChannels` and `buildProviders` check at construction and degrade what they cannot build to a
+  warning (`serve.ts`, the comment in the manifest loop). Do not add a manifest check against the
+  CLI's own tables back.
 
 - **`instanceof` asks which *copy* of a class built something, and a `--compile` binary can hold two.**
   In the shipped image every provisioning refusal came back `500 internal_error`, losing the code, the

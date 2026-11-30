@@ -15,7 +15,7 @@
  * So there is one function, it returns a `Principal`, and both front doors call it.
  */
 
-import { keyFingerprint, type OperatorKeyStore } from "@dispach/core"
+import { BRAND, keyFingerprint, type OperatorKeyStore } from "@dispach/core"
 import type { ClaimTicket } from "./keys.ts"
 import type { Principal } from "./principal.ts"
 import { claimSpent, timingSafeEqual, unauthorized } from "./respond.ts"
@@ -134,7 +134,7 @@ export async function authorise(input: {
  * The server must echo the chosen subprotocol back or the browser closes the socket immediately, so
  * `PROTOCOL` is exported for the handshake to return.
  */
-export const PROTOCOL = "dispach.bearer"
+export const PROTOCOL = `${BRAND.slug}.bearer`
 
 export function bearerFromProtocols(request: Request): string | undefined {
     const raw = request.headers.get("sec-websocket-protocol")

@@ -6,6 +6,7 @@
  * `POST /v1/agents {template}`, `/workspace/:file`, and `channels` through `PATCH /config`.
  */
 
+import { DEFAULT_BRAND } from "@dispach/core/wire"
 import type React from "react"
 import { useState } from "react"
 
@@ -163,7 +164,8 @@ export function WebhooksPanel(props: {
                         <label style={{ gridColumn: "1 / -1" }}>
                             URL{" "}
                             <span className="sub">
-                                https only; a private address needs WEBHOOK_ALLOW on the server
+                                https only; a private address needs {DEFAULT_BRAND.envPrefix}
+                                WEBHOOK_ALLOW on the server
                             </span>
                             <input
                                 value={url}

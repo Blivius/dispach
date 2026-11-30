@@ -6,13 +6,13 @@
  * there, and this exists for the one case HTTP genuinely cannot serve — an interactive client that
  * wants to interrupt a turn it is watching without opening a second connection.
  *
- * **Authentication is by query parameter**, which is not a preference. A browser's `WebSocket`
- * constructor cannot set headers, so a bearer header is not available on the handshake. The
- * consequence is real and worth stating: a token in a URL lands in proxy access logs. The mitigation
- * is that this endpoint exists for a client that already holds the token, and the token is the same
- * one every other route requires — so nothing is exposed here that a header-bearing client could not
- * already reach. A short-lived ticket endpoint would be the improvement, and belongs with whatever
- * owns identity, which this runtime deliberately does not.
+ * **Authentication is the subprotocol list.** A browser's `WebSocket` constructor cannot set an
+ * `Authorization` header, but it does send `Sec-WebSocket-Protocol` for the caller, so the credential
+ * travels as the entry after the `PROTOCOL` marker (auth.ts) and the handshake echoes the marker back.
+ * The deprecated `?token=` query parameter is still honoured when no subprotocol credential is sent;
+ * a token in a URL lands in proxy access logs, which is why it is on its way out (decision 11.235).
+ * Either way the credential is the same one every other route requires, checked by the same
+ * `authenticate`. See `accept` below.
  */
 
 import type { AnyEvent, Runtime, TurnAdmission } from "@dispach/core"

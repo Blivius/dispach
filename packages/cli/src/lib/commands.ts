@@ -1043,7 +1043,7 @@ export const COMMANDS: readonly CommandSpec[] = [
                 name: "can",
                 kind: "string",
                 placeholder: "list",
-                help: "narrow it to these capabilities: read | chat | write | admin",
+                help: "narrow it to these capabilities: read | chat | write | admin | peer",
                 defaultHelp: "all of them",
             },
             {

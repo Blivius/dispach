@@ -30,7 +30,7 @@
  * Shape is checked once, here. Meaning is checked once, wherever the meaning lives.
  */
 
-import { type ErrorDetail, nearest, ScheduleSchema, SENDER_KINDS } from "@dispach/core"
+import { BRAND, type ErrorDetail, nearest, ScheduleSchema, SENDER_KINDS } from "@dispach/core"
 import { z } from "zod"
 
 /**
@@ -305,7 +305,7 @@ export const KeyScopeBody = z.object({
         .optional()
         .meta({
             code: "key_scope_can_invalid",
-            hint: 'Send { "can": ["chat", "read"] }. read (every GET), chat (send a message, answer an approval, stop a turn), write (schedules, phase, clearing a session), admin (keys, provisioning, start/stop/reload), and peer (a plugin route that asks for it — an A2A endpoint — and nothing else). Absent means all five; an empty array means none, and is honoured as written.',
+            hint: 'Send { "can": ["chat", "read"] }. read (most GETs; a few, such as keys, backup, secrets, config and the workspace, need admin), chat (send a message, answer an approval, stop a turn), write (schedules, phase, clearing a session), admin (keys, provisioning, start/stop/reload), and peer (a plugin route that asks for it — an A2A endpoint — and nothing else). Absent means all five; an empty array means none, and is honoured as written.',
             description: "Capabilities this key may exercise. Absent means all of them.",
         }),
     participant: z.string().min(1).optional().meta({
@@ -672,7 +672,7 @@ export const DecisionBody = z.object({
 export const WebhookBody = z.object({
     url: refuse(z.string().min(1), {
         code: "webhook_url_invalid",
-        hint: "Send an absolute https:// URL. A receiver on a private network needs the operator to allow it in WEBHOOK_ALLOW.",
+        hint: `Send an absolute https:// URL. A receiver on a private network needs the operator to allow it in ${BRAND.envPrefix}WEBHOOK_ALLOW.`,
         description:
             "Where deliveries are POSTed. Checked against every address it resolves to, at subscribe and at every send.",
     }),
