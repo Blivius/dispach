@@ -629,7 +629,7 @@ export const CAPABILITY_REGISTRY: readonly CapabilityEntry[] = [
             contextWindow: 32_768,
             maxOutput: 8192,
         },
-        note: "Served locally by Ollama, which reports no token usage unless model.<role>.streamUsage is set — token figures come from the estimator until it is. Reasoning is billed to the output budget, so context.reserveOutput must cover reasoning plus the reply.",
+        note: "Served locally by Ollama, which reports token usage on a stream only when the request asks for it. model.<role>.streamUsage asks by default; set to false, token figures come from the estimator. Reasoning is billed to the output budget, so context.reserveOutput must cover reasoning plus the reply.",
         verified: "2026-08-13 against qwen3.5:9b on localhost:11434/v1",
     },
     {

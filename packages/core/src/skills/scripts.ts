@@ -22,7 +22,12 @@
 const PYTHON_METADATA: readonly string[] = ["pyproject.toml", "requirements.txt"]
 
 export interface ScriptPlan {
-    /** `skill.<skill>.<script>` — the slug the model calls and `tools.policy` can name. */
+    /**
+     * `skill.<skill>.<script>`, the slug the model calls. `tools.policy` cannot name it: a rule's
+     * tool name is `[A-Za-z_][\w-]*` (`RULE` in `tools/policy.ts`), so a dotted slug is rejected at
+     * load as "not of the form Tool or Tool(pattern)". Which skills may run scripts at all is
+     * `skills.trusted`.
+     */
     readonly slug: string
     /** Basename inside `scripts/`. */
     readonly file: string

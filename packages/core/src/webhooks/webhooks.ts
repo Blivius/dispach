@@ -28,6 +28,7 @@
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import { lookup as dnsLookup } from "node:dns/promises"
+import { BRAND } from "../brand.ts"
 import { HarnessError } from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
 import type { AnyEvent } from "../events/types.ts"
@@ -241,7 +242,7 @@ function refused(host: string, address: string, why: string): HarnessError {
     return new HarnessError({
         code: "webhook_target_refused",
         message: `${host} resolves to ${address}: ${why}.`,
-        hint: "Webhooks go to the public internet by default. An operator allows a private receiver (a backend on the same network, say) by listing its hostname or range in the server's WEBHOOK_ALLOW environment variable. Link-local addresses, where cloud metadata lives, are refused regardless.",
+        hint: `Webhooks go to the public internet by default. An operator allows a private receiver (a backend on the same network, say) by listing its hostname or range in the server's ${BRAND.envPrefix}WEBHOOK_ALLOW environment variable. Link-local addresses, where cloud metadata lives, are refused regardless.`,
         field: "url",
     })
 }

@@ -481,8 +481,9 @@ export const DEFAULT_KEY_TOUCH_MS = 60_000
  * method.
  *
  * `chat` is separate from `write` because "talk to my agent" is the credential a platform hands an
- * end-user, and it must not also let them rewrite that agent's schedules. `read` is every GET
- * because a caller that can read a session can already read its messages; splitting those would be
+ * end-user, and it must not also let them rewrite that agent's schedules. `read` is most GETs
+ * (a GET that exposes configuration, secrets, credentials or an export needs `admin`) because a
+ * caller that can read a session can already read its messages; splitting those would be
  * a vocabulary with no consumer. `admin` is the one that can mint further credentials, which is why
  * it is a member rather than an implicit property of an unscoped key.
  *
@@ -529,7 +530,7 @@ export interface KeyScope {
      * are created later — an enumerated list would have to be rewritten on every new conversation.
      */
     readonly sessions?: string
-    /** Absent means all four. See `Capability`. */
+    /** Absent means every capability, `peer` included. See `Capability`. */
     readonly can?: readonly Capability[]
     /**
      * The one participant this key speaks for (doc 16 R7). A member's front end holds a key bound to
@@ -552,7 +553,7 @@ export interface OperatorKeyRecord {
     readonly lastUsedAt?: string
     /** Set rather than deleted. Present means the key is dead and can never be revived. */
     readonly revokedAt?: string
-    /** Absent means unscoped — every agent, every session, all four capabilities. */
+    /** Absent means unscoped — every agent, every session, every capability. */
     readonly scope?: KeyScope
     /**
      * When this key stops authenticating. Absent means never.

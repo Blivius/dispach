@@ -30,9 +30,9 @@ export interface CompactionNoticeInput {
 export function renderCompactionNotice(input: CompactionNoticeInput): string {
     const lines = [
         "This conversation's context is managed for you. When it grows too long, older detail is",
-        "removed automatically — oldest exchanges first, then large tool results, and in the last",
-        "resort the earlier part of the conversation is replaced by a summary. Your standing",
-        "instructions and this configuration are never removed.",
+        "removed automatically: large tool results first, then the earlier part of the conversation",
+        "is replaced by a summary, and in the last resort the oldest exchanges are dropped. Your",
+        "standing instructions and this configuration are never removed.",
         "",
         "So do not wrap up early, skip steps, or drop detail to save room. The window is managed",
         "for you.",

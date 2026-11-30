@@ -2107,7 +2107,7 @@ export class Runtime {
             }
         }
 
-        // Schedules arrive in Phase 8. A caller-supplied store is not closed here: it was open
+        // A caller-supplied store is not closed here: it was open
         // before this runtime existed and may outlive it.
         if (this.#ownsStore) await this.store.close()
     }

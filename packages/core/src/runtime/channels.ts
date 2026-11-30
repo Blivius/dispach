@@ -620,7 +620,7 @@ export class ChannelHub {
                 steps: result.steps,
                 durationMs: result.durationMs,
             })
-            // `delivery.reply: final` sends the last step's prose alone when there is one (pilot.14).
+            // `delivery.reply: final` sends the last step's prose alone when there is one.
             const reply =
                 bound.agent.manifest.delivery?.reply === "final" && result.finalText !== undefined
                     ? result.finalText

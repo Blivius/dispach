@@ -565,7 +565,7 @@ function validateChannels(raw: Record<string, unknown>): ErrorDetail[] {
                         ? " The agent declares no channels."
                         : ` Declared: ${[...ids].join(", ")}.`
                 }`,
-                hint: "A delivery target names a channel's id, not its type. Rule 9 in 02-SPEC-MANIFEST.md — checked at load rather than at the first scheduled run, which is otherwise where it surfaces.",
+                hint: "A delivery target names a channel's id, not its type. Rule 9 in 02-SPEC-MANIFEST.md, checked at load rather than at the first scheduled run, which is otherwise where it surfaces.",
                 field,
             })
         }
@@ -918,10 +918,8 @@ function validateSupportedSections(raw: Record<string, unknown>): ErrorDetail[] 
     if (tools !== null && typeof tools === "object" && !Array.isArray(tools)) {
         const toolKeys = tools as Record<string, unknown>
 
-        // Providers are implemented now, but only for ids the caller registered. Checked against
-        // `knownProviders` rather than dropped from this list entirely: naming a provider nobody
-        // supplied has to fail, and failing here — beside the field — beats failing at resolution,
-        // where the report blames twenty slugs for one missing registration.
+        // Providers are implemented, but only for ids the caller registered. Whether an id is
+        // registered is not decided here: see the note below `declaredIds`.
         //
         // Both spellings are read, from the same function the runtime uses. A check only `run`
         // performs is a check `validate` disagrees with, and this one had that shape already: the
@@ -985,7 +983,7 @@ function validateDialectSupport(
         {
             code: "native_tools_unsupported",
             message: `tools.dialect is native, but ${manifest.model.main.id} is not known to support native tool calling.`,
-            hint: "Use the nlt dialect — it needs nothing from the endpoint, and on models this size it is the better choice anyway (+24 to +43pp on small models). If this model does support tool calling and the capability table is simply out of date, set model.main.capabilities.nativeTools: true and say so in a pull request.",
+            hint: "Use the nlt dialect, which needs nothing from the endpoint: tool calls travel as text in the prompt. If this model does support tool calling and the capability table is simply out of date, set model.main.capabilities.nativeTools: true and say so in a pull request.",
             field: "tools.dialect",
         },
     ]

@@ -72,11 +72,17 @@ export interface ConfigSchema {
           }
 }
 
-/** Where a plugin's files and its agent's files live. Absolute, resolved, never `process.cwd()`. */
+/** Where a plugin's files and its agent's files live. Absolute and resolved. */
 export interface PluginPaths {
-    /** The agent's workspace — where its documents are, and where a shell starts. */
+    /**
+     * The agent's workspace: the directory holding its manifest, where its documents are and where a
+     * shell starts.
+     */
     readonly workspace: string
-    /** This runtime's state directory. */
+    /**
+     * This runtime's state directory: `BRAND.stateDir` under the runtime's `dir` option, or under
+     * `process.cwd()` when the embedder passed no `dir`. Shared by every agent the runtime hosts.
+     */
     readonly state: string
     /** The manifest that named this plugin. */
     readonly manifest: string
@@ -93,7 +99,7 @@ export interface Logger {
  * What `setup()` is handed.
  *
  * The `define*` methods are the whole extension surface. Each registers under a key a manifest then
- * *selects* — `tools.provider` names a provider id, a `channels[]` entry names a `type` — which keeps
+ * *selects* (a `tools.providers` key names a provider id, a `channels[]` entry names a `type`), which keeps
  * availability and grant separate: naming a plugin makes a capability *reachable*, and the manifest
  * still has to ask for it. That separation is why `plugins: ["@dispach/tools-system"]` does not hand
  * an agent a shell.
@@ -141,7 +147,10 @@ export interface PluginRoute {
 export interface PluginContext {
     /** Register a channel transport under the `type` a `channels[]` entry names. */
     defineChannel(id: string, factory: ChannelFactory): void
-    /** Register a tool provider under the id `tools.provider` names. */
+    /**
+     * Register a tool provider under the id a `tools.providers` key names. The scalar
+     * `tools.provider` is a deprecated alias for a one-entry map.
+     */
     defineToolProvider(id: string, factory: ToolProviderFactory): void
     /**
      * Register a model transport under the name `model.<role>.api` selects.
@@ -152,16 +161,17 @@ export interface PluginContext {
      */
     defineModelTransport(api: string, transport: ModelTransport): void
     /**
-     * Register a media provider under the name `media.transcription.provider` or
-     * `media.image.provider` selects. `create` runs at load and must not touch the network.
+     * Register a media provider under the name `media.transcription.provider`,
+     * `media.image.provider` or `media.speech.provider` selects. `create` runs at load and must not
+     * touch the network.
      */
     defineMediaProvider(name: string, factory: MediaProviderFactory): void
     /**
      * Supply the runner for skill scripts.
      *
      * Unkeyed, because there is nothing for a manifest to select between: a process either can be
-     * started or cannot. Last registration wins and the loader warns, since two plugins each claiming
-     * to own process spawning is a configuration mistake rather than a preference.
+     * started or cannot. Last registration wins, silently: the loader does not warn when a second
+     * plugin replaces the first, so name only one plugin that supplies a runner.
      */
     defineScriptRunner(runner: ScriptRunner): void
     /**
@@ -174,8 +184,8 @@ export interface PluginContext {
     use(middleware: Middleware): void
     /**
      * Answer HTTP under this agent's plugin mount (`PluginRoute`). The plugin's `name` must be a
-     * lowercase slug, because it is a path segment; a second route with the same method and path is a
-     * load failure naming both.
+     * lowercase slug, because it is a path segment; a second route with the same method and path
+     * fails this plugin's load, so the agent starts without the plugin and a warning names both.
      */
     defineRoute(route: PluginRoute): void
 
@@ -197,13 +207,16 @@ export interface PluginContext {
 }
 
 export interface Plugin {
-    /** Unique within a runtime. A collision is a load failure naming both specs. */
+    /**
+     * Unique within one agent's `plugins:` list. A second plugin with the same name is skipped with
+     * a warning naming both specs, and the agent starts without it.
+     */
     readonly name: string
     /** Semver. Reported in `plugin.loaded`. */
     readonly version: string
     /**
-     * Semver **range** this plugin was written against. The host refuses to load on a mismatch and
-     * names both versions and the range.
+     * Semver **range** this plugin was written against. On a mismatch the host skips the plugin with
+     * a warning naming both versions and the range, and the agent starts without it.
      *
      * Loud on purpose, and the reason is borrowed from the runtime this replaces: a config that
      * silently rolled back on version skew was a debugging nightmare, because the symptom appears
@@ -215,10 +228,10 @@ export interface Plugin {
     /**
      * Runs once per agent, at load. Registers; does not work.
      *
-     * Throwing fails that agent's load with this plugin named, which is right for a genuine
-     * misconfiguration and wrong for anything transient — so do not throw on what could be retried
-     * later. A channel that cannot reach its API yet is not a load failure; a channel with no token
-     * configured is.
+     * Throwing skips this plugin for that agent: nothing it registered is kept, a warning names it,
+     * and the agent starts without it. That is right for a genuine misconfiguration and wrong for
+     * anything transient, so do not throw on what could be retried later. A channel that cannot reach
+     * its API yet is not a reason to throw; a channel with no token configured is.
      */
     setup(context: PluginContext): void | Promise<void>
 }

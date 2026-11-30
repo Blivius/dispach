@@ -365,8 +365,8 @@ export interface ToolProvider {
     readonly id: string
     /**
      * Resolve slugs to tools. Return one entry per slug understood, in any order, and **omit**
-     * the rest — the registry diffs what came back against what was asked for and fails loudly on
-     * the difference. A provider must never substitute a near match of its own.
+     * the rest, and never throw for one: the registry diffs what came back against what was asked for,
+     * warns on a slug no provider resolved, and leaves that tool out. A provider must never substitute a near match of its own.
      *
      * One slug may resolve to several tools (a toolkit name expanding to its members). The
      * registry's budget applies to the result, not to the request.
@@ -523,7 +523,10 @@ export interface ToolProviderContext {
     readonly dir: string
     /** The manifest's env, layered over the ambient one. Holds values; the manifest holds names. */
     readonly env: Readonly<Record<string, string | undefined>>
-    /** `tools.providerConfig`, verbatim. */
+    /**
+     * This provider's `tools.providers.<id>` block, verbatim. Under the deprecated scalar
+     * `tools.provider` it is `tools.providerConfig`.
+     */
     readonly config: Readonly<Record<string, unknown>>
     readonly agentId: string
     /**

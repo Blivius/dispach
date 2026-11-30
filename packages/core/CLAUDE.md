@@ -16,8 +16,11 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   request, because every layer can be right while the value is dropped between them.
 - **`tools.search` searches the provider's tool catalogue, not the web.** Two different things, and
   they have already been confused once. Web search is `web_search`.
-- **`resolve()` must throw on unknown tool slugs.** Silently dropping them is how write tools
-  get starved and how a config error becomes a runtime mystery.
+- **`resolve()` omits a slug it does not own; the registry warns and leaves the tool out.** Never
+  substitute a near match and never throw. What keeps an unresolved slug from being silent is the
+  registry's `unknown_tool` warning on `agent.tools.warnings`, which `Runtime` emits and the banner
+  prints, and `available()` telling the model what it was not given. See the `explainUnresolved()`
+  bullet below for why throwing was wrong.
 - **`mutating` defaults to true for a provider tool with no annotation, and that is the safe direction.**
   It is what serialises a call and suppresses its retry — so a write mislabelled as a read runs in
   parallel *and* is retried, and the side effect happens twice. 37 of 100 Composio tools carry no hint,
@@ -34,7 +37,8 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   agent running on partial instructions with no error anywhere, which is the same silent-degradation
   shape as a dropped tool call. The budgets are a *ceiling, not a target* — what a window fits and
   what a model follows are different numbers, and only the second matters. They are measured with
-  `estimateTokens`, which is biased about 10% high, so a per-file `budget:` wants that much slack.
+  `estimateTokens`, which runs 16 to 20% *low* on tool-heavy prompts (see the `estimateTokens`
+  bullet below) and close on prose, so a per-file figure under budget is not a guarantee of one.
 - **The renderer never rewrites a sentence.** `promptStyle` transforms delimiters and structure —
   `<example>` and `<rules>` markers, heading syntax — and nothing else. `intensity` varies one
   generated line in front of an author-marked `<rules>` block. Automatic rewriting of an instruction
@@ -353,8 +357,8 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   correction only works on a figure the endpoint actually *reported* — `StepResult.promptTokens` is seeded
   with the estimate, so feeding an unreported one back converges the ratio on exactly 1.0 and every
   accuracy check passes by construction. `promptTokensReported` is the guard.
-- **`model.<role>.streamUsage` is off by default, so the anchor is dark unless a manifest turns it on.**
-  Its own comment promised Phase 7 would need it, and turning it on for the first time found a bug that had
+- **`model.<role>.streamUsage` is on by default since Phase 7A, and a reported-usage anchor still is not
+  guaranteed.** It was off until then, and turning it on for the first time found a bug that had
   shipped behind the unused flag: an OpenAI-compatible endpoint sends `"usage": null` on every chunk but
   the last, and the guard tested only for `undefined`. Verified live — a real deepseek session reports no
   usage, so `context.pressure` says `source: "estimated"` and carries the raw bias. Read the `source` field
@@ -485,7 +489,7 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
 - **`includeHistory` indexes messages with *no* `origin` — an allowlist of prose, never a blocklist of tool
   output.** The runtime stamps everything it authored (`observation`, `call`, `repair`, `digest`), so the
   allowlist excludes a fifth kind added later by default. Inverting it is not a style choice: `observation`
-  holds text a stranger wrote, and indexing that makes prompt injection **durable** — retrieved into slot 7
+  holds text a stranger wrote, and indexing that makes prompt injection **durable** — retrieved into slot 10
   in a later session, long after the write gate that fenced it stopped applying. Related trap: under NLT an
   assistant message that called a tool carries its prose *and* the `ACTION` block in one `origin: "call"`
   row. The **index** still excludes it and that is a choice rather than an omission: `exchanges` pairs a
@@ -763,7 +767,7 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   the *runtime's own map* (`runtime.all()`), lazily, which is the same trick the team `handoff`
   getter already uses and needs the same explicit type annotation to break the inference cycle.
   Reconciling a row is also not enough to make it fire: `#arm` sleeps until the soonest due time it
-  knew about when it last looked, up to the 24-day clamp, so anything that writes a schedule calls
+  knew about when it last looked, up to `SCHEDULER_HORIZON_MS` (30 s), so anything that writes a schedule calls
   `scheduler.changed()`.
 - **`#started` is a precondition, not just a flag `start()` sets.** `ChannelHub.startAgent` was
   extracted from `start()`'s loop so an agent adopted into a running server takes the same path a

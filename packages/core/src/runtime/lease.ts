@@ -252,6 +252,6 @@ function alreadyServing(held: LeaseRecord): HarnessError {
     return new HarnessError({
         code: "agent_already_serving",
         message: `Agent "${held.agentId}" is already being served by pid ${held.pid} ${where}, since ${held.startedAt}.`,
-        hint: `Two processes serving one agent is not a slow failure, it is a silent one: a messaging channel allows a single listener per token, and a second one produces conflicts that look exactly like the provider being down — so neither instance receives reliably and nothing reports it. Stop the other one first, or point this one at a different agent. If pid ${held.pid} is not actually running, its lease is released automatically once its heartbeat is ${Math.round(LEASE_STALE_MS / 1000)}s stale.`,
+        hint: `Two processes serving one agent is not a slow failure, it is a silent one: a messaging channel allows a single listener per token, and a second one produces conflicts that look exactly like the provider being down — so neither instance receives reliably and nothing reports it. Stop the other one first, or point this one at a different agent. Pid ${held.pid} answered as a live process, and a live pid keeps the lease until its heartbeat is ${Math.round((LEASE_STALE_MS * LEASE_REUSE_FACTOR) / 60_000)} minutes stale, after which the number is assumed reused and the lease is taken over. Once that pid has exited, the next start takes the lease over at once, however fresh its heartbeat.`,
     })
 }

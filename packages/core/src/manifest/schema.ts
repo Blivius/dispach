@@ -912,7 +912,7 @@ export const DeliverySchema = z
                 "A channel id for turns with no originating channel. Checked against the declared channels; nothing in this release routes by it, since a schedule names its recipient in `deliver`.",
         }),
         /**
-         * What a channel reply carries (pilot.14). `all`, the default, is every step's prose
+         * What a channel reply carries. `all`, the default, is every step's prose
          * joined, as before. `final` is the last step's alone (`finalText`) when there is one, so a
          * lead-in the model repeats before each tool call reaches the person once.
          */

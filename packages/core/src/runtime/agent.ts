@@ -849,9 +849,8 @@ export class Agent {
                 this.#warnings = [...this.#warnings, toolGatedAfterFirstUse(onceOnly)]
             }
 
-            // Spec rule 6, and it throws rather than warns for the same reason `resolve()` throws on an
-            // unknown slug: a phase whose `allow` names a tool that is not in the catalogue exposes less
-            // than its author wrote, and the symptom arrives turns later as a model declining work it
+            // Spec rule 6, and it throws rather than warns: a phase whose `allow` names a tool that is
+            // not in the catalogue exposes less than its author wrote, and the symptom arrives turns later as a model declining work it
             // was supposed to be able to do. Checked here because "resolved" is only knowable once the
             // providers have answered — `validate` cannot reach this without resolving tools itself.
             const unmatched = unmatchedAllows(this.manifest.phases ?? {}, specs)
