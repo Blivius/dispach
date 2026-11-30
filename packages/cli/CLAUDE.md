@@ -906,3 +906,78 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   reversed, refusing a correct manifest rather than admitting a broken one. Invisible because
   `telegram` arrives as `channels: { telegram }` from the CLI's own table and never through the
   plugin path, so documented public API has no in-tree consumer. Carried in `docs/05-PLAN.md`.
+
+- **`instanceof` asks which *copy* of a class built something, and a `--compile` binary can hold two.**
+  In the shipped image every provisioning refusal came back `500 internal_error`, losing the code, the
+  hint and the `field` a form marks — `provision_unknown_answer` had been that way since 16.5. The
+  image builds with a newer bun than this repo pins, and that bun resolves `@dispach/core` to core's
+  **`src/index.ts`** for `packages/cli`'s bundled source while the prebuilt `@dispach/server` it
+  bundles carries core's **`dist/index.js`**: two `HarnessError` classes, so the route's `instanceof`
+  was false for everything the CLI-injected provisioner threw. **Nothing in the suite could see it** —
+  `bun test` imports source, so there is one copy of everything, and a test that ran the built binary
+  would pass on the pinned bun, which resolves both sides to `dist` and agrees with itself. So the
+  rule is not "add a binary test": it is **`instanceof` only where the throw and the catch are in one
+  package**, `isHarnessError` (a `Symbol.for` mark, identical across copies by construction)
+  everywhere else, and a boundaries test in `packages/server` refusing `instanceof HarnessError`
+  outright because every `catch` there is catching a foreign error. The CLI has the same guard since
+  26d, after the image printed a public-bind refusal (`server_public_without_token`, whose hint names the
+  token) as `server_bind_failed`, claiming every port in the range was taken. The mark is set in the constructor
+  rather than declared as a field: a symbol-keyed field reaches the `.d.ts` and makes the class
+  *nominal*, at which point `tsc` reports the same duplication — a real finding, and the wrong place
+  to spend it. The guard that works without a bundler imports the built `dist` beside the source, which
+  puts a genuinely foreign class in one process and fails for exactly the reason the image did.
+
+- **The published artefact is assembled from a directory nobody reviews.** `npm pack --dry-run` on
+  this repo offered **2,693 files and 201 MB** for a CLI whose bundle is 246 KB — because no build
+  cleaned `dist/`, `files: ["dist"]` ships whatever is in it, and `dist/` is gitignored so no diff
+  ever showed it. A hundred of those files still imported `@dispach/core`, gone a month earlier.
+  `rm -rf dist &&` prefixes every build script now. The guard is **not** a test that reads the
+  tarball: the bundle is minified, and scanning it for `from "x"` matched the word *from* inside a
+  help string and reported ten "undeclared dependencies" that were fragments of a UI. `bun run
+  verify:package` packs, installs into an empty directory and *uses* it — the only tool that answers
+  the question correctly, which makes it a release gate rather than a unit test.
+
+- **A user-visible string must not be derived from a name a minifier is free to change.**
+  `this.name = new.target.name` reads better and does not survive `--production`: `ConfigError`
+  became `class f`, so an uncaught throw printed `f: Unsupported apiVersion` — a message that reads
+  as a corrupted build. Each error class declares a static `ERROR_NAME`, which survives as a string
+  literal. `--production` stays because it is also what selects `react/jsx-runtime` over the **dev**
+  runtime, and the two cannot be separated by flags. Same family as the `instanceof` failure: a
+  bundler's freedom to rewrite code meeting an assumption ordinary TypeScript cannot check.
+
+- **A packaging step belongs in the lifecycle hook that needs it, not in `build`.** The npm page's
+  readme is copied from the root README — put in `build`, it broke the **image**, whose builder stage
+  copies `packages/`, `scripts/` and the tsconfigs and has no reason to carry a readme: `cp
+  ../../README.md` found nothing and `bun run build` exited 1. `prepack` is the hook npm runs before
+  `pack` and `publish`, which is exactly when a readme is wanted and never during a compile. The
+  general form, and the third release defect from one root: **the working tree is not the environment
+  the artefact is produced in.** Three guards, one per environment — `rsync`-to-`/tmp` for a fresh
+  checkout, `npm publish --dry-run` for the normalised manifest, and `docker build` for the image —
+  and each of the three bugs was invisible to the other two.
+
+- **A bundled dependency is a `devDependency`, and getting that wrong is invisible in a working
+  tree.** The siblings were moved out of `dependencies` because they are bundled into `dist/` —
+  correct, a consumer must not install code that is already in the tarball — and not into
+  `devDependencies`, where a *build-time* dependency belongs. Locally `bun run build` kept passing,
+  because the symlinks were already in `node_modules` from before the edit. CI failed twice: first
+  `bun install --frozen-lockfile` refused a lockfile nobody had regenerated after a package rename,
+  and then the build itself with `Could not resolve: "@dispach/tools-web"`. **Regenerate `bun.lock`
+  in the same commit as any package.json change**, and verify on a tree with no `node_modules` and
+  no `dist` — `rsync -a --exclude node_modules --exclude dist . /tmp/fresh` is enough. A boundaries
+  test now asserts that every `@dispach/*` specifier `packages/cli/src` imports is declared
+  somewhere; it scans **source**, which is not minified, unlike the `dist/` scan that matched the
+  word *from* inside a help string.
+
+- **One npm name, and `exports["."]` is the library rather than the CLI.** Nine workspace packages
+  publish as one — `dispach`, with the command at `bin` and the client at `dispach/client` — so there
+  is one thing to own, version and transfer. `"."` pointed at the entry carrying the shebang, so
+  `import "dispach"` printed the banner and exited; `bin` is not governed by `exports`, so there was
+  never a conflict, only a wrong default. `ink` and `react` stay external while everything else is
+  bundled, because the lazy `import("ink")` is what keeps ~170-210 ms off every non-interactive
+  command and inlining them defeats it.
+
+- **`bun link` points at the checkout, and `bin` points at `dist/`.** So a collaborator must build
+  *before* linking or the symlink dangles, and `bun run build` must build every workspace package the
+  binary imports or the command runs yesterday's provider code from a stale `dist`. Both were
+  undocumented until the README grew a setup section; the second is already a recorded hazard, and it
+  presents as "your change is correct, the test fails, and the stack trace points into `dist`".

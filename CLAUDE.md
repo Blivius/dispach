@@ -235,7 +235,8 @@ Never claim a performance property without a number in `evals/` and a script to 
 
 Package-specific gotchas live beside the code and load when you work there: `packages/core`, `packages/cli`,
 `packages/server`, `packages/web`, `packages/tools-system`, `packages/tools-web`, `packages/tools-composio`,
-`packages/channel-telegram` and `evals/` each have a `CLAUDE.md`. Read the one for the package you are changing.
+`packages/channel-telegram`, `evals/`, `scripts/`, `docs/`, `.github/` and `examples/kubernetes/` each have a
+`CLAUDE.md`; packaging and release gotchas are in `packages/cli`'s. Read the one for the package you are changing.
 The ones below cut across packages.
 
 - The **cache-stable prefix** is load-bearing. Reordering context slots 0 and 1, or making
@@ -297,63 +298,14 @@ The ones below cut across packages.
   `upgrade` socket, so the 403/401 bodies of a refused WebSocket handshake are asserted by the CI
   `bundle` job under real Node, not by the suite. Run the built entry under `node` after touching the
   server or the bundle.
-- **A volume mounted inside another makes the container runtime create the missing parent as root.**
-  The workspaces volume at `~/.dispach/agents` inside the home volume left `~/.dispach` root-owned 0755,
-  where `fsGroup` does not reach, so uid 1000 could not create `store.db` and the pod crash-looped with
-  `store_open_failed`, whose hint talks about Node versions. Docker never shows it, because a named
-  volume is seeded from the image's own directories and a Kubernetes volume is not. Found only by
-  applying the example to a real cluster (k3s in Docker); the example's `layout` init container
-  creates the directory first, as the same non-root user.
 - **Ask what a *second* session would see.** That question caught the slot-2 phase bug before it shipped,
   and it generalises: anything memoised per agent — the config summary, the catalogue, the rendered
   workspace — is shared by every conversation that agent is having, so a per-session fact placed there is
   a leak rather than a staleness bug.
-- **A rename is one commit *in the tree* and three things *outside* it.** `scripts/rename-brand.ts`
-  really does hold — the tree went to `dispach` with zero stragglers and 2,190 tests green — and it
-  says nothing about the machine it was run on. launchd's `disable` **persists** while `bootout` does
-  not, so deleting a plist leaves `<oldslug>.agent.<id> => disabled` in
-  `/var/db/com.apple.xpc.launchd/` forever, and a future job with that label then installs cleanly,
-  reports success and silently never starts; `launchctl enable` is what clears it, and no verb deletes
-  the row. `~/.bun/bin/<oldslug>` keeps working *by symlink luck* through a scope directory
-  (`@<oldslug>/cli`) that no longer names any package — so the old command runs and the new one does
-  not exist, which reads as the rename having failed. And `~/.<oldslug>/` is orphaned rather than
-  migrated, taking the sandbox, the store and the skills cache with it. Corollary: **rename with the
-  script, never by hand.** The hand edit lowercased `DISPACH_API_TOKEN` to `dispach_API_TOKEN` and
-  the display name to `dispach`, both of which the script's `/DISPACH/g` and title-case
-  substitutions get right — and it left the etymology epigraph reading "a dispach holds and governs a
-  keep", which no substitution can fix because it was a sentence about the *old* word's meaning.
 - **An error constructor nobody calls is a hint nobody reads.** `turnTimeout` and `turnStopped` were
   written in Phase 1, hints included, and never invoked — grep found only the definitions. So a
   timed-out turn had `status: "timeout"`, three empty error columns, one parenthesis of output, and
   **exit 0**. Grep for callers of an `errors.ts` factory before assuming a failure path reports itself.
-- **`docs/04-SPEC-WIRE.md` carried six rows for events that do not exist or have different fields.** A
-  second `context.pressure` naming `used`/`window`, a second `compaction.stage` naming `dropped`, a
-  `context.reset` naming `sessionKey`, a duplicate `phase.changed`, and `skill.selected`/`skill.none`,
-  which have never existed at all — sitting below the accurate rows in the *same table*, so anything
-  written against them read `undefined` from a documented field. Check a spec table against
-  `events/types.ts` before trusting it.
-- **`bun link` points at the checkout, and `bin` points at `dist/`.** So a collaborator must build
-  *before* linking or the symlink dangles, and `bun run build` must build every workspace package the
-  binary imports or the command runs yesterday's provider code from a stale `dist`. Both were
-  undocumented until the README grew a setup section; the second is already a recorded hazard, and it
-  presents as "your change is correct, the test fails, and the stack trace points into `dist`".
-- **CI has no `dist/`, so `build` runs second — after `lint` and before everything else.** The
-  workflow was ordered "cheapest-first so a lint error does not wait on a build", which is right about
-  lint and wrong about the rest: every sibling import resolves through that package's `dist/`, so on a
-  fresh checkout `typecheck` reports **79** `TS2307: Cannot find module '@dispach/core'` and `bun test`
-  **34** module-resolution errors — the merge gate red for nine days, on a tree where both commands
-  pass locally. That is the inverse of the recorded stale-`dist` hazard and it hides better: a stale
-  `dist` fails a test, an absent one fails a command that has nothing to do with the change, and the
-  local run cannot reproduce it because an earlier build already left the directory there. **Verify a
-  workflow change against a fresh clone, never against your working tree.**
-- **A CI job with no `timeout-minutes` is bounded by GitHub's six-hour ceiling, twice per matrix leg.**
-  A hang in `test under node` burned 6 h × 2 on every push for five days, reported as `cancelled`,
-  which reads as somebody's own doing. The bound is structural for the same reason `KeepAlive:
-  {Crashed: true}` is: a fault that stops once gets looked at, and one that retries forever gets a log
-  nobody opens. `test:node` also carries `--test-timeout`, so a hanging *test* is named and the rest of
-  the suite still runs — without it Node's runner stops dispatching at the hung file, and every file
-  after it in the glob is silently never run, which is indistinguishable in the log from a suite that
-  ended there.
 - **A test that injects the thing being tested is not a guard.** The overlong-`at` test injected `setTimer`,
   so the real `setTimeout` never ran and the 32-bit coercion could not happen — it proved the scheduler did
   not *decide* to fire and passed with the clamp reverted. What makes it a guard is asserting the **delay it
@@ -398,81 +350,6 @@ The ones below cut across packages.
   anything the scheduler believes. The version that works waits for the turn to actually happen.
   This is the "passes with the fix reverted" hazard in a new costume, and the tell is the same:
   revert, watch it go red, and if it does not, ask which layer the assertion is really reading.
-- **`git grep` cannot see a brand in a *filename*, and neither can the rename script.** A dead
-  `packages/cli/bin/<oldslug>.js` survived the 2026-08-19 rename and sat tracked in the tree for a
-  month — unreferenced by `bin`, excluded from `files`, invisible to grep because grep searches
-  contents, and invisible to `scripts/rename-brand.ts` because that only ever rewrites contents
-  (`renameSync` appears in it zero times). The decisions log claimed "the tree was clean" the whole
-  time. The script is **not** wrong: it is correct *given* that no tracked path contains the brand,
-  which hard rule 3 already says in words and nothing enforced. `boundaries.test.ts` asserts it now,
-  over `git ls-files`. A path carrying an *old* brand stays uncatchable — nothing can enumerate names
-  the project has not chosen — so what this buys is that no future rename leaves one behind.
-  Corollary for any "is it all renamed?" question: check `git ls-files | grep -i <name>` as well as
-  `git grep -i <name>`, and check the things outside the tree too (the GitHub description, the npm
-  scope, `~/.<oldslug>/`).
-- **`instanceof` asks which *copy* of a class built something, and a `--compile` binary can hold two.**
-  In the shipped image every provisioning refusal came back `500 internal_error`, losing the code, the
-  hint and the `field` a form marks — `provision_unknown_answer` had been that way since 16.5. The
-  image builds with a newer bun than this repo pins, and that bun resolves `@dispach/core` to core's
-  **`src/index.ts`** for `packages/cli`'s bundled source while the prebuilt `@dispach/server` it
-  bundles carries core's **`dist/index.js`**: two `HarnessError` classes, so the route's `instanceof`
-  was false for everything the CLI-injected provisioner threw. **Nothing in the suite could see it** —
-  `bun test` imports source, so there is one copy of everything, and a test that ran the built binary
-  would pass on the pinned bun, which resolves both sides to `dist` and agrees with itself. So the
-  rule is not "add a binary test": it is **`instanceof` only where the throw and the catch are in one
-  package**, `isHarnessError` (a `Symbol.for` mark, identical across copies by construction)
-  everywhere else, and a boundaries test in `packages/server` refusing `instanceof HarnessError`
-  outright because every `catch` there is catching a foreign error. The CLI has the same guard since
-  26d, after the image printed a public-bind refusal (`server_public_without_token`, whose hint names the
-  token) as `server_bind_failed`, claiming every port in the range was taken. The mark is set in the constructor
-  rather than declared as a field: a symbol-keyed field reaches the `.d.ts` and makes the class
-  *nominal*, at which point `tsc` reports the same duplication — a real finding, and the wrong place
-  to spend it. The guard that works without a bundler imports the built `dist` beside the source, which
-  puts a genuinely foreign class in one process and fails for exactly the reason the image did.
-- **The published artefact is assembled from a directory nobody reviews.** `npm pack --dry-run` on
-  this repo offered **2,693 files and 201 MB** for a CLI whose bundle is 246 KB — because no build
-  cleaned `dist/`, `files: ["dist"]` ships whatever is in it, and `dist/` is gitignored so no diff
-  ever showed it. A hundred of those files still imported `@dispach/core`, gone a month earlier.
-  `rm -rf dist &&` prefixes every build script now. The guard is **not** a test that reads the
-  tarball: the bundle is minified, and scanning it for `from "x"` matched the word *from* inside a
-  help string and reported ten "undeclared dependencies" that were fragments of a UI. `bun run
-  verify:package` packs, installs into an empty directory and *uses* it — the only tool that answers
-  the question correctly, which makes it a release gate rather than a unit test.
-- **A user-visible string must not be derived from a name a minifier is free to change.**
-  `this.name = new.target.name` reads better and does not survive `--production`: `ConfigError`
-  became `class f`, so an uncaught throw printed `f: Unsupported apiVersion` — a message that reads
-  as a corrupted build. Each error class declares a static `ERROR_NAME`, which survives as a string
-  literal. `--production` stays because it is also what selects `react/jsx-runtime` over the **dev**
-  runtime, and the two cannot be separated by flags. Same family as the `instanceof` failure: a
-  bundler's freedom to rewrite code meeting an assumption ordinary TypeScript cannot check.
-- **A packaging step belongs in the lifecycle hook that needs it, not in `build`.** The npm page's
-  readme is copied from the root README — put in `build`, it broke the **image**, whose builder stage
-  copies `packages/`, `scripts/` and the tsconfigs and has no reason to carry a readme: `cp
-  ../../README.md` found nothing and `bun run build` exited 1. `prepack` is the hook npm runs before
-  `pack` and `publish`, which is exactly when a readme is wanted and never during a compile. The
-  general form, and the third release defect from one root: **the working tree is not the environment
-  the artefact is produced in.** Three guards, one per environment — `rsync`-to-`/tmp` for a fresh
-  checkout, `npm publish --dry-run` for the normalised manifest, and `docker build` for the image —
-  and each of the three bugs was invisible to the other two.
-- **A bundled dependency is a `devDependency`, and getting that wrong is invisible in a working
-  tree.** The siblings were moved out of `dependencies` because they are bundled into `dist/` —
-  correct, a consumer must not install code that is already in the tarball — and not into
-  `devDependencies`, where a *build-time* dependency belongs. Locally `bun run build` kept passing,
-  because the symlinks were already in `node_modules` from before the edit. CI failed twice: first
-  `bun install --frozen-lockfile` refused a lockfile nobody had regenerated after a package rename,
-  and then the build itself with `Could not resolve: "@dispach/tools-web"`. **Regenerate `bun.lock`
-  in the same commit as any package.json change**, and verify on a tree with no `node_modules` and
-  no `dist` — `rsync -a --exclude node_modules --exclude dist . /tmp/fresh` is enough. A boundaries
-  test now asserts that every `@dispach/*` specifier `packages/cli/src` imports is declared
-  somewhere; it scans **source**, which is not minified, unlike the `dist/` scan that matched the
-  word *from* inside a help string.
-- **One npm name, and `exports["."]` is the library rather than the CLI.** Nine workspace packages
-  publish as one — `dispach`, with the command at `bin` and the client at `dispach/client` — so there
-  is one thing to own, version and transfer. `"."` pointed at the entry carrying the shebang, so
-  `import "dispach"` printed the banner and exited; `bin` is not governed by `exports`, so there was
-  never a conflict, only a wrong default. `ink` and `react` stay external while everything else is
-  bundled, because the lazy `import("ink")` is what keeps ~170-210 ms off every non-interactive
-  command and inlining them defeats it.
 - **A wall-clock assertion in the unit suite fails under load, and load is what CI is.** `index cold in
   under 50 ms and cached in under 5 ms` passes on an idle machine and fails 2 runs in 3 with four
   builds running beside it — which is a shared 2-core runner every time. Its own comment says the
