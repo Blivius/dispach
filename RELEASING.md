@@ -37,5 +37,17 @@ One package, one number, one tag. Semver. Short bullets in `CHANGELOG.md`; the r
    tree) and runs it; a manual run of `release.yml` builds all four and tests both installs without
    publishing anything.
 
+## Canary
+
+A build of `development` for trying before a release: Actions → **canary** → Run workflow, from
+`development` (any other branch is refused). It stamps `<next patch>-canary.<run number>`
+(`0.2.14` → `0.2.15-canary.42`, `scripts/canary.ts`) inside the job, commits nothing, and publishes:
+
+- npm under the `canary` dist-tag: `npm i -g dispach@canary`;
+- the image at that version and at `canary`, on GHCR and Docker Hub.
+
+Never `latest`, never the Homebrew tap, no GitHub Release, no changelog section needed. It needs
+`NPM_TOKEN` and `DOCKERHUB_TOKEN`.
+
 A release that failed part-way: fix, cut the *next* patch number. npm versions are immutable, and
 the workflow refuses a tag whose version the registry already serves.
