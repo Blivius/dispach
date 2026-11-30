@@ -218,6 +218,7 @@ and WebSocket surfaces can return:
 | `bundle_no_memory` / `bundle_no_knowledge` | 400 | A bundle carrying `memory/` or `knowledge/` into an agent without that manifest block. |
 | `bundle_import_refused` | 400 | The agent would not load with the bundle (a knowledge entry without keywords, a file over its budget). Every file the import touched was restored; the message and hint are the load's own. |
 | `plugin_route_failed` | 500 | A plugin's route threw. The error names the plugin; the runtime's own routes are unaffected. |
+| `key_scope_exceeds_caller` | 403 | A scoped key asked to mint a key wider than itself: more agents, a session prefix outside its own, a capability it lacks, another participant, or a later expiry. A scoped key also lists only the keys within its scope, and revoking one outside it answers `404`. |
 | `key_scope_agent_unknown` | 400 | `scope.agents` names an agent this server does not hold. Refused at mint rather than producing a key that reaches nothing. |
 | `provision_adopt_failed` | — | Returned *inside* a `201`: the agent was written and is not running. |
 | `start_not_supported` | 501 | This server has no way to find the manifest for an agent it is not hosting — an embedder over its own agent store. The container has the lookup, and `start` works there. |
@@ -999,6 +1000,13 @@ POST /v1/keys  { "label": "web · user_8812",
 | `can` | all of them | `read`, `chat`, `write`, `admin`, and `peer` — the last reaches only a plugin route that declares it (an A2A endpoint) and no first-party route, so a remote agent's key cannot start a trusted turn. An **empty array** is honoured as written: a key that may do nothing is a coherent thing to mint. |
 | `participant` | any sender | **Experimental in 0.2.0.** The one participant this key speaks for. Every turn it starts, on `POST /messages` or the socket, has `from` set to it; a `from` naming anyone else is `403 sender_not_bound_participant`. It becomes the turn's **acting participant**, which every tool receives (below). |
 | `expiresIn` | never expires | Seconds. Reported back as an absolute `expiresAt`. Enforced in the same query that hides a revoked key, so the two are indistinguishable. |
+
+**A scoped key manages only keys within its own scope.** `POST /v1/keys` from a scoped key refuses
+a new key wider than the caller with `403 key_scope_exceeds_caller`: every field the caller sets must
+be set on the new key and be no wider (agents a subset, a session prefix extending the caller's,
+capabilities a subset, the same participant, an expiry no later). `GET /v1/keys` lists only keys
+within that scope, and `DELETE /v1/keys/:keyId` on one outside it answers `404 key_not_found`, as for
+a key that does not exist. The server token, an unscoped key and the boot claim are unaffected.
 
 **This is not an identity system.** No users, teams, orgs or roles — `06-VELAOPS-INTEGRATION.md`
 refuses them in four places and Better Auth stays authoritative for the consumer that needs them. A

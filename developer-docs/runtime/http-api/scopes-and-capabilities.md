@@ -22,9 +22,11 @@ Every route declares the one capability it needs, and the server checks it befor
 
 The authoritative table, one row per route and checked against the route table in both directions by the test suite, is in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md#the-capability-each-route-requires).
 
-### `admin` is the whole server
+### A scoped `admin` key manages only narrower keys
 
-A key holding `admin` can mint further keys, and `POST /v1/keys` does not compare the new key's scope with the minting key's. An `admin` key narrowed to one agent can therefore mint an unscoped key, and it lists and revokes every key on the server. Narrowing an `admin` key limits what it reaches directly, not what it can obtain. Give `admin` only to a caller you would give the server token.
+A key holding `admin` can mint, list and revoke keys, but only within its own scope. Every field it sets, the new key must set too, and no wider: the same agents or fewer, a session prefix that extends its own, a subset of its capabilities, its own participant, and an expiry no later than its own. Anything wider is `403 key_scope_exceeds_caller`, with `field` naming the scope field at fault. `GET /v1/keys` lists only the keys it could have minted, and revoking any other key answers `404 key_not_found`, the same as an id that never existed. So a key narrowed to one tenant's agents can hand out narrower keys for that tenant and cannot reach the operator's credentials. The server token and an unscoped key are not limited by this.
+
+`admin` still opens every other `admin` route for the agents in scope (configuration, secrets, workspace files, start and stop), so give it to a tenant administrator, not to a browser.
 
 ## The scope fields
 
@@ -160,6 +162,6 @@ Typical shapes:
 | A tenant's backend that names senders itself | `agents` for that tenant, `sessions` for the tenant prefix, `can: ["chat", "read"]`, no `participant` |
 | A dashboard | `can: ["read"]`, optionally `agents` |
 | A remote agent over A2A | `can: ["peer"]`, `agents` for the agent it calls |
-| A tenant administrator | Not a scoped key; see [`admin` is the whole server](#admin-is-the-whole-server) |
+| A tenant administrator | `agents` and `sessions` for that tenant, `can` including `admin`; it mints narrower keys for the tenant ([above](#a-scoped-admin-key-manages-only-narrower-keys)) |
 
 Where a browser keeps the key and what the origin checks allow is on [Browsers, CORS and webhooks](browsers-cors-and-webhooks.md). Every route and the capability it requires are in the [HTTP API reference](../../reference/README.md); the scope rules in full are in the [Wire protocol specification](https://github.com/blivius/dispach/blob/main/docs/04-SPEC-WIRE.md#scope-what-one-key-may-reach).

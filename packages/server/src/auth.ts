@@ -91,6 +91,7 @@ export async function authorise(input: {
                 keyId: record.keyId,
                 label: record.label,
                 ...(record.scope === undefined ? {} : { scope: record.scope }),
+                ...(record.expiresAt === undefined ? {} : { expiresAt: record.expiresAt }),
             }
         }
         if (input.claim !== undefined && timingSafeEqual(presented, input.claim.token)) {

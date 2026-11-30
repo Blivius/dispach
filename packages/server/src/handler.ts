@@ -105,6 +105,7 @@ import {
     scopeFilter,
     senderFor,
     sessionFor,
+    widerThanCaller,
 } from "./principal.ts"
 import { claimSpent, fail, forbidden } from "./respond.ts"
 import { Router } from "./router.ts"
@@ -2713,6 +2714,14 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                               : { participant: scope.participant }),
                       }
 
+            // A scoped caller mints nothing wider than itself, or narrowing an `admin` key narrows
+            // nothing: it would mint the unscoped key it was denied (`widerThanCaller`).
+            const wider = widerThanCaller(context.principal, {
+                ...(stored === undefined ? {} : { scope: stored }),
+                ...(expiresAt === undefined ? {} : { expiresAt }),
+            })
+            if (wider !== undefined) return fail(wider, 403)
+
             const secret = newKeySecret()
             const record = await runtime.store.operatorKeys.issue({
                 keyId: newKeyId(now()),
@@ -2741,8 +2750,11 @@ export function createHandler(options: HandlerOptions): ServerHandler {
     router.add(
         "GET",
         "/v1/keys",
-        async () => {
-            const keys = await runtime.store.operatorKeys.list()
+        async (context) => {
+            // A listing filters rather than refuses: a scoped caller sees the keys it could have minted.
+            const keys = (await runtime.store.operatorKeys.list()).filter(
+                (key) => widerThanCaller(context.principal, key) === undefined,
+            )
             return json({
                 keys,
                 /**
@@ -2777,10 +2789,16 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         "/v1/keys/:keyId",
         async (context) => {
             const keyId = context.params.keyId ?? ""
-            const record = await runtime.store.operatorKeys.revoke(
-                keyId,
-                new Date(now()).toISOString(),
+            // A key outside the caller's scope answers as one that does not exist, so a narrowed
+            // `admin` key cannot revoke the operator's credentials or learn which ids are real.
+            const target = (await runtime.store.operatorKeys.list()).find(
+                (key) => key.keyId === keyId,
             )
+            const outside =
+                target !== undefined && widerThanCaller(context.principal, target) !== undefined
+            const record = outside
+                ? undefined
+                : await runtime.store.operatorKeys.revoke(keyId, new Date(now()).toISOString())
             if (record === undefined)
                 // Its own hint, because the default one talks about session keys and channel segments —
                 // true of the 404 this server returns most often and about nothing here. Found by

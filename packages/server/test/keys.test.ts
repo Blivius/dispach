@@ -375,3 +375,100 @@ describe("the listing", () => {
         expect(keys.filter((key) => key.revokedAt !== undefined).length).toBe(1)
     })
 })
+
+/**
+ * A scoped key manages only keys within its own scope.
+ *
+ * Without this, `admin` on a key narrowed to one agent was the whole server: it minted an unscoped
+ * key, listed every credential and revoked the operator's. Each refusal below is one field a
+ * narrowed key could widen; the positive cases prove a scoped key can still hand out narrower keys,
+ * which is the point of giving a tenant `admin`.
+ */
+describe("a scoped key", () => {
+    type Call = Awaited<ReturnType<typeof harness>>["call"]
+    const mint = (call: Call, scope: unknown, token?: string) =>
+        call("POST", "/v1/keys", {
+            body: { label: "minted", ...(scope === undefined ? {} : { scope }) },
+            ...(token === undefined ? {} : { token }),
+        })
+    async function narrow(call: Call, scope: unknown): Promise<string> {
+        const response = await mint(call, scope)
+        expect(response.status).toBe(201)
+        return ((await response.json()) as { secret: string }).secret
+    }
+    async function refusal(response: Response): Promise<{ code: string; field?: string }> {
+        expect(response.status).toBe(403)
+        return ((await response.json()) as { error: { code: string; field?: string } }).error
+    }
+
+    test("cannot mint a key wider than itself, field by field", async () => {
+        const { call } = await harness({ token: TOKEN })
+        const tenant = await narrow(call, {
+            agents: ["assistant"],
+            sessions: "team_42:",
+            can: ["admin", "read"],
+            participant: "user:ada",
+            expiresIn: 3600,
+        })
+        const within = {
+            agents: ["assistant"],
+            sessions: "team_42:ada",
+            can: ["read"],
+            participant: "user:ada",
+            expiresIn: 60,
+        }
+        expect((await mint(call, within, tenant)).status).toBe(201)
+
+        const widen: [string, unknown][] = [
+            ["scope.agents", undefined],
+            ["scope.agents", { ...within, agents: undefined }],
+            ["scope.sessions", { ...within, sessions: "team_4" }],
+            ["scope.can", { ...within, can: ["read", "chat"] }],
+            ["scope.can", { ...within, can: undefined }],
+            ["scope.participant", { ...within, participant: "user:bob" }],
+            ["scope.expiresIn", { ...within, expiresIn: 7200 }],
+            ["scope.expiresIn", { ...within, expiresIn: undefined }],
+        ]
+        for (const [field, scope] of widen) {
+            const error = await refusal(await mint(call, scope, tenant))
+            expect([field, error.code]).toEqual([field, "key_scope_exceeds_caller"])
+            expect(error.field).toBe(field)
+        }
+    })
+
+    test("lists only keys within its scope, and cannot revoke the rest", async () => {
+        const { call } = await harness({ token: TOKEN })
+        const operator = await issue(call, "operator")
+        const tenant = await narrow(call, { agents: ["assistant"], can: ["admin", "read"] })
+        const minted = await mint(call, { agents: ["assistant"], can: ["read"] }, tenant)
+        const child = (await minted.json()) as { keyId: string }
+
+        const listed = (await (await call("GET", "/v1/keys", { token: tenant })).json()) as {
+            keys: { keyId: string }[]
+        }
+        const ids = listed.keys.map((key) => key.keyId)
+        expect(ids).toContain(child.keyId)
+        expect(ids).not.toContain(operator.keyId)
+
+        // Byte-identical to an id that never existed, so a probe learns nothing.
+        const outside = await call("DELETE", `/v1/keys/${operator.keyId}`, { token: tenant })
+        const imaginary = await call("DELETE", "/v1/keys/k_nope", { token: tenant })
+        expect(outside.status).toBe(404)
+        const codeOf = async (r: Response) =>
+            ((await r.json()) as { error: { code: string } }).error.code
+        expect(await codeOf(outside)).toBe(await codeOf(imaginary))
+        expect((await call("GET", "/v1/agents", { token: operator.secret })).status).toBe(200)
+
+        expect((await call("DELETE", `/v1/keys/${child.keyId}`, { token: tenant })).status).toBe(
+            200,
+        )
+    })
+
+    test("the server token still mints and manages anything", async () => {
+        const { call } = await harness({ token: TOKEN })
+        await narrow(call, { agents: ["assistant"], can: ["admin"] })
+        expect((await mint(call, undefined)).status).toBe(201)
+        const listed = (await (await call("GET", "/v1/keys")).json()) as { keys: unknown[] }
+        expect(listed.keys.length).toBe(2)
+    })
+})

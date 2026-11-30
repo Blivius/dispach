@@ -5161,7 +5161,7 @@
                         }
                     },
                     "403": {
-                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "description": "key_scope_exceeds_caller: a scoped key asking for a key wider than itself; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -5275,7 +5275,7 @@
             },
             "get": {
                 "summary": "Every key, live and revoked. Never a secret.",
-                "description": "Requires the `admin` capability.",
+                "description": "Requires the `admin` capability.\n\nA scoped key sees only the keys within its own scope: those it could have minted itself.",
                 "tags": [
                     "keys"
                 ],
@@ -5495,7 +5495,7 @@
                         }
                     },
                     "404": {
-                        "description": "No such resource, or one outside this key's scope.",
+                        "description": "no such key, or one wider than a scoped caller, which answers the same",
                         "content": {
                             "application/json": {
                                 "schema": {

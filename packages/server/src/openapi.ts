@@ -907,16 +907,30 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         },
         success: 201,
         responses: { 201: KeyMinted },
-        statuses: [{ code: 201, when: "minted" }],
+        statuses: [
+            { code: 201, when: "minted" },
+            {
+                code: 403,
+                when: "key_scope_exceeds_caller: a scoped key asking for a key wider than itself",
+            },
+        ],
     },
     "GET /v1/keys": {
         summary: "Every key, live and revoked. Never a secret.",
+        description:
+            "A scoped key sees only the keys within its own scope: those it could have minted itself.",
         responses: { 200: KeyList },
     },
     "DELETE /v1/keys/:keyId": {
         summary:
             "Revoke a key. A soft delete; the row survives, and revoking a revoked key answers its original stamp.",
         responses: { 200: KeyRecord },
+        statuses: [
+            {
+                code: 404,
+                when: "no such key, or one wider than a scoped caller, which answers the same",
+            },
+        ],
     },
     "GET /v1/agents/:id/turns/:turnId": {
         summary: "One turn's stored row.",
