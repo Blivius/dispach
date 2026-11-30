@@ -19,9 +19,9 @@ The HTTP message endpoint returns `202` after the turn has been accepted. Execut
 
 Limits in the manifest bound steps, time, output, and context pressure. When context approaches its threshold, the harness applies progressive compaction rather than waiting for one emergency summary. The five stages run in order of how much they destroy, each at its own share of the window (`context.thresholds`):
 
-- `snip` (<!-- fact:default:context.thresholds.snip -->0.6<!-- /fact -->) and `micro` (<!-- fact:default:context.thresholds.micro -->0.7<!-- /fact -->) move large observations out behind an `artifact_read` pointer.
-- `collapse` (<!-- fact:default:context.thresholds.collapse -->0.8<!-- /fact -->) and `reset` (<!-- fact:default:context.thresholds.reset -->0.88<!-- /fact -->) replace older history with a digest.
-- `trim` (<!-- fact:default:context.thresholds.trim -->0.95<!-- /fact -->) drops history outright.
+- `snip` (<!-- fact:default:context.thresholds.snip -->0.6<!-- /fact -->) cuts oversized observations to their head and tail, and `micro` (<!-- fact:default:context.thresholds.micro -->0.7<!-- /fact -->) replaces an observation's body. Both leave an `artifact_read` pointer to the full text.
+- `collapse` (<!-- fact:default:context.thresholds.collapse -->0.8<!-- /fact -->) digests all but the newest turns, and `reset` (<!-- fact:default:context.thresholds.reset -->0.88<!-- /fact -->) digests everything.
+- `trim` (<!-- fact:default:context.thresholds.trim -->0.95<!-- /fact -->) drops the working detail the digests did not summarise.
 
 Pinned instruction blocks survive every stage, and so do the person's own requests.
 
@@ -34,7 +34,7 @@ A turn ends with one of these reasons, and a caller should handle all of them:
 - `final`: an answer.
 - `stopped`: an explicit stop.
 - `max_steps`: the step budget ran out.
-- `no_progress`: the same call repeated without progress.
+- `no_progress`: the same call repeated (`limits.noProgress.identicalCalls`, default <!-- fact:default:limits.noProgress.identicalCalls -->3<!-- /fact -->), or one tool called too often whatever its arguments (`limits.noProgress.sameTool`, off unless set).
 - `truncated`: the reply hit an output limit.
 - `timeout`.
 - `error`. A model that declines to answer ends here, with the code `model_refused`.

@@ -28,6 +28,6 @@ This page does not list every code. The [generated HTTP API](../../reference/REA
 | `501` | The server was composed without the capability the route needs, such as a provisioner, a credential writer, or templates; use a server that provides it |
 | `503` | `GET /v1/ready` while the server is still starting (retry until `200`) or draining for a stop |
 
-Idempotent writes are safe to retry with the same key and same body. Reusing a key for different content is an error. A disconnected turn stream is not a failed turn; reattach before deciding whether to retry the original message.
+A message sent with an `Idempotency-Key` header is safe to retry: the same key with the same text and session answers `200` with the first turn's id and `replayed: true`, and nothing runs again. The same key with different text or a different session is `409 idempotency_key_reused`. Keys are remembered for 24 hours, per agent. A disconnected turn stream is not a failed turn; reattach before deciding whether to retry the original message.
 
 The typed client throws structured errors with status and code. Preserve those fields when mapping them into your application's error model.

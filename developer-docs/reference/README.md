@@ -11,7 +11,7 @@ Start with these:
 - `GET /v1/agents/{id}/turns/{turnId}` reads the finished turn.
 - `POST /v1/keys` mints an API key.
 
-`GET /v1/ready` and `GET /v1/health` need no credential; every other route takes `Authorization: Bearer <key>`. A running server also serves the raw document at `/v1/openapi.json` and a browser for it at `/docs`, which loads its viewer from a CDN.
+Every route takes `Authorization: Bearer <key>` except these, which never need one: `GET /v1/ready`, `GET /v1/health`, `GET /v1/openapi.json`, `GET /docs`, the web console's page and assets, channel webhooks under `/v1/channels/`, and the return from Sign in with ChatGPT. A server on loopback with no `server.tokenEnv` is open until its first API key is minted. A running server also serves the raw document at `/v1/openapi.json` and a browser for it at `/docs`, which loads its viewer from a CDN.
 
 The binding contracts behind these pages:
 

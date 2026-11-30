@@ -16,7 +16,7 @@ The floor is measured in a preprint, Hossain and Mahmud, 2026, [*What May an Age
 
 ## Untrusted inputs
 
-Tool results declare their trust level. Delimiters help a model distinguish untrusted content, but they are advisory. The write gate is the enforcement point: by default, a turn influenced by untrusted tool output cannot mutate state.
+Tool results declare their trust level. Delimiters help a model distinguish untrusted content, but they are advisory. The write gate is the enforcement point: by default, once untrusted tool output enters a turn, a mutating call in that turn is refused unless a `tools.policy` allow rule names that call.
 
 A message sent with `from.kind: "agent"` is fenced as data and its turn starts tainted, so the write gate applies from the first step. What the gate does is `tools.untrusted.onMutate`: `refuse` (the default) blocks the mutating call, `confirm` asks an approver, and `allow` lets it run. A caller cannot separately mark such a message trusted.
 

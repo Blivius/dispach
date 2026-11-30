@@ -65,7 +65,7 @@ curl --fail http://localhost:7420/v1/ready
 {"status":"ready","agents":1}
 ```
 
-`/v1/ready` and `/v1/health` need no credential. Every other route does, even on loopback. Open the claim link from the banner once in a browser, or run the `curl` line under it, which mints an API key and prints it:
+`/v1/ready` and `/v1/health` never need a credential. A server on loopback with no `server.tokenEnv` set answers the rest openly until its first API key exists; from then on every other route needs one. Open the claim link from the banner once in a browser, or run the `curl` line under it, which mints an API key and prints it:
 
 ```bash
 export TOKEN='dispach_…'   # the "secret" field from that response

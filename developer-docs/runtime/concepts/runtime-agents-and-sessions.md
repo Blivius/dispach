@@ -1,6 +1,6 @@
 # Runtime, agents, and sessions
 
-Dispach has four different identifiers that an integration should keep separate.
+Four things an integration should keep separate: the runtime that hosts agents, and the agent, session and turn identifiers it routes by.
 
 | Concept | Lifetime | Responsibility |
 | --- | --- | --- |
@@ -16,8 +16,10 @@ The API chooses `api:default` when a sender does not provide a session key. A pr
 The key a turn runs in can differ from the one sent. `sessions.scope` decides, and the schema default is <!-- fact:default:sessions.scope -->channel-peer<!-- /fact -->:
 
 - `channel-peer`: the key sent is the key used.
-- `owner`, which `init` writes: every turn from the agent's assigned owner, from any channel, the web console, or the terminal, lands in one `owner:` conversation.
+- `owner`, which `init` writes: every turn from the agent's assigned owner, from any channel, the web console, or the terminal, lands in the owner's current `owner:` conversation. Starting a new conversation (`POST /v1/agents/:id/sessions/rotate`, or "+ new" in the console) moves every surface to a fresh one at once; the old one stays readable, and naming it explicitly continues it.
 - `peer`: the same, for each registered participant.
+
+On an agent with no assigned owner, `owner` and `peer` behave as `channel-peer` and the agent reports `sessions_scope_unassigned`.
 
 The `202` from `POST /v1/agents/:id/messages` returns the `sessionKey` actually used. `POST /v1/agents/:id/sessions/resolve` answers the same question before sending, and changes nothing. A client that follows a turn's events by session key should follow that key, not the one it sent.
 
