@@ -27,6 +27,7 @@ import {
 } from "../errors.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import { trimTrailingSlashes } from "../text.ts"
+import { parseToolInput } from "./claude.ts"
 import type {
     ChatChunk,
     ChatMessage,
@@ -153,6 +154,22 @@ function cacheUsage(
 }
 
 /**
+ * A call's argument text as the wire carries it back. Unchanged when it is JSON, so a request is
+ * byte-identical and the cached prefix holds. A call the output limit cut off is not, and Anthropic's
+ * compat endpoint parses `arguments` and refuses the whole request with a 400, so the repair step
+ * failed and so did every later turn of that session, since the call is in its history. Wrapped as
+ * `{"raw": …}` the model still sees what it sent; the repair has already told it why nothing ran.
+ */
+function wireArguments(raw: string): string {
+    try {
+        JSON.parse(raw)
+        return raw
+    } catch {
+        return JSON.stringify(parseToolInput(raw))
+    }
+}
+
+/**
  * A `ChatMessage` in the shape the API expects.
  *
  * **This function is why tool calling works at all, and its absence would be silent.** The body used
@@ -189,7 +206,7 @@ function wireMessage(message: ChatMessage, marked = false): Record<string, unkno
                   tool_calls: calls.map((call) => ({
                       id: call.id,
                       type: "function",
-                      function: { name: call.name, arguments: call.arguments },
+                      function: { name: call.name, arguments: wireArguments(call.arguments) },
                       ...(call.extra === undefined ? {} : { extra_content: call.extra }),
                   })),
               }),

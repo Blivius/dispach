@@ -764,6 +764,30 @@ describe("messages on the wire use wire names", () => {
         expect((body.messages as Record<string, unknown>[])[0]?.content).toBe(null)
     })
 
+    test("a call cut off mid-arguments goes back as valid JSON, so the endpoint does not refuse the request", async () => {
+        // Anthropic's compat endpoint 400s on unparseable `arguments`, which broke the repair step and
+        // every later turn of the session, since the cut call stays in its history.
+        const cut = '{"path": "notes/08 - Reparti.md", "content": "# Medico'
+        const { body } = await capture([delta("hi"), "data: [DONE]\n\n"], {
+            model: "m",
+            messages: [
+                {
+                    role: "assistant",
+                    content: "",
+                    toolCalls: [
+                        { id: "c1", name: "file_write", arguments: cut },
+                        { id: "c2", name: "now", arguments: '{"tz":"UTC"}' },
+                    ],
+                },
+            ],
+        })
+        const calls = (body.messages as { tool_calls: { function: { arguments: string } }[] }[])[0]
+            ?.tool_calls
+        expect(JSON.parse(calls?.[0]?.function.arguments ?? "")).toEqual({ raw: cut })
+        // A readable call is sent byte for byte.
+        expect(calls?.[1]?.function.arguments).toBe('{"tz":"UTC"}')
+    })
+
     test("a tool message names the call it answers", async () => {
         const { body } = await capture([delta("hi"), "data: [DONE]\n\n"], {
             model: "m",

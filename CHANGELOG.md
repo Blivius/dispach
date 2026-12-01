@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- A tool call the output limit cut off no longer breaks the session on Anthropic's OpenAI-compatible endpoint. Its unfinished arguments went back in the next request as they were, the endpoint refused it with a 400 (`Failed to parse JSON`), and so did every later turn of that conversation. They are now sent as `{"raw": …}`; readable arguments go out unchanged.
 - A Telegram group, a Slack channel or group DM, and a Teams group chat or channel are now read as group turns, like a WhatsApp group: shared memory only, no private writes, the conversation kept as its own session under any `sessions.scope`, and the speaker named to the model. Before, the owner mentioning the agent there could have their private notes recalled in front of everyone, and under `sessions.scope: owner` the channel joined their personal conversation.
 - A request also marks two cache points in the history: the end of the history and the end of the turn before the last. Before, only the static prefix and the skill were marked, so nothing in the conversation was a prefix the next turn could read from a provider's cache (Haiku 5.5: session cost −52%, `evals/history-cache`). The prompt is unchanged. On Nova, no cache point is placed in a message that carries a tool result.
 - Gemini on Google's own OpenAI-compatible endpoint sees the whole prompt. That endpoint keeps only the last system message, so an agent there ran on its configuration block alone: no soul, and under `nlt` no tool protocol, with nothing failing. Each run of system messages is now sent to it as one.
