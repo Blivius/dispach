@@ -206,7 +206,7 @@ for (const file of siteFiles) {
 }
 
 // The search index ids each page's headings `<page url>-<n>`, so a page whose path is another's plus
-// `-<number>` (`whats-new-0-2` beside `whats-new-0-2-0`) makes `/api/search` throw
+// `-<number>` (`guide-2` beside `guide-2-0`) makes `/api/search` throw
 // DOCUMENT_ALREADY_EXISTS in production — every query, while every page still renders.
 const routes = allPages
     .filter((page) => !page.endsWith("SUMMARY.md"))
@@ -219,24 +219,6 @@ for (const route of routes) {
         failures.push(
             `developer-docs/${route} and developer-docs/${clash} collide in the search index (heading ids are <url>-<n>); rename one`,
         )
-}
-
-// "What's new since 0.2.0" claims to cover every release after 0.2.0, and the landing page's version chip
-// links to it. It stopped at 0.2.3 for ten releases, including 0.2.12's breaking Node floor, because
-// nothing compared it with the changelog. Every stable release after 0.2.0 needs a `## <version>` there.
-{
-    const whatsNew = readFileSync(join(DOCS, "runtime", "whats-new-since-0-2-0.md"), "utf8")
-    const released = [
-        ...readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").matchAll(/^## (\d+\.\d+\.\d+) /gm),
-    ]
-        .map((m) => m[1] as string)
-        .filter((v) => v !== "0.2.0" && !v.startsWith("0.1."))
-    for (const version of released) {
-        if (!new RegExp(`^## ${version.replaceAll(".", "\\.")}$`, "m").test(whatsNew))
-            failures.push(
-                `developer-docs/runtime/whats-new-since-0-2-0.md has no "## ${version}" section, and CHANGELOG.md released it`,
-            )
-    }
 }
 
 // The landing page's primary button must lead to the page that installs what the hero shows.

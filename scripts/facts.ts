@@ -113,8 +113,8 @@ const PATTERNS: readonly (readonly [RegExp, string])[] = [
 ]
 
 /**
- * Files the facts are kept in. History is excluded on purpose: the changelog and the what's-new
- * pages describe releases that happened, and rewriting them would make history wrong.
+ * Files the facts are kept in. History is excluded on purpose: the changelog and its docs
+ * page describe releases that happened, and rewriting them would make history wrong.
  */
 const FILES = [
     "README.md",
@@ -123,7 +123,7 @@ const FILES = [
     ".github/assets/quickstart.tape",
     "packages/control/README.md",
     ...new Bun.Glob("developer-docs/**/*.md").scanSync({ cwd: ROOT }),
-].filter((file) => !/whats-new|CHANGELOG|changelog\.md$/.test(file))
+].filter((file) => !/CHANGELOG|changelog\.md$/.test(file))
 
 const MARKER = /<!-- fact:([\w:.-]+) -->([\s\S]*?)<!-- \/fact -->/g
 

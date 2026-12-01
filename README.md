@@ -70,7 +70,6 @@ protected writes got through, though the models tried in 65 of those cases.
 
 **Quick links:**
 [New in <!-- fact:version -->0.3.0<!-- /fact -->](CHANGELOG.md) ·
-[New since 0.2.0](developer-docs/runtime/whats-new-since-0-2-0.md) ·
 [Limits & evidence](developer-docs/runtime/limits-and-evidence.md) ·
 [Good first issues](https://github.com/blivius/dispach/labels/good%20first%20issue) ·
 [Help wanted](https://github.com/blivius/dispach/labels/help%20wanted)

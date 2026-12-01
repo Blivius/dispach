@@ -30,6 +30,12 @@ const config = {
     // `/docs` has no page of its own; the first section is where a reader starts.
     redirects: async () => [
         { source: "/docs", destination: "/docs/runtime", permanent: false },
+        // The what's-new page was folded into the changelog page at 0.3.0; keep its indexed URL working.
+        {
+            source: "/docs/runtime/whats-new-since-0-2-0",
+            destination: "/docs/runtime/changelog",
+            permanent: true,
+        },
         { source: "/install.sh", destination: installer, permanent: false },
         { source: "/install", destination: installer, permanent: false },
     ],

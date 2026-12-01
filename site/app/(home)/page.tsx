@@ -120,7 +120,7 @@ export default function HomePage() {
                     <div className="grid items-center gap-12 lg:grid-cols-[1.02fr_1.08fr]">
                         <div className="min-w-0">
                             <Link
-                                href={`${docsRoute}/runtime/whats-new-since-0-2-0`}
+                                href={`${docsRoute}/runtime/changelog`}
                                 className="inline-flex flex-wrap items-center gap-2 rounded-full border border-fd-border bg-fd-card/80 px-3 py-1 text-xs text-fd-muted-foreground transition-colors hover:border-term-accent/60 hover:text-fd-foreground"
                             >
                                 <span className="font-mono text-fd-foreground">

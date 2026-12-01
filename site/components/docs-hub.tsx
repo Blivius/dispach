@@ -58,7 +58,7 @@ export function RuntimeDocsHub() {
     return (
         <div className="not-prose my-8 space-y-4">
             <Link
-                href={`${docsRoute}/runtime/whats-new-since-0-2-0`}
+                href={`${docsRoute}/runtime/changelog`}
                 className="group flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-fd-border bg-fd-card/60 px-4 py-2.5 text-sm transition-colors hover:border-term-accent/60"
             >
                 <span className="rounded-md bg-term-accent/15 px-1.5 py-0.5 text-xs font-medium text-term-accent">
