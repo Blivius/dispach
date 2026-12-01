@@ -23,7 +23,38 @@ It checks the archive against the release's `SHA256SUMS`, unpacks it into `~/.di
 - The address redirects to the script attached to the [latest GitHub release](https://github.com/blivius/dispach/releases/latest). To read it first: `curl -fsSL https://dispach.blivius.com/install.sh | less`.
 - It also works on slim Linux images (`debian:*-slim`) once `libatomic1` is installed. The script names it if it is missing.
 
-Homebrew (`brew install blivius/tap/dispach`) installs the same command. The [README](https://github.com/blivius/dispach#getting-set-up) lists every route.
+The installer reads three variables:
+
+| Variable | Effect |
+| --- | --- |
+| `DISPACH_VERSION=<version>` | that release instead of the latest |
+| `DISPACH_NO_MODIFY_PATH=1` | change no rc file; it prints the line to add |
+| `DISPACH_INSTALL_DIR=<dir>` | install somewhere other than `~/.dispach` |
+
+- **Upgrading with a background server:** an upgrade does not move a server installed with `dispach daemon install`, because the service names the version directory it started from. The script says so and keeps that version; run `dispach daemon install` again to move it.
+- **Uninstalling:** delete `~/.dispach/bin`, `~/.dispach/versions` and the `PATH` line. Your agents beside them in `~/.dispach` are left alone.
+- **Windows:** run it inside WSL (`wsl --install`), or use the [container](run-with-docker.md).
+
+### With Homebrew
+
+```bash
+brew install blivius/tap/dispach
+```
+
+The formula depends on `node` and installs the same npm tarball, so every install runs identical code. Name the formula in full: that is what lets Homebrew load a third-party tap without a separate `brew tap`. After a plain `brew tap blivius/tap`, `brew install dispach` refuses until `brew trust blivius/tap` is run. `brew services start dispach` runs the always-on server.
+
+### From a checkout
+
+For working on the runtime itself. Build before linking, because `bin` points at `dist/`:
+
+```bash
+git clone https://github.com/blivius/dispach && cd dispach
+bun install
+bun run build                       # every package the binary imports
+cd packages/cli && bun link         # puts `dispach` on your PATH
+```
+
+Rebuild after a change; the link follows the working tree. Node <!-- fact:node -->26.13.0<!-- /fact -->+ must be on `PATH`, since the built entry runs under Node. `DISPACH_HOME=/tmp/sandbox` moves every agent, the store and the logs to a throwaway directory.
 
 ## Create an agent
 
