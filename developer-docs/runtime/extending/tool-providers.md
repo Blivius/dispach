@@ -434,7 +434,7 @@ export class CatalogProvider implements ToolProvider {
 export default {
     name: "catalog",
     version: "0.1.0",
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     permissions: [
         { kind: "network", hosts: ["<tools.providers.catalog.url>"] },
         { kind: "fs", paths: ["<state>/catalog.cache.json"], mode: "write" },

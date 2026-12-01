@@ -14,6 +14,10 @@ One package, one number, one tag. Semver. Short bullets in `CHANGELOG.md`; the r
    bun run release 0.2.0
    ```
 
+   A new minor (or major) also needs every first-party plugin's `dispachApi` moved to admit it: a
+   caret range on 0.x stops at the next minor, and `plugin-conformance.test.ts` fails until it is. Say in
+   the changelog whether the plugin API changed, so third-party authors know what to widen.
+
    Writes the version into `packages/cli/package.json`, `packages/core/src/version.ts`, the
    lockfile and the generated API reference, dates the changelog section, runs the gate (`build`,
    `test`, `typecheck`, `lint`, `docs:check`, `verify:package`), and prints the git commands. It commits nothing.

@@ -69,7 +69,7 @@ export const VERSION = "0.1.0"
 export default {
     name: "channel-slack",
     version: VERSION,
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     permissions: [
         { kind: "network", hosts: ["slack.com", "*.slack.com"] },
         { kind: "env", vars: ["SLACK_APP_TOKEN", "SLACK_BOT_TOKEN"] },

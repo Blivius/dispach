@@ -43,6 +43,7 @@ _Nothing yet._
 
 - No manifest change is needed, and the store schema is unchanged (35): 0.2.14 still boots on a volume 0.3.0 has run on.
 - A proxy that stops an agent's spending with a 402 should answer 403 instead, or the role's fallback runs.
+- **Breaking for plugin authors:** a plugin declaring `dispachApi: "^0.2"` is refused by 0.3.0, because a caret range on 0.x stops at the next minor. The plugin API did not change; declare `"^0.2 || ^0.3"` once the plugin is checked against 0.3.0. The bundled plugins declare `^0.3`.
 - An agent in a Telegram group, a Slack channel or a Teams group chat no longer recalls or writes private notes there. A note that should be shared belongs in shared memory.
 
 ## 0.2.14 — 2026-11-26

@@ -42,7 +42,7 @@ export const VERSION = "0.1.0"
 export default {
     name: "mcp",
     version: VERSION,
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     permissions: [
         // Whatever servers the manifest names.
         { kind: "network", hosts: ["<tools.providers.mcp.servers.*.url>"] },

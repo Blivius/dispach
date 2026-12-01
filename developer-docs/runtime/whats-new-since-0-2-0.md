@@ -9,6 +9,7 @@ What each release since 0.2.0 added on top of [0.2.0](changelog.md#020--2026-10-
 - **Security:** a scoped `admin` key manages only keys within its own scope, and the WebSocket enforces the same capability and session checks as HTTP.
 - **Fixes:** WhatsApp pairing works again, and a tool call cut off at the output limit no longer breaks the session on Anthropic's OpenAI-compatible endpoint.
 - **Gemini on Google's own endpoint** gets the whole prompt and runs tool loops.
+- **Breaking for plugin authors:** `dispachApi: "^0.2"` does not admit 0.3.0. The plugin API is unchanged, so `"^0.2 || ^0.3"` is enough.
 - **Tool groups:** `tools.groups` keeps pinned tools out of the request until a conversation needs them, loaded by keyword or by the model's own `tools_load`.
 - **History cache points:** each request marks two cache points in the conversation, so a long session reads its history from the provider's cache. Measured on Haiku 5.5: session cost −52%.
 - **Out-of-credit fallback:** a 402, Anthropic's empty-balance 400 or its spend-cap 429 moves to the role's `fallbacks` at once. A 403 still stops the chain. **Breaking** for a proxy that uses 402 as its budget stop: answer 403 instead.

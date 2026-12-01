@@ -169,7 +169,7 @@ import type { Plugin } from "@dispach/core"
 export const timing: Plugin = {
     name: "timing",
     version: "0.1.0",
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     setup(ctx) {
         ctx.use({
             name: "timing",
@@ -202,7 +202,7 @@ import type { Plugin } from "@dispach/core"
 export const status: Plugin = {
     name: "status-page",
     version: "0.1.0",
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     setup(ctx) {
         ctx.defineRoute({
             method: "GET",
@@ -361,7 +361,7 @@ function rollDice(config: DiceConfig): Tool {
 const dice: Plugin = {
     name: "dice",
     version: "0.1.0",
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     configSchema,
     setup(ctx) {
         // `ctx.config` is what `configSchema` returned, so the cast is to a checked shape.
