@@ -88,7 +88,7 @@ export const VERSION = "0.1.0"
 export default {
     name: "channel-teams",
     version: VERSION,
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     permissions: [
         {
             kind: "network",

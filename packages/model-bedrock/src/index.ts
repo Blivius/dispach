@@ -43,7 +43,7 @@ export {
 export default {
     name: "model-bedrock",
     version: VERSION,
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     permissions: [
         { kind: "network", hosts: ["bedrock-runtime.*.amazonaws.com"] },
         {

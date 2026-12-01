@@ -22,7 +22,7 @@ export const VERSION = "0.1.0"
 export default {
     name: "a2a",
     version: VERSION,
-    dispachApi: "^0.2",
+    dispachApi: "^0.3",
     permissions: [{ kind: "network", hosts: ["*"] }],
     setup(context) {
         const config = readConfig(context.config)
