@@ -1342,7 +1342,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     ? {
                           ...problem,
                           message: `was cut off at ${cap} before its arguments ended, so nothing ran.`,
-                          hint: "Sent again whole, it will be cut off the same way. Split the work across several smaller calls instead: for a long file, write the first part, then add the rest one part per call.",
+                          hint: "Sent again whole, it will be cut off the same way. Split the work across several smaller calls instead: for a long file, write the first part, then add the rest one part per call (file_write takes append: true).",
                       }
                     : problem,
             )

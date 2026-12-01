@@ -32,7 +32,7 @@
  * one and reporting success.
  */
 
-import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises"
 import { dirname, isAbsolute, resolve } from "node:path"
 import { stripControl, type Tool, type ToolHandler } from "@dispach/core"
 import {
@@ -119,9 +119,10 @@ export const FILE_READ_SPEC: Tool["spec"] = {
 export const FILE_WRITE_SPEC: Tool["spec"] = {
     slug: "file_write",
     provider: SYSTEM_PROVIDER_ID,
-    summary: "Writes a file, creating any folders it needs, and replaces it if it already exists.",
+    summary:
+        "Writes a file, creating any folders it needs, and replaces it if it already exists; with append, adds to the end instead.",
     whenToUse:
-        "you are creating a new file, or replacing one whose whole contents you are producing. Folders in the path are created for you, so this needs no separate step and no shell",
+        "you are creating a new file, or replacing one whose whole contents you are producing. Folders in the path are created for you, so this needs no separate step and no shell. For a long file, write the first part, then add each further part with append: true",
     whenNotToUse:
         "you are changing part of an existing file — that is file_edit, which cannot silently destroy the rest of it",
     mutating: true,
@@ -138,7 +139,15 @@ export const FILE_WRITE_SPEC: Tool["spec"] = {
                 type: "string",
                 description: "The file, absolute or relative to the current working directory.",
             },
-            content: { type: "string", description: "The complete new contents." },
+            content: {
+                type: "string",
+                description: "The complete new contents, or with append the part to add.",
+            },
+            append: {
+                type: "boolean",
+                description:
+                    "Add content to the end of the file instead of replacing it. Creates the file if it does not exist.",
+            },
         },
         required: ["path", "content"],
     },
@@ -287,6 +296,13 @@ export function fileWriteHandler(options: FileOptions): ToolHandler {
         )
 
         await mkdir(dirname(path), { recursive: true })
+        // Append is how a file longer than one reply gets written: the cut-off repair tells the model
+        // to split the work, and without it the only way to add a part was to replace the whole file.
+        if (args.append === true) {
+            await appendFile(path, content, "utf8")
+            const total = (await stat(path)).size
+            return `Appended ${content.length} characters to ${path}, now ${total} bytes.`
+        }
         await writeFile(path, content, "utf8")
 
         // The count is stated so the model does not read the file back to check — a re-read after
