@@ -126,6 +126,40 @@ const LOGGED_OUT = 401
  * worth showing (pilot.13): it read as a brief "disconnected" on every occurrence.
  */
 const RESTART_REQUIRED = 515
+/** WhatsApp refusing the Web client version the socket announced, before any QR. */
+const VERSION_REFUSED = 405
+/** How long a connect waits for the current WhatsApp Web version before using Baileys' own. */
+const VERSION_FETCH_MS = 5000
+
+type VersionFetcher = (options: {
+    signal?: AbortSignal
+}) => Promise<{ version?: unknown; isLatest?: boolean }>
+
+/**
+ * The WhatsApp Web version to announce, or `undefined` for the one Baileys was built with.
+ *
+ * WhatsApp refuses an old version with a 405 before any QR, and Baileys' built-in one goes stale
+ * between its releases: on 2026-12-01 rc14's `[2,3000,1043857760]` was refused on every attempt and
+ * the current one paired every time. So each connect asks web.whatsapp.com, as Baileys' own helper
+ * does. Never blocking: a failed, slow or unconfirmed answer falls back to the built-in version, so
+ * an outage on that page costs at most five seconds and never a connect.
+ */
+export async function currentWebVersion(
+    fetchLatest: VersionFetcher | undefined,
+    timeoutMs = VERSION_FETCH_MS,
+): Promise<[number, number, number] | undefined> {
+    if (fetchLatest === undefined) return undefined
+    try {
+        const latest = await fetchLatest({ signal: AbortSignal.timeout(timeoutMs) })
+        const v = latest.version
+        const valid =
+            Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0)
+        // Baileys returns its built-in version with `isLatest: false` when the page could not be read.
+        return latest.isLatest === true && valid ? (v as [number, number, number]) : undefined
+    } catch {
+        return undefined
+    }
+}
 
 /**
  * Measured, reproduced at three levels, and said out loud rather than left to a README.
@@ -785,7 +819,9 @@ export class WhatsAppTransport implements ChannelTransport {
                 if (this.#failures === 1 || this.#failures % 8 === 0) {
                     host.status(
                         "disconnected",
-                        update.lastDisconnect?.error?.message ?? "connection closed",
+                        code === VERSION_REFUSED
+                            ? "WhatsApp refused this client's Web version (405)"
+                            : (update.lastDisconnect?.error?.message ?? "connection closed"),
                     )
                 }
             }
@@ -1149,6 +1185,9 @@ async function loadBaileys(): Promise<BaileysApi> {
     const useMultiFileAuthState =
         module.useMultiFileAuthState ??
         (typeof exported === "function" ? exported.useMultiFileAuthState : undefined)
+    const fetchLatest =
+        module.fetchLatestWaWebVersion ??
+        (typeof exported === "function" ? exported.fetchLatestWaWebVersion : undefined)
     const downloadMediaMessage =
         module.downloadMediaMessage ??
         (typeof exported === "function" ? exported.downloadMediaMessage : undefined)
@@ -1164,8 +1203,10 @@ async function loadBaileys(): Promise<BaileysApi> {
             : { download: (message) => downloadMediaMessage(message, "buffer", {}) }),
         connect: async ({ authDir, deviceName, onUpdate, onCreds, onMessages }) => {
             const { state, saveCreds } = await useMultiFileAuthState(authDir)
+            const version = await currentWebVersion(fetchLatest)
             const socket = make({
                 auth: state,
+                ...(version === undefined ? {} : { version }),
                 // Baileys prints its own QR to stdout by default, which would paint over a
                 // rendered frame and put a credential-shaped block in a log file. The runtime
                 // carries the payload instead, through `needs_input`.
@@ -1208,10 +1249,12 @@ interface BaileysModule {
         default?: BaileysFactory
         useMultiFileAuthState?: AuthStateLoader
         downloadMediaMessage?: MediaDownloader
+        fetchLatestWaWebVersion?: VersionFetcher
     }
     makeWASocket?: BaileysFactory
     useMultiFileAuthState?: AuthStateLoader
     downloadMediaMessage?: MediaDownloader
+    fetchLatestWaWebVersion?: VersionFetcher
 }
 
 type MediaDownloader = (

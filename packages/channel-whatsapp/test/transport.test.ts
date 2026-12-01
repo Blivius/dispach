@@ -22,6 +22,7 @@ import {
     agentMessageId,
     type BaileysApi,
     type ConnectionUpdate,
+    currentWebVersion,
     isAgentMessageId,
     jidOf,
     type MessagesUpsert,
@@ -197,6 +198,37 @@ describe("pairing — the first producer of needs_input", () => {
         fake.emit({ connection: "open" })
         expect(states.some((entry) => entry.status === "connected")).toBe(true)
         await channel.stop()
+    })
+})
+
+describe("the WhatsApp Web version announced on connect", () => {
+    // WhatsApp refused Baileys rc14's built-in version with a 405 before any QR (2026-12-01).
+    test("the current version is used when the page confirms it", async () => {
+        const v = await currentWebVersion(async () => ({
+            version: [2, 3000, 1056665813],
+            isLatest: true,
+        }))
+        expect(v).toEqual([2, 3000, 1056665813])
+    })
+
+    test("anything less falls back to Baileys' own, so a connect never waits on that page", async () => {
+        expect(await currentWebVersion(undefined)).toBeUndefined()
+        expect(
+            await currentWebVersion(async () => ({ version: [2, 3000, 1], isLatest: false })),
+        ).toBeUndefined()
+        expect(
+            await currentWebVersion(async () => ({ version: "2.3000", isLatest: true })),
+        ).toBeUndefined()
+        expect(
+            await currentWebVersion(async () => {
+                throw new Error("offline")
+            }),
+        ).toBeUndefined()
+        const hung = (o: { signal?: AbortSignal }) =>
+            new Promise<never>((_, reject) =>
+                o.signal?.addEventListener("abort", () => reject(o.signal?.reason)),
+            )
+        expect(await currentWebVersion(hung, 20)).toBeUndefined()
     })
 })
 
