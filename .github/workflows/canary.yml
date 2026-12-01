@@ -121,13 +121,18 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: what this run published
-        run: |
-          v="${{ needs.npm.outputs.version }}"
-          {
-            echo "### dispach ${v}"
-            echo '```'
-            echo "npm i -g dispach@canary        # or dispach@${v}"
-            echo "docker pull ghcr.io/blivius/dispach:${v}"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+  # What a consumer pinning canaries needs: the exact version, whether the last release still boots
+  # on a volume this canary has run on (the store schema), and the Unreleased changelog it carries.
+  # Its own job, after both publishes, because it needs the tags (fetch-depth: 0) and the image does not.
+  summary:
+    needs: [npm, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun scripts/canary-summary.ts "${{ needs.npm.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"

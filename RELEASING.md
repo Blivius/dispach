@@ -46,6 +46,10 @@ A build of `development` for trying before a release: Actions → **canary** →
 - npm under the `canary` dist-tag: `npm i -g dispach@canary`;
 - the image at that version and at `canary`, on GHCR and Docker Hub.
 
+The run's summary (`scripts/canary-summary.ts`) names the exact version, the store schema next to the
+last release's (equal means that release still boots on a volume the canary has run on; higher means
+it refuses with `store_version_ahead`), and the Unreleased changelog the canary carries.
+
 Never `latest`, never the Homebrew tap, no GitHub Release, no changelog section needed. It needs
 `NPM_TOKEN` and `DOCKERHUB_TOKEN`.
 
