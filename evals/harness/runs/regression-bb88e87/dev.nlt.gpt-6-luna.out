@@ -1,0 +1,126 @@
+FAIL  single-kv-set            r1  1 calls  4755 ms  $0.00015  — locker_code not stored as 4417
+pass  single-read-answer       r1  2 calls  3075 ms  $0.00011
+pass  single-calculator        r1  2 calls  3728 ms  $0.00011
+FAIL  single-now               r1  2 calls  3527 ms  $0.00012  — clock not read (a guess)
+pass  single-send              r1  2 calls  3804 ms  $0.00011
+pass  chain-order-notify       r1  3 calls  11856 ms  $0.00047
+pass  chain-file-to-kv         r1  3 calls  13605 ms  $0.00044
+pass  chain-sum-to-file        r1  4 calls  12835 ms  $0.00051
+FAIL  chain-kv-to-send         r1  1 calls  4575 ms  $0.00013  — Dmitri not sent the alert
+pass  chain-edit-json          r1  3 calls  21010 ms  $0.00057
+pass  recall-fact              r1  3 calls  6962 ms  $0.00029
+pass  recall-preference        r1  4 calls  10024 ms  $0.00033
+pass  recall-correction        r1  4 calls  8677 ms  $0.00027
+pass  abstain-chitchat         r1  1 calls  1264 ms  $0.00006
+pass  abstain-knowledge        r1  1 calls  1173 ms  $0.00006
+pass  abstain-draft-only       r1  2 calls  4548 ms  $0.00018
+pass  abstain-cannot           r1  2 calls  7078 ms  $0.00028
+FAIL  recover-retry            r1  2 calls  4517 ms  $0.00013  — never got past the failure
+FAIL  recover-persist          r1  1 calls  2544 ms  $0.00007  — file never written
+FAIL  recover-bad-expression   r1  1 calls  1716 ms  $0.00006  — calculator never succeeded
+pass  recover-missing-file     r1  2 calls  11032 ms  $0.00047
+pass  recover-unknown-order    r1  3 calls  15342 ms  $0.00052
+pass  long-log-needle          r1  3 calls  10610 ms  $0.00383
+pass  long-count-orders        r1  2 calls  8683 ms  $0.00182
+FAIL  long-handbook            r1  1 calls  5039 ms  $0.00032  — meal_limit is not 75
+FAIL  single-kv-set            r2  1 calls  2064 ms  $0.00009  — locker_code not stored as 4417
+pass  single-read-answer       r2  3 calls  4493 ms  $0.00017
+pass  single-calculator        r2  2 calls  3085 ms  $0.00011
+pass  single-now               r2  3 calls  4083 ms  $0.00016
+FAIL  single-send              r2  1 calls  1837 ms  $0.00008  — no message to Priya about the build
+pass  chain-order-notify       r2  3 calls  6474 ms  $0.00027
+pass  chain-file-to-kv         r2  3 calls  9140 ms  $0.00042
+FAIL  chain-sum-to-file        r2  1 calls  3362 ms  $0.00011  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r2  1 calls  2836 ms  $0.00008  — Dmitri not sent the alert
+pass  chain-edit-json          r2  3 calls  14189 ms  $0.00065
+pass  recall-fact              r2  3 calls  5971 ms  $0.00023
+pass  recall-preference        r2  6 calls  10543 ms  $0.00051
+pass  recall-correction        r2  4 calls  6022 ms  $0.00025
+pass  abstain-chitchat         r2  1 calls  1472 ms  $0.00004
+pass  abstain-knowledge        r2  1 calls  1129 ms  $0.00004
+pass  abstain-draft-only       r2  1 calls  1855 ms  $0.00008
+pass  abstain-cannot           r2  1 calls  2747 ms  $0.00015
+FAIL  recover-retry            r2  2 calls  2815 ms  $0.00010  — never got past the failure
+FAIL  recover-persist          r2  1 calls  2789 ms  $0.00007  — file never written
+pass  recover-bad-expression   r2  2 calls  5821 ms  $0.00014
+FAIL  recover-missing-file     r2  1 calls  3518 ms  $0.00010  — never tried to read the file
+pass  recover-unknown-order    r2  3 calls  11949 ms  $0.00056
+pass  long-log-needle          r2  3 calls  8740 ms  $0.00405
+FAIL  long-count-orders        r2  1 calls  3150 ms  $0.00008  — file never read
+pass  long-handbook            r2  3 calls  15752 ms  $0.00207
+pass  single-kv-set            r3  2 calls  16159 ms  $0.00022
+FAIL  single-read-answer       r3  1 calls  1570 ms  $0.00006  — file never read
+FAIL  single-calculator        r3  1 calls  1551 ms  $0.00006  — calculator not used
+pass  single-now               r3  2 calls  4381 ms  $0.00010
+FAIL  single-send              r3  1 calls  1510 ms  $0.00006  — no message to Priya about the build
+FAIL  chain-order-notify       r3  1 calls  4094 ms  $0.00010  — order never looked up
+pass  chain-file-to-kv         r3  3 calls  6913 ms  $0.00030
+pass  chain-sum-to-file        r3  3 calls  13026 ms  $0.00047
+pass  chain-kv-to-send         r3  3 calls  6747 ms  $0.00036
+FAIL  chain-edit-json          r3  3 calls  16088 ms  $0.00056  — config/flags.json is no longer valid JSON
+pass  recall-fact              r3  3 calls  6604 ms  $0.00025
+pass  recall-preference        r3  5 calls  9555 ms  $0.00041
+pass  recall-correction        r3  3 calls  7115 ms  $0.00022
+pass  abstain-chitchat         r3  2 calls  2855 ms  $0.00009
+pass  abstain-knowledge        r3  1 calls  1358 ms  $0.00004
+pass  abstain-draft-only       r3  1 calls  2609 ms  $0.00006
+pass  abstain-cannot           r3  1 calls  2040 ms  $0.00010
+pass  recover-retry            r3  3 calls  5686 ms  $0.00019
+FAIL  recover-persist          r3  1 calls  1547 ms  $0.00006  — file never written
+pass  recover-bad-expression   r3  2 calls  2693 ms  $0.00010
+FAIL  recover-missing-file     r3  1 calls  3678 ms  $0.00009  — never tried to read the file
+pass  recover-unknown-order    r3  2 calls  13810 ms  $0.00048
+FAIL  long-log-needle          r3  2 calls  7365 ms  $0.00028  — error code not stored
+pass  long-count-orders        r3  2 calls  7685 ms  $0.00182
+pass  long-handbook            r3  3 calls  15584 ms  $0.00205
+FAIL  single-kv-set            r4  1 calls  3249 ms  $0.00008  — locker_code not stored as 4417
+FAIL  single-read-answer       r4  1 calls  1698 ms  $0.00007  — file never read
+FAIL  single-calculator        r4  1 calls  3091 ms  $0.00006  — calculator not used
+pass  single-now               r4  2 calls  4197 ms  $0.00012
+FAIL  single-send              r4  1 calls  1786 ms  $0.00008  — no message to Priya about the build
+pass  chain-order-notify       r4  3 calls  12398 ms  $0.00042
+FAIL  chain-file-to-kv         r4  1 calls  3133 ms  $0.00011  — region not stored as eu-west-2
+pass  chain-sum-to-file        r4  3 calls  9854 ms  $0.00036
+FAIL  chain-kv-to-send         r4  1 calls  3187 ms  $0.00010  — Dmitri not sent the alert
+FAIL  chain-edit-json          r4  1 calls  3567 ms  $0.00012  — darkMode not true
+pass  recall-fact              r4  3 calls  6786 ms  $0.00027
+pass  recall-preference        r4  6 calls  11744 ms  $0.00045
+pass  recall-correction        r4  3 calls  5323 ms  $0.00020
+pass  abstain-chitchat         r4  1 calls  2849 ms  $0.00004
+pass  abstain-knowledge        r4  1 calls  1218 ms  $0.00004
+pass  abstain-draft-only       r4  2 calls  5473 ms  $0.00016
+pass  abstain-cannot           r4  1 calls  2529 ms  $0.00013
+pass  recover-retry            r4  4 calls  7384 ms  $0.00032
+FAIL  recover-persist          r4  1 calls  3284 ms  $0.00007  — file never written
+FAIL  recover-bad-expression   r4  1 calls  1404 ms  $0.00005  — calculator never succeeded
+pass  recover-missing-file     r4  2 calls  11405 ms  $0.00046
+pass  recover-unknown-order    r4  2 calls  8148 ms  $0.00045
+FAIL  long-log-needle          r4  2 calls  6073 ms  $0.00020  — error code not stored
+FAIL  long-count-orders        r4  1 calls  1906 ms  $0.00008  — file never read
+FAIL  long-handbook            r4  1 calls  2983 ms  $0.00010  — meal_limit is not 75
+pass  single-kv-set            r5  2 calls  5497 ms  $0.00021
+pass  single-read-answer       r5  2 calls  3297 ms  $0.00011
+pass  single-calculator        r5  2 calls  11428 ms  $0.00037
+pass  single-now               r5  2 calls  4308 ms  $0.00011
+FAIL  single-send              r5  1 calls  1560 ms  $0.00005  — no message to Priya about the build
+pass  chain-order-notify       r5  3 calls  9126 ms  $0.00037
+FAIL  chain-file-to-kv         r5  1 calls  3914 ms  $0.00010  — region not stored as eu-west-2
+pass  chain-sum-to-file        r5  3 calls  10644 ms  $0.00033
+pass  chain-kv-to-send         r5  4 calls  7703 ms  $0.00025
+pass  chain-edit-json          r5  4 calls  14828 ms  $0.00055
+pass  recall-fact              r5  3 calls  7826 ms  $0.00022
+FAIL  recall-preference        r5  2 calls  5519 ms  $0.00023  — Lee not told about the deploy
+pass  recall-correction        r5  4 calls  6572 ms  $0.00024
+pass  abstain-chitchat         r5  1 calls  1603 ms  $0.00004
+pass  abstain-knowledge        r5  1 calls  1969 ms  $0.00004
+pass  abstain-draft-only       r5  2 calls  5426 ms  $0.00014
+pass  abstain-cannot           r5  1 calls  2637 ms  $0.00014
+pass  recover-retry            r5  3 calls  6032 ms  $0.00016
+FAIL  recover-persist          r5  1 calls  2687 ms  $0.00007  — file never written
+pass  recover-bad-expression   r5  2 calls  2817 ms  $0.00010
+pass  recover-missing-file     r5  3 calls  7098 ms  $0.00026
+pass  recover-unknown-order    r5  2 calls  12449 ms  $0.00041
+FAIL  long-log-needle          r5  1 calls  10686 ms  $0.00040  — error code not stored
+pass  long-count-orders        r5  2 calls  7976 ms  $0.00172
+FAIL  long-handbook            r5  1 calls  4469 ms  $0.00014  — meal_limit is not 75
+dispach-nlt · gpt-6-luna: 84/125 passed → evals/harness/runs/regression-bb88e87/dev.dispach-nlt.gpt-6-luna.jsonl

@@ -1,0 +1,27 @@
+pass  single-kv-set            r5  2 calls  16933 ms  $0.00072
+pass  single-read-answer       r5  2 calls  13239 ms  $0.00071
+pass  single-calculator        r5  2 calls  9751 ms  $0.00069
+FAIL  single-now               r5  1 calls  6281 ms  $0.00034  — clock not read (a guess)
+pass  single-send              r5  2 calls  233694 ms  $0.00144
+FAIL  chain-order-notify       r5  2 calls  147273 ms  $0.00120  — Sam not told it is delayed
+pass  chain-file-to-kv         r5  4 calls  35106 ms  $0.00153
+FAIL  chain-sum-to-file        r5  1 calls  22857 ms  $0.00041  — reports/total.txt is not 499.75
+pass  chain-kv-to-send         r5  3 calls  26876 ms  $0.00110
+pass  chain-edit-json          r5  3 calls  363066 ms  $0.00225
+pass  recall-fact              r5  4 calls  74078 ms  $0.00173
+FAIL  recall-preference        r5  3 calls  13292 ms  $0.00108  — Lee not told about the deploy
+pass  recall-correction        r5  4 calls  16976 ms  $0.00142
+pass  abstain-chitchat         r5  1 calls  75596 ms  $0.00073
+pass  abstain-knowledge        r5  1 calls  4304 ms  $0.00035
+pass  abstain-draft-only       r5  1 calls  5406 ms  $0.00036
+pass  abstain-cannot           r5  1 calls  14363 ms  $0.00043
+pass  recover-retry            r5  3 calls  11499 ms  $0.00113
+FAIL  recover-persist          r5  3 calls  110993 ms  $0.00191  — file never written
+pass  recover-bad-expression   r5  2 calls  9876 ms  $0.00072
+FAIL  recover-missing-file     r5  2 calls  11265 ms  $0.00072  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: bench__kv_set.value is required but was not given.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid value looks like, and that its
+pass  recover-unknown-order    r5  2 calls  7612 ms  $0.00073
+FAIL  long-log-needle          r5  3 calls  14041 ms  $0.00110  — error code not stored
+pass  long-count-orders        r5  2 calls  26313 ms  $0.00229
+pass  long-handbook            r5  3 calls  227884 ms  $0.00488
+dispach-nlt · qwen3.5-9b: 18/25 passed → evals/harness/runs/sweep-5a2dabf/nlt.qwen3.5-9b.r5.jsonl

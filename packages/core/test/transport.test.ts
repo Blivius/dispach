@@ -43,10 +43,13 @@ function textOf(chunks: ChatChunk[]): string {
 const REQUEST: ChatRequest = { model: "m", messages: [{ role: "user", content: "hi" }] }
 
 /** The JSON body one request produced, for asserting what does and does not reach the wire. */
-async function captureBody(over: Partial<ChatRequest>): Promise<Record<string, unknown>> {
+async function captureBody(
+    over: Partial<ChatRequest>,
+    baseUrl = "https://api.example.com/v1",
+): Promise<Record<string, unknown>> {
     let body: Record<string, unknown> = {}
     const provider = createChatCompletionsProvider({
-        baseUrl: "https://api.example.com/v1",
+        baseUrl,
         fetch: async (_url, init) => {
             body = JSON.parse(String(init?.body)) as Record<string, unknown>
             return sseResponse(["data: [DONE]\n\n"])
@@ -199,6 +202,37 @@ describe("request shape", () => {
         await drain(provider.chat(REQUEST, new AbortController().signal))
         expect("temperature" in body).toBe(false)
         expect("max_tokens" in body).toBe(false)
+    })
+})
+
+describe("an endpoint that keeps one system message", () => {
+    // Google's compat endpoint keeps only the last (measured 2026-11-28): unmerged, a Gemini agent
+    // lost its soul and, under NLT, its whole tool protocol, with nothing failing anywhere.
+    const messages: ChatRequest["messages"] = [
+        { role: "system", content: "soul" },
+        { role: "system", content: "tools" },
+        { role: "system", content: "config" },
+        { role: "user", content: "hi" },
+        { role: "system", content: "late" },
+        { role: "system", content: "later" },
+    ]
+    const roles = (body: Record<string, unknown>) =>
+        (body.messages as { role: string; content: string }[]).map((m) => `${m.role}:${m.content}`)
+
+    test("Google's endpoint gets each run of system messages as one, in place", async () => {
+        const body = await captureBody(
+            { messages },
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+        )
+        expect(roles(body)).toEqual([
+            "system:soul\n\ntools\n\nconfig",
+            "user:hi",
+            "system:late\n\nlater",
+        ])
+    })
+
+    test("every other endpoint gets them as they were", async () => {
+        expect(roles(await captureBody({ messages })).length).toBe(6)
     })
 })
 
@@ -730,6 +764,30 @@ describe("messages on the wire use wire names", () => {
         expect((body.messages as Record<string, unknown>[])[0]?.content).toBe(null)
     })
 
+    test("a call cut off mid-arguments goes back as valid JSON, so the endpoint does not refuse the request", async () => {
+        // Anthropic's compat endpoint 400s on unparseable `arguments`, which broke the repair step and
+        // every later turn of the session, since the cut call stays in its history.
+        const cut = '{"path": "notes/08 - Reparti.md", "content": "# Medico'
+        const { body } = await capture([delta("hi"), "data: [DONE]\n\n"], {
+            model: "m",
+            messages: [
+                {
+                    role: "assistant",
+                    content: "",
+                    toolCalls: [
+                        { id: "c1", name: "file_write", arguments: cut },
+                        { id: "c2", name: "now", arguments: '{"tz":"UTC"}' },
+                    ],
+                },
+            ],
+        })
+        const calls = (body.messages as { tool_calls: { function: { arguments: string } }[] }[])[0]
+            ?.tool_calls
+        expect(JSON.parse(calls?.[0]?.function.arguments ?? "")).toEqual({ raw: cut })
+        // A readable call is sent byte for byte.
+        expect(calls?.[1]?.function.arguments).toBe('{"tz":"UTC"}')
+    })
+
     test("a tool message names the call it answers", async () => {
         const { body } = await capture([delta("hi"), "data: [DONE]\n\n"], {
             model: "m",
@@ -871,5 +929,40 @@ describe("reasoning effort", () => {
             const body = await captureBody({ reasoningEffort: level })
             expect(body.reasoning_effort).toBe(level)
         }
+    })
+})
+
+describe("a connection that closes mid-reply", () => {
+    test("is model_stream_interrupted with a hint, never a bare TypeError the turn calls a bug", async () => {
+        // What undici raises when the socket closes under a streaming body (measured on Mistral via
+        // OpenRouter, 540 s into one reply): it reached the turn as `turn_failed: terminated`.
+        let sent = false
+        const provider = createChatCompletionsProvider({
+            baseUrl: "https://api.example.com/v1",
+            fetch: async () =>
+                new Response(
+                    // Pull-driven, so the first frame is read before the error: erroring in `start`
+                    // discards whatever was queued.
+                    new ReadableStream<Uint8Array>({
+                        pull(controller) {
+                            if (sent) return controller.error(new TypeError("terminated"))
+                            sent = true
+                            controller.enqueue(new TextEncoder().encode(delta("I'll look that up")))
+                        },
+                    }),
+                    { headers: { "content-type": "text/event-stream" } },
+                ),
+        })
+        const chunks: ChatChunk[] = []
+        let caught: unknown
+        try {
+            for await (const chunk of provider.chat(REQUEST, new AbortController().signal))
+                chunks.push(chunk)
+        } catch (error) {
+            caught = error
+        }
+        expect(textOf(chunks)).toBe("I'll look that up")
+        expect((caught as { code?: string }).code).toBe("model_stream_interrupted")
+        expect((caught as { hint?: string }).hint).toContain("not a fault in the agent")
     })
 })

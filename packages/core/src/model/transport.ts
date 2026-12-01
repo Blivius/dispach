@@ -16,6 +16,8 @@ import type { ConfigSchema } from "../plugins/plugin.ts"
 import { ANTHROPIC_MESSAGES_API, ANTHROPIC_MESSAGES_TRANSPORT } from "./anthropic-messages.ts"
 import type { ModelCapabilities } from "./capabilities.ts"
 import { type ChatCompletionsConfig, createChatCompletionsProvider } from "./chat-completions.ts"
+import type { PlanCredentials } from "./chatgpt-plan.ts"
+import { OPENAI_RESPONSES_API, OPENAI_RESPONSES_TRANSPORT } from "./openai-responses.ts"
 import type { FetchLike, ModelProvider } from "./provider.ts"
 
 /** What a transport is handed to build one role's provider. */
@@ -32,6 +34,8 @@ export interface ModelTransportContext {
     readonly retry?: ChatCompletionsConfig["retry"]
     readonly onRetry?: NonNullable<ChatCompletionsConfig["onRetry"]>
     readonly onUsageUnsupported?: NonNullable<ChatCompletionsConfig["onUsageUnsupported"]>
+    /** The signed-in ChatGPT plan, when the host offers it (decision 18.3): only a local host does. */
+    readonly planCredentials?: PlanCredentials
 }
 
 export interface ModelTransport {
@@ -89,6 +93,7 @@ export const CHAT_COMPLETIONS_TRANSPORT: ModelTransport = {
 export const BUILT_IN_TRANSPORTS: ReadonlyMap<string, ModelTransport> = new Map([
     [DEFAULT_MODEL_API, CHAT_COMPLETIONS_TRANSPORT],
     [ANTHROPIC_MESSAGES_API, ANTHROPIC_MESSAGES_TRANSPORT],
+    [OPENAI_RESPONSES_API, OPENAI_RESPONSES_TRANSPORT],
 ])
 
 /**

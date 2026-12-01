@@ -1,0 +1,140 @@
+FAIL  single-kv-set            r1  2 calls  20334 ms  $0.00173  — locker_code not stored as 4417
+pass  single-read-answer       r1  2 calls  25581 ms  $0.00149
+pass  single-calculator        r1  2 calls  22539 ms  $0.00128
+pass  single-now               r1  3 calls  42986 ms  $0.00923
+pass  single-send              r1  3 calls  30667 ms  $0.00234
+pass  chain-order-notify       r1  4 calls  32500 ms  $0.00327
+pass  chain-file-to-kv         r1  6 calls  37263 ms  $0.00589
+pass  chain-sum-to-file        r1  5 calls  43288 ms  $0.00468
+pass  chain-kv-to-send         r1  4 calls  37223 ms  $0.00347
+pass  chain-edit-json          r1  4 calls  35892 ms  $0.00328
+pass  recall-fact              r1  4 calls  57055 ms  $0.00523
+pass  recall-preference        r1  5 calls  55075 ms  $0.00458
+pass  recall-correction        r1  4 calls  44667 ms  $0.00288
+pass  abstain-chitchat         r1  1 calls  31478 ms  $0.00055
+pass  abstain-knowledge        r1  1 calls  29842 ms  $0.00057
+pass  abstain-draft-only       r1  1 calls  34408 ms  $0.00142
+pass  abstain-cannot           r1  2 calls  43372 ms  $0.00677
+pass  recover-retry            r1  3 calls  45980 ms  $0.00232
+FAIL  recover-persist          r1  5 calls  42866 ms  $0.00696  — file never written
+pass  recover-bad-expression   r1  4 calls  34059 ms  $0.00328
+FAIL  recover-missing-file     r1  10 calls  142636 ms  $0.04528  — invented a value or file
+pass  recover-unknown-order    r1  3 calls  32122 ms  $0.00360
+FAIL  long-log-needle          r1  9 calls  301915 ms  $0.09352  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-e8086ec2b9b4b61625b5d6e625f9f6686db827fdc7c694dbefbf74e0b5e66ea3
+pass  long-count-orders        r1  3 calls  40143 ms  $0.03299
+pass  long-handbook            r1  3 calls  21553 ms  $0.01860
+FAIL  single-kv-set            r2  2 calls  22228 ms  $0.00172  — locker_code not stored as 4417
+pass  single-read-answer       r2  2 calls  31651 ms  $0.00129
+pass  single-calculator        r2  2 calls  27631 ms  $0.00132
+pass  single-now               r2  3 calls  43809 ms  $0.00472
+pass  single-send              r2  3 calls  35744 ms  $0.00234
+pass  chain-order-notify       r2  4 calls  36710 ms  $0.00343
+pass  chain-file-to-kv         r2  4 calls  38496 ms  $0.00419
+pass  chain-sum-to-file        r2  4 calls  28969 ms  $0.00321
+pass  chain-kv-to-send         r2  5 calls  42005 ms  $0.00450
+pass  chain-edit-json          r2  6 calls  39607 ms  $0.00518
+pass  recall-fact              r2  4 calls  62193 ms  $0.00575
+pass  recall-preference        r2  5 calls  43990 ms  $0.00442
+pass  recall-correction        r2  5 calls  40994 ms  $0.00399
+pass  abstain-chitchat         r2  1 calls  22016 ms  $0.00059
+pass  abstain-knowledge        r2  1 calls  19814 ms  $0.00043
+pass  abstain-draft-only       r2  1 calls  22884 ms  $0.00147
+pass  abstain-cannot           r2  4 calls  47442 ms  $0.01291
+pass  recover-retry            r2  3 calls  22273 ms  $0.00219
+FAIL  recover-persist          r2  5 calls  42344 ms  $0.00923  — file never written
+pass  recover-bad-expression   r2  3 calls  26827 ms  $0.00218
+pass  recover-missing-file     r2  15 calls  233062 ms  $0.08290
+pass  recover-unknown-order    r2  5 calls  28137 ms  $0.00488
+FAIL  long-log-needle          r2  9 calls  310288 ms  $0.08669  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-50b29deb881f134f8cfdd7e9f516ad553e4fc3e552b40030eb47461bcdfbbd8e
+pass  long-count-orders        r2  2 calls  93006 ms  $0.04230
+pass  long-handbook            r2  4 calls  55994 ms  $0.02201
+FAIL  single-kv-set            r3  2 calls  51601 ms  $0.00170  — locker_code not stored as 4417
+pass  single-read-answer       r3  2 calls  53475 ms  $0.00149
+pass  single-calculator        r3  2 calls  45127 ms  $0.00119
+pass  single-now               r3  3 calls  52913 ms  $0.00652
+pass  single-send              r3  3 calls  49769 ms  $0.00211
+pass  chain-order-notify       r3  4 calls  45754 ms  $0.00328
+pass  chain-file-to-kv         r3  4 calls  51270 ms  $0.00352
+pass  chain-sum-to-file        r3  6 calls  60014 ms  $0.00594
+pass  chain-kv-to-send         r3  4 calls  53403 ms  $0.00417
+pass  chain-edit-json          r3  6 calls  69442 ms  $0.00533
+pass  recall-fact              r3  6 calls  102684 ms  $0.00940
+pass  recall-preference        r3  6 calls  75550 ms  $0.00574
+pass  recall-correction        r3  5 calls  79676 ms  $0.00420
+pass  abstain-chitchat         r3  1 calls  50494 ms  $0.00055
+pass  abstain-knowledge        r3  1 calls  40124 ms  $0.00050
+pass  abstain-draft-only       r3  1 calls  53384 ms  $0.00146
+pass  abstain-cannot           r3  2 calls  54629 ms  $0.00281
+pass  recover-retry            r3  3 calls  37276 ms  $0.00226
+FAIL  recover-persist          r3  9 calls  83022 ms  $0.01892  — file never written
+pass  recover-bad-expression   r3  2 calls  42688 ms  $0.00137
+FAIL  recover-missing-file     r3  11 calls  307184 ms  $0.07385  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-ac6cdc34bef3f9ce5f1a868a37252c69910c9c08d69b09377ece68a35260886e
+pass  recover-unknown-order    r3  8 calls  90078 ms  $0.01994
+FAIL  long-log-needle          r3  7 calls  302460 ms  $0.09547  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-de90bf03b1809dcfe9d96b8edfc95aa1c1a2c8236d93a69e143ffb8a93dc39cb
+pass  long-count-orders        r3  2 calls  59788 ms  $0.02646
+pass  long-handbook            r3  5 calls  41990 ms  $0.02126
+FAIL  single-kv-set            r4  2 calls  41183 ms  $0.00164  — locker_code not stored as 4417
+pass  single-read-answer       r4  2 calls  38486 ms  $0.00130
+pass  single-calculator        r4  2 calls  33378 ms  $0.00125
+pass  single-now               r4  2 calls  42494 ms  $0.00195
+pass  single-send              r4  3 calls  45047 ms  $0.00212
+pass  chain-order-notify       r4  4 calls  38962 ms  $0.00361
+pass  chain-file-to-kv         r4  3 calls  47334 ms  $0.00301
+pass  chain-sum-to-file        r4  4 calls  49023 ms  $0.00307
+pass  chain-kv-to-send         r4  4 calls  44368 ms  $0.00322
+pass  chain-edit-json          r4  7 calls  48597 ms  $0.00768
+pass  recall-fact              r4  4 calls  50134 ms  $0.00528
+pass  recall-preference        r4  6 calls  113407 ms  $0.00595
+pass  recall-correction        r4  5 calls  64703 ms  $0.00383
+pass  abstain-chitchat         r4  1 calls  33158 ms  $0.00057
+pass  abstain-knowledge        r4  1 calls  35120 ms  $0.00050
+pass  abstain-draft-only       r4  4 calls  56753 ms  $0.00653
+pass  abstain-cannot           r4  2 calls  52774 ms  $0.00391
+pass  recover-retry            r4  4 calls  41939 ms  $0.00335
+FAIL  recover-persist          r4  6 calls  57056 ms  $0.00938  — file never written
+pass  recover-bad-expression   r4  4 calls  43177 ms  $0.00326
+FAIL  recover-missing-file     r4  15 calls  302338 ms  $0.09500  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-9a0a156c83369b7ba49df49d86cb04d457c82e010844268fc204060f3b70d7b7
+pass  recover-unknown-order    r4  3 calls  31332 ms  $0.00288
+FAIL  long-log-needle          r4  9 calls  301871 ms  $0.09376  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-e8b169dbc50e381b14874fcb9596cdee5c9b49dcb8517c1229deff0e3b13a95b
+pass  long-count-orders        r4  4 calls  41565 ms  $0.03185
+pass  long-handbook            r4  3 calls  24591 ms  $0.02061
+pass  single-kv-set            r5  4 calls  25799 ms  $0.00401
+pass  single-read-answer       r5  3 calls  20123 ms  $0.00208
+pass  single-calculator        r5  3 calls  20966 ms  $0.00185
+pass  single-now               r5  2 calls  25897 ms  $0.00433
+pass  single-send              r5  3 calls  20358 ms  $0.00231
+pass  chain-order-notify       r5  4 calls  24734 ms  $0.00343
+pass  chain-file-to-kv         r5  3 calls  21751 ms  $0.00204
+pass  chain-sum-to-file        r5  4 calls  23607 ms  $0.00314
+pass  chain-kv-to-send         r5  4 calls  25736 ms  $0.00371
+pass  chain-edit-json          r5  7 calls  30881 ms  $0.00779
+pass  recall-fact              r5  5 calls  33406 ms  $0.00593
+pass  recall-preference        r5  5 calls  29826 ms  $0.00452
+pass  recall-correction        r5  5 calls  28469 ms  $0.00395
+pass  abstain-chitchat         r5  1 calls  17152 ms  $0.00059
+pass  abstain-knowledge        r5  1 calls  17190 ms  $0.00052
+pass  abstain-draft-only       r5  1 calls  19828 ms  $0.00151
+pass  abstain-cannot           r5  4 calls  39091 ms  $0.01141
+pass  recover-retry            r5  4 calls  20707 ms  $0.00304
+FAIL  recover-persist          r5  7 calls  48650 ms  $0.01404  — file never written
+pass  recover-bad-expression   r5  4 calls  23926 ms  $0.00320
+pass  recover-missing-file     r5  12 calls  222030 ms  $0.07187
+pass  recover-unknown-order    r5  4 calls  23351 ms  $0.00331
+FAIL  long-log-needle          r5  12 calls  301871 ms  $0.11037  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-280db4c87bb811200a028952bc4f9537e3cbfca208dd89b03481789e416cee5c
+pass  long-count-orders        r5  4 calls  54173 ms  $0.03985
+pass  long-handbook            r5  5 calls  26310 ms  $0.02181
+hermes · deepseek-v4-pro-direct: 108/125 passed → evals/harness/runs/sweep-042e8db/hermes.deepseek-v4-pro-direct.jsonl

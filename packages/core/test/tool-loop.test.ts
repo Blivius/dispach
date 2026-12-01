@@ -533,7 +533,13 @@ describe("no progress", () => {
 /** One step's worth of native output: optional prose, plus complete tool calls. */
 interface NativeStep {
     readonly text?: string
-    readonly calls?: readonly { id: string; name: string; arguments: string }[]
+    readonly calls?: readonly {
+        id: string
+        name: string
+        arguments: string
+        /** Google's compat endpoint attaches this to a call (`extra_content`). */
+        extra?: Record<string, unknown>
+    }[]
     /** `finish_reason` on the last frame; omitted, the stream just ends. */
     readonly finish?: string
 }
@@ -552,7 +558,12 @@ function nativeSse(step: NativeStep): Response {
             for (const [index, call] of (step.calls ?? []).entries()) {
                 frame({
                     tool_calls: [
-                        { index, id: call.id, function: { name: call.name, arguments: "" } },
+                        {
+                            index,
+                            id: call.id,
+                            function: { name: call.name, arguments: "" },
+                            ...(call.extra === undefined ? {} : { extra_content: call.extra }),
+                        },
                     ],
                 })
                 for (const piece of call.arguments.match(/.{1,4}/gs) ?? []) {
@@ -576,7 +587,11 @@ interface WireMessage {
     role: string
     content: string | null
     tool_call_id?: string
-    tool_calls?: { id: string; function: { name: string; arguments: string } }[]
+    tool_calls?: {
+        id: string
+        function: { name: string; arguments: string }
+        extra_content?: Record<string, unknown>
+    }[]
 }
 
 async function runNative(
@@ -609,6 +624,20 @@ async function runNative(
 }
 
 describe("a native tool turn", () => {
+    test("a call's provider data goes back with it on the next step (Gemini's thought_signature)", async () => {
+        // Google's compat endpoint answers 400 on step 2 without it (gemini-4-hydrogen, 2026-11-28).
+        const signature = { google: { thought_signature: "sig-abc" } }
+        const { requests, runtime } = await runNative([
+            { calls: [{ id: "c1", name: "now", arguments: "{}", extra: signature }] },
+            { text: "Nine." },
+        ])
+        const replayed = requests[1]?.messages.find((m) => m.tool_calls !== undefined)
+        expect(replayed?.tool_calls?.[0]?.extra_content).toEqual(signature)
+        // And none is invented for a call that carried none.
+        expect(requests[0]?.messages.some((m) => m.tool_calls !== undefined)).toBe(false)
+        await runtime.stop()
+    })
+
     test("calls the tool, observes it, and replies", async () => {
         const { result, history, runtime } = await runNative([
             { text: "Let me check.", calls: [{ id: "c1", name: "now", arguments: "{}" }] },

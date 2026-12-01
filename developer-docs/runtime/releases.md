@@ -5,8 +5,9 @@ you deploy a server or silo.
 
 | Release line | Intended use | Distribution |
 | --- | --- | --- |
-| `v0.2.x` stable | The current runtime | npm `latest`, GitHub Release, versioned and `latest` container tags (GHCR and Docker Hub), Homebrew |
-| `v0.x.y-pilot.N` | Evaluating work ahead of the next release | npm `next`, GitHub pre-release, exact-version container tag |
+| `vX.Y.Z` stable | The current runtime | npm `latest`, GitHub Release, versioned and `latest` container tags (GHCR and Docker Hub), Homebrew |
+| `x.y.z-canary.N` | Trying `development` ahead of the next release | npm `canary`, exact-version and `canary` container tags (GHCR and Docker Hub); no GitHub Release |
+| `v0.x.y-pilot.N` | Earlier pre-releases, 0.2.0 only | npm `next`, GitHub pre-release, exact-version container tag |
 
 Check [GitHub Releases](https://github.com/blivius/dispach/releases) for the latest version
 before installing.
@@ -27,7 +28,7 @@ docker pull ghcr.io/blivius/dispach:<version>
 ```
 
 A pre-release does not update the npm `latest` tag, the `latest` container tag, or the stable
-Homebrew formula. Do not use `next` as a production pin: it moves whenever a new pre-release is
+Homebrew formula. Do not use `canary` or `next` as a production pin: each moves whenever a new pre-release is
 published.
 
 ## The control plane
@@ -41,6 +42,6 @@ included in the published `dispach` npm package. Run it from a matching reposito
 the silo image to the same version.
 
 Pre-release APIs can change between revisions. Review the notes for each one and the `Unreleased`
-section of `CHANGELOG.md` before upgrading. In 0.2.x the multiplayer surfaces (rooms, stand-ins,
+section of `CHANGELOG.md` before upgrading. The multiplayer surfaces (rooms, stand-ins,
 team memory, peer ask) are experimental: on the HTTP API and the web console, and they may change
-within 0.2.x.
+in a minor release.

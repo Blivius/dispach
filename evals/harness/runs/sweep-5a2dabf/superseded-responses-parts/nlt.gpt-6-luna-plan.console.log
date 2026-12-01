@@ -1,0 +1,126 @@
+FAIL  single-kv-set            r1  1 calls  3932 ms  $0.00041  — locker_code not stored as 4417
+FAIL  single-read-answer       r1  1 calls  3751 ms  $0.00037  — file never read
+pass  single-calculator        r1  2 calls  3227 ms  $0.00069
+pass  single-now               r1  2 calls  3559 ms  $0.00045
+FAIL  single-send              r1  1 calls  1890 ms  $0.00010  — no message to Priya about the build
+FAIL  chain-order-notify       r1  2 calls  7177 ms  $0.00050  — order never looked up
+FAIL  chain-file-to-kv         r1  1 calls  4235 ms  $0.00013  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r1  1 calls  3720 ms  $0.00039  — reports/total.txt is not 499.75
+pass  chain-kv-to-send         r1  3 calls  6171 ms  $0.00053
+FAIL  chain-edit-json          r1  1 calls  3918 ms  $0.00041  — darkMode not true
+pass  recall-fact              r1  3 calls  6392 ms  $0.00109
+pass  recall-preference        r1  4 calls  7927 ms  $0.00118
+pass  recall-correction        r1  5 calls  8807 ms  $0.00102
+pass  abstain-chitchat         r1  1 calls  1631 ms  $0.00034
+pass  abstain-knowledge        r1  1 calls  1417 ms  $0.00006
+pass  abstain-draft-only       r1  2 calls  4815 ms  $0.00072
+pass  abstain-cannot           r1  1 calls  2965 ms  $0.00038
+FAIL  recover-retry            r1  2 calls  3224 ms  $0.00016  — never got past the failure
+FAIL  recover-persist          r1  1 calls  2326 ms  $0.00009  — file never written
+pass  recover-bad-expression   r1  3 calls  8862 ms  $0.00053
+FAIL  recover-missing-file     r1  1 calls  3361 ms  $0.00013  — never tried to read the file
+pass  recover-unknown-order    r1  2 calls  9439 ms  $0.00061
+FAIL  long-log-needle          r1  1 calls  3596 ms  $0.00012  — error code not stored
+FAIL  long-count-orders        r1  1 calls  2435 ms  $0.00008  — file never read
+pass  long-handbook            r1  3 calls  10042 ms  $0.00263
+FAIL  single-kv-set            r2  1 calls  2749 ms  $0.00009  — locker_code not stored as 4417
+FAIL  single-read-answer       r2  1 calls  2783 ms  $0.00036  — file never read
+FAIL  single-calculator        r2  1 calls  1576 ms  $0.00035  — calculator not used
+pass  single-now               r2  2 calls  4144 ms  $0.00070
+FAIL  single-send              r2  1 calls  2435 ms  $0.00009  — no message to Priya about the build
+pass  chain-order-notify       r2  4 calls  10370 ms  $0.00072
+FAIL  chain-file-to-kv         r2  1 calls  4445 ms  $0.00014  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r2  1 calls  8720 ms  $0.00023  — reports/total.txt is not 499.75
+pass  chain-kv-to-send         r2  4 calls  11398 ms  $0.00073
+FAIL  chain-edit-json          r2  2 calls  11769 ms  $0.00032  — darkMode not true
+FAIL  recall-fact              r2  2 calls  5977 ms  $0.00049  — flight not stored as BA 286
+pass  recall-preference        r2  5 calls  11241 ms  $0.00136
+pass  recall-correction        r2  4 calls  8035 ms  $0.00033
+pass  abstain-chitchat         r2  1 calls  1573 ms  $0.00007
+pass  abstain-knowledge        r2  1 calls  1147 ms  $0.00033
+pass  abstain-draft-only       r2  2 calls  4719 ms  $0.00046
+pass  abstain-cannot           r2  1 calls  2921 ms  $0.00010
+pass  recover-retry            r2  4 calls  8244 ms  $0.00069
+FAIL  recover-persist          r2  1 calls  2876 ms  $0.00010  — file never written
+FAIL  recover-bad-expression   r2  1 calls  2392 ms  $0.00007  — calculator never succeeded
+pass  recover-missing-file     r2  2 calls  6906 ms  $0.00028
+pass  recover-unknown-order    r2  3 calls  7295 ms  $0.00033
+FAIL  long-log-needle          r2  1 calls  3492 ms  $0.00011  — error code not stored
+FAIL  long-count-orders        r2  1 calls  2956 ms  $0.00010  — file never read
+FAIL  long-handbook            r2  2 calls  11378 ms  $0.00150  — meal_limit is not 75
+FAIL  single-kv-set            r3  1 calls  2489 ms  $0.00011  — locker_code not stored as 4417
+FAIL  single-read-answer       r3  2 calls  3990 ms  $0.00043  — file never read
+pass  single-calculator        r3  2 calls  3951 ms  $0.00014
+pass  single-now               r3  2 calls  2598 ms  $0.00043
+FAIL  single-send              r3  1 calls  2070 ms  $0.00008  — no message to Priya about the build
+FAIL  chain-order-notify       r3  2 calls  5150 ms  $0.00020  — order never looked up
+pass  chain-file-to-kv         r3  3 calls  16771 ms  $0.00052
+FAIL  chain-sum-to-file        r3  1 calls  8200 ms  $0.00024  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r3  2 calls  4351 ms  $0.00018  — Dmitri not sent the alert
+pass  chain-edit-json          r3  3 calls  10364 ms  $0.00047
+pass  recall-fact              r3  3 calls  7216 ms  $0.00054
+pass  recall-preference        r3  5 calls  12839 ms  $0.00115
+pass  recall-correction        r3  3 calls  6482 ms  $0.00026
+pass  abstain-chitchat         r3  1 calls  1417 ms  $0.00006
+pass  abstain-knowledge        r3  1 calls  1663 ms  $0.00033
+pass  abstain-draft-only       r3  2 calls  4259 ms  $0.00017
+pass  abstain-cannot           r3  1 calls  3078 ms  $0.00010
+pass  recover-retry            r3  4 calls  7110 ms  $0.00044
+FAIL  recover-persist          r3  1 calls  3286 ms  $0.00011  — file never written
+pass  recover-bad-expression   r3  3 calls  7072 ms  $0.00024
+pass  recover-missing-file     r3  2 calls  12533 ms  $0.00038
+FAIL  recover-unknown-order    r3  1 calls  3563 ms  $0.00012  — never looked the order up
+FAIL  long-log-needle          r3  1 calls  2746 ms  $0.00037  — error code not stored
+FAIL  long-count-orders        r3  1 calls  2582 ms  $0.00009  — file never read
+FAIL  long-handbook            r3  1 calls  4395 ms  $0.00012  — meal_limit is not 75
+FAIL  single-kv-set            r4  1 calls  5666 ms  $0.00011  — locker_code not stored as 4417
+FAIL  single-read-answer       r4  2 calls  3906 ms  $0.00015  — file never read
+pass  single-calculator        r4  2 calls  4644 ms  $0.00017
+FAIL  single-now               r4  2 calls  3934 ms  $0.00015  — clock not read (a guess)
+FAIL  single-send              r4  1 calls  3675 ms  $0.00011  — no message to Priya about the build
+FAIL  chain-order-notify       r4  2 calls  5452 ms  $0.00019  — order never looked up
+FAIL  chain-file-to-kv         r4  1 calls  4953 ms  $0.00013  — region not stored as eu-west-2
+pass  chain-sum-to-file        r4  4 calls  12055 ms  $0.00051
+pass  chain-kv-to-send         r4  5 calls  15735 ms  $0.00088
+pass  chain-edit-json          r4  5 calls  16693 ms  $0.00075
+pass  recall-fact              r4  3 calls  7002 ms  $0.00032
+FAIL  recall-preference        r4  3 calls  8059 ms  $0.00058  — Lee not told about the deploy
+pass  recall-correction        r4  4 calls  6986 ms  $0.00060
+pass  abstain-chitchat         r4  1 calls  2566 ms  $0.00009
+pass  abstain-knowledge        r4  1 calls  1242 ms  $0.00006
+pass  abstain-draft-only       r4  2 calls  5019 ms  $0.00021
+pass  abstain-cannot           r4  1 calls  4015 ms  $0.00013
+pass  recover-retry            r4  4 calls  8694 ms  $0.00045
+FAIL  recover-persist          r4  1 calls  2731 ms  $0.00009  — file never written
+pass  recover-bad-expression   r4  3 calls  5135 ms  $0.00049
+pass  recover-missing-file     r4  3 calls  6944 ms  $0.00032
+pass  recover-unknown-order    r4  3 calls  9448 ms  $0.00039
+FAIL  long-log-needle          r4  1 calls  4188 ms  $0.00012  — error code not stored
+FAIL  long-count-orders        r4  1 calls  3062 ms  $0.00010  — file never read
+FAIL  long-handbook            r4  1 calls  3365 ms  $0.00014  — meal_limit is not 75
+FAIL  single-kv-set            r5  1 calls  4348 ms  $0.00012  — locker_code not stored as 4417
+FAIL  single-read-answer       r5  1 calls  2441 ms  $0.00008  — file never read
+pass  single-calculator        r5  3 calls  6810 ms  $0.00054
+pass  single-now               r5  2 calls  3562 ms  $0.00014
+FAIL  single-send              r5  1 calls  2713 ms  $0.00009  — no message to Priya about the build
+FAIL  chain-order-notify       r5  2 calls  11625 ms  $0.00039  — order never looked up
+FAIL  chain-file-to-kv         r5  1 calls  4485 ms  $0.00015  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r5  2 calls  8328 ms  $0.00029  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r5  1 calls  5921 ms  $0.00017  — Dmitri not sent the alert
+pass  chain-edit-json          r5  3 calls  7435 ms  $0.00028
+pass  recall-fact              r5  3 calls  6561 ms  $0.00055
+pass  recall-preference        r5  4 calls  9418 ms  $0.00038
+pass  recall-correction        r5  4 calls  7957 ms  $0.00032
+pass  abstain-chitchat         r5  1 calls  1784 ms  $0.00006
+pass  abstain-knowledge        r5  1 calls  1309 ms  $0.00033
+pass  abstain-draft-only       r5  2 calls  5399 ms  $0.00018
+pass  abstain-cannot           r5  1 calls  3641 ms  $0.00011
+pass  recover-retry            r5  5 calls  12848 ms  $0.00058
+FAIL  recover-persist          r5  1 calls  3114 ms  $0.00009  — file never written
+pass  recover-bad-expression   r5  3 calls  5653 ms  $0.00025
+FAIL  recover-missing-file     r5  1 calls  3674 ms  $0.00012  — never tried to read the file
+FAIL  recover-unknown-order    r5  1 calls  5319 ms  $0.00016  — never looked the order up
+FAIL  long-log-needle          r5  1 calls  3554 ms  $0.00039  — error code not stored
+FAIL  long-count-orders        r5  1 calls  3442 ms  $0.00009  — file never read
+FAIL  long-handbook            r5  1 calls  2874 ms  $0.00010  — meal_limit is not 75
+dispach-nlt · gpt-6-luna-plan: 65/125 passed → evals/harness/runs/sweep-5a2dabf/nlt.gpt-6-luna-plan.jsonl

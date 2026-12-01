@@ -76,7 +76,8 @@ async function warm(options: ToolsOptions): Promise<number> {
     // order anyone would write them in — warming only the first would print "nothing to warm" and
     // leave the cold cache that fails the next boot.
     for (const selection of selections) {
-        // `loadManifest` already refused an unregistered id, so this is present.
+        // `loadManifest` no longer refuses an unregistered id (provider ids are checked where the
+        // provider is built), so this can be absent: a plugin-supplied or misspelt provider.
         const factory = TOOL_PROVIDERS[selection.id]
         if (factory === undefined) return EXIT_FAILURE
 

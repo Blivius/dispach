@@ -559,6 +559,43 @@ describe("observations and repairs", () => {
         })
     })
 
+    test("a structured call the endpoint sent unasked is read, and replayed as a block", () => {
+        // Mistral's API returns `tool_calls` with no `tools` in the request. Read as text only, this
+        // step was an empty reply and the turn ended with the call dropped and nothing reported.
+        const output: StepOutput = {
+            text: "",
+            calls: [
+                {
+                    id: "uRuYioxWL",
+                    name: "bench__read_file",
+                    arguments: '{"path": "notes/meeting.md", "lines": ["a", "b"]}',
+                },
+            ],
+        }
+        const parsed = nltDialect.parse(output)
+        expect(parsed.malformed).toBeUndefined()
+        expect(parsed.intents.map((intent) => intent.slug)).toEqual(["bench__read_file"])
+        expect(parsed.intents[0]?.args).toEqual({ path: "notes/meeting.md", lines: '["a","b"]' })
+        // The replay is the block the parse read, so the model sees the protocol it was taught.
+        expect(nltDialect.renderCall(output).content).toBe(
+            'ACTION: bench__read_file\npath: notes/meeting.md\nlines: ["a","b"]\nEND',
+        )
+    })
+
+    test("an unasked structured call whose arguments are not JSON earns the repair", () => {
+        const output: StepOutput = {
+            text: "",
+            calls: [{ id: "c1", name: "now", arguments: '{"tz": "UTC' }],
+        }
+        const parsed = nltDialect.parse(output)
+        expect(parsed.intents).toEqual([])
+        expect(parsed.malformed?.length).toBe(1)
+        // The repair follows this message, and an empty one is refused outright by Mistral's API.
+        expect(nltDialect.renderCall(output).content).toBe(
+            'ACTION: now\narguments: <<<\n{"tz": "UTC\n>>>\nEND',
+        )
+    })
+
     test("nothing is added to the request — the protocol is the text", () => {
         expect(nltDialect.requestTools([SPEC])).toBeUndefined()
     })
@@ -741,6 +778,27 @@ describe("a tool call in some other protocol's format", () => {
         // Matched on the bare `DSML` marker rather than its delimiters: those are full-width pipes,
         // and a pattern written with the ASCII one looks right and matches nothing — which it did.
         expect(parseNlt("<｜｜DSML｜｜Tool\ncommand: pwd\n/>").malformed?.length).toBe(1)
+    })
+
+    test("a call-start marker and a headless block count, and prose near them does not", () => {
+        // Both from deepseek-v4-pro in evals/groups; both were delivered as the reply before.
+        for (const text of [
+            '<##action_start##>\nTool: weather_get\nArguments: {"city": "Lisbon"}\n<##action_end##>',
+            "<|tool_call_begin|> weather_get",
+            "tools_load\ngroup: mail\nEND",
+            "I'll load the mail tools.\n\ntools_load\ngroup: mail\nEND",
+        ]) {
+            const parsed = parseNlt(text)
+            expect(parsed.intents).toEqual([])
+            expect(parsed.malformed?.length).toBe(1)
+        }
+        for (const text of [
+            "The meeting will end at five.\nNotes: none\nThe END",
+            "Marketing launched the <start> page.",
+            "Status: shipped\n\nend of report",
+        ]) {
+            expect(parseNlt(text).malformed).toBeUndefined()
+        }
     })
 
     test("a bare JSON call counts too", () => {

@@ -1,0 +1,154 @@
+08:56:03 [hermes] start gpt-oss-120b
+08:56:03 [openclaw] start gpt-oss-120b
+08:56:03 [nanobot] start gpt-oss-120b
+08:56:03 [zeroclaw] start gpt-oss-120b
+09:18:50 [zeroclaw] done  gpt-oss-120b exit 0 rows 125/125
+09:18:50 [zeroclaw] start deepseek-v4-pro-direct
+09:30:40 [nanobot] done  gpt-oss-120b exit 0 rows 125/125
+09:30:40 [nanobot] start deepseek-v4-pro-direct
+09:36:12 [openclaw] start deepseek-v4-pro-direct
+09:36:15 [hermes] start deepseek-v4-pro-direct
+09:36:18 [hermes] start qwen3.8-27b
+09:36:21 [nanobot] start qwen3.8-27b
+09:36:25 [zeroclaw] start qwen3.8-27b
+09:36:28 [nanobot] start nemotron-3.5-super
+09:36:31 [zeroclaw] start nemotron-3.5-super
+09:52:05 [zeroclaw] done  nemotron-3.5-super exit 0 rows 125/125
+09:52:12 [zeroclaw] start glm-5.3
+09:59:17 [zeroclaw] start kimi-k3.1-pro
+10:05:09 [hermes] start gpt-6.2-sol-plan
+10:05:09 [zeroclaw] start gpt-6.2-sol-plan
+10:09:59 [openclaw] start qwen3.8-27b
+10:10:03 [hermes] start nemotron-3.5-super
+10:10:06 [nanobot] start glm-5.3
+10:10:10 [nanobot] start kimi-k3.1-pro
+10:10:14 [zeroclaw] start gemini-4-hydrogen
+10:10:17 [zeroclaw] start haiku-5.5-direct
+10:17:33 [zeroclaw] done  haiku-5.5-direct exit 0 rows 125/125
+10:17:40 [zeroclaw] start sonnet-5.5-direct
+10:18:20 [hermes] start glm-5.3
+10:18:45 [zeroclaw] start opus-5.5-direct
+10:22:07 [zeroclaw] done  gpt-6.2-sol-plan exit 0 rows 125/125
+10:23:24 [zeroclaw] done  gemini-4-hydrogen exit 0 rows 125/125
+10:25:21 [zeroclaw] done  sonnet-5.5-direct exit 0 rows 125/125
+10:26:08 PAUSE: nanobot qwen3.8-27b hit a credit refusal; no new arms start. Rerun to resume.
+10:28:26 [zeroclaw] done  opus-5.5-direct exit 0 rows 125/125
+10:32:11 [hermes] start gpt-6.2-sol-plan
+10:32:12 [openclaw] start gpt-oss-120b
+10:32:16 [openclaw] start deepseek-v4-pro-direct
+10:32:19 [hermes] start deepseek-v4-pro-direct
+10:32:22 [nanobot] start deepseek-v4-pro-direct
+10:32:25 [openclaw] start qwen3.8-27b
+10:32:28 [hermes] start qwen3.8-27b
+10:32:32 [nanobot] start qwen3.8-27b
+10:32:35 [openclaw] start nemotron-3.5-super
+10:32:38 [hermes] start nemotron-3.5-super
+10:32:41 [openclaw] start glm-5.3
+10:32:45 [hermes] start glm-5.3
+10:32:48 [nanobot] start glm-5.3
+10:32:52 [hermes] start kimi-k3.1-pro
+10:32:55 [nanobot] start kimi-k3.1-pro
+10:32:59 [nanobot] start gemini-4-hydrogen
+10:33:04 [nanobot] start sonnet-5.5-direct
+10:33:24 PAUSE: openclaw gpt-oss-120b hit a credit refusal; no new arms start. Rerun to resume.
+10:51:35 [nanobot] done  qwen3.8-27b exit 0 rows 125/125
+10:51:48 [nanobot] done  kimi-k3.1-pro exit 0 rows 125/125
+10:51:59 [nanobot] done  glm-5.3 exit 0 rows 125/125
+10:52:00 [nanobot] done  gemini-4-hydrogen exit 0 rows 125/125
+10:52:32 [openclaw] done  gpt-oss-120b exit 143 rows 53/125
+10:52:32 [hermes] done  qwen3.8-27b exit 143 rows 41/125
+10:52:32 [openclaw] done  qwen3.8-27b exit 143 rows 51/125
+10:52:33 [hermes] done  nemotron-3.5-super exit 143 rows 41/125
+10:52:33 [openclaw] done  nemotron-3.5-super exit 143 rows 51/125
+10:52:33 [hermes] done  glm-5.3 exit 143 rows 40/125
+10:52:33 [openclaw] done  glm-5.3 exit 143 rows 50/125
+10:52:33 [hermes] done  kimi-k3.1-pro exit 143 rows 40/125
+10:53:52 [nanobot] done  sonnet-5.5-direct exit 0 rows 125/125
+10:54:14 [openclaw] start haiku-5.5-direct
+10:54:17 [hermes] start haiku-5.5-direct
+10:54:20 [openclaw] start sonnet-5.5-direct
+10:54:23 [hermes] start sonnet-5.5-direct
+10:54:26 [openclaw] start opus-5.5-direct
+10:54:29 [hermes] start opus-5.5-direct
+10:54:33 [nanobot] start opus-5.5-direct
+11:11:10 [hermes sol-watch] watching; resumes 107 min after a usage limit
+11:11:22 [openclaw] start gemini-4-hydrogen
+11:11:25 [hermes] start gemini-4-hydrogen
+11:11:28 [nanobot] start gemini-4-hydrogen
+11:11:31 [zeroclaw] start gemini-4-hydrogen
+11:11:35 [openclaw] start kimi-k3.1-pro
+11:11:38 [hermes] start kimi-k3.1-pro
+11:11:41 [nanobot] start kimi-k3.1-pro
+11:11:44 [zeroclaw] start kimi-k3.1-pro
+11:11:47 [openclaw] start glm-5.3
+11:11:51 [hermes] start glm-5.3
+11:11:54 [nanobot] start glm-5.3
+11:11:57 [zeroclaw] start glm-5.3
+11:12:01 [nanobot] start qwen3.8-27b
+11:23:54 [nanobot] done  opus-5.5-direct exit 0 rows 125/125
+11:34:03 [zeroclaw] done  gemini-4-hydrogen exit 0 rows 125/125
+11:37:12 [hermes] done  gpt-6.2-sol-plan exit 143 rows 85/125 — PAUSE: plan usage limit; rerun to resume
+11:37:17 [hermes sol-watch] PAUSE 1: usage limit at 85 rows; resuming at 13:24 UTC
+11:37:42 [hermes sol-watch] watching; resumes 107 min after a usage limit
+11:37:42 [hermes sol-watch] PAUSE 1: usage limit at 85 rows; resuming at 12:54 UTC (plan's resets_at + 2 min)
+11:49:00 [nanobot] start nemotron-3.5-super
+11:49:00 [nanobot] done  gemini-4-hydrogen exit 0 rows 125/125
+11:54:04 [zeroclaw] done  glm-5.3 exit 0 rows 125/125
+12:10:16 [openclaw] done  haiku-5.5-direct exit 0 rows 125/125
+12:11:07 [zeroclaw] done  kimi-k3.1-pro exit 0 rows 125/125
+12:13:44 [openclaw] done  sonnet-5.5-direct exit 0 rows 125/125
+12:15:54 [openclaw] done  opus-5.5-direct exit 0 rows 125/125
+12:16:51 [hermes] done  sonnet-5.5-direct exit 0 rows 125/125
+12:18:12 [hermes] done  haiku-5.5-direct exit 0 rows 125/125
+12:18:43 [hermes] done  opus-5.5-direct exit 0 rows 125/125
+12:38:58 pool done
+12:40:37 [hermes] done  gemini-4-hydrogen exit 0 rows 125/125
+12:40:44 [hermes] start qwen3.8-27b
+12:46:32 [openclaw] done  gemini-4-hydrogen exit 0 rows 125/125
+12:46:33 [openclaw] start qwen3.8-27b
+12:49:42 [nanobot] done  glm-5.3 exit 0 rows 125/125
+12:51:07 [nanobot] done  qwen3.8-27b exit 0 rows 125/125
+12:53:51 [hermes] done  glm-5.3 exit 0 rows 125/125
+12:53:56 [hermes] start nemotron-3.5-super
+12:54:07 [hermes sol-watch] resume r4: 15 task(s)
+13:01:24 [hermes sol-watch] r4 exit 0, 100 rows
+13:01:24 [hermes sol-watch] resume r5: 25 task(s)
+13:04:43 [nanobot] done  nemotron-3.5-super exit 0 rows 125/125
+13:12:43 [hermes sol-watch] r5 exit 0, 125 rows
+13:12:43 [hermes sol-watch] done 125/125
+13:13:34 [after-sweep] queued: waiting for the sweep's pool to exit
+13:13:36 [nanobot] done  kimi-k3.1-pro exit 0 rows 125/125
+13:18:22 [after-sweep] queued: waiting for the sweep's pool to exit
+13:31:08 [hermes] done  kimi-k3.1-pro exit 0 rows 125/125
+13:54:03 [hermes] done  nemotron-3.5-super exit 0 rows 125/125
+14:05:16 [openclaw] done  glm-5.3 exit 0 rows 125/125
+14:05:25 [openclaw] start nemotron-3.5-super
+14:28:27 [hermes] done  qwen3.8-27b exit 0 rows 125/125
+14:40:05 [openclaw] done  kimi-k3.1-pro exit 0 rows 125/125
+14:40:13 [openclaw] start gpt-oss-120b
+15:15:26 [openclaw] done  qwen3.8-27b exit 0 rows 125/125
+15:42:25 [openclaw] done  nemotron-3.5-super exit 0 rows 125/125
+16:07:10 [after-sweep] queued: waiting for the sweep's pool to exit
+16:33:22 [openclaw] done  gpt-oss-120b exit 0 rows 125/125
+16:33:34 pool done
+16:34:11 [after-sweep] starting hermes on qwen3.5-9b and gpt-oss-20b (headroom $5.15)
+16:34:11 [hermes] start qwen3.5-9b
+16:34:14 [hermes] start gpt-oss-20b
+17:36:49 [hermes] done  gpt-oss-20b exit 0 rows 125/125
+18:27:47 [hermes] done  qwen3.5-9b exit 0 rows 125/125
+18:27:49 pool done
+18:27:49 [after-sweep] hermes pool exit 0
+07:49:50 [nanobot] start qwen3.5-9b
+07:49:53 [zeroclaw] start qwen3.5-9b
+07:49:56 [openclaw] start qwen3.5-9b
+07:49:59 [nanobot] start gpt-oss-20b
+07:50:02 [zeroclaw] start gpt-oss-20b
+07:50:05 [openclaw] start gpt-oss-20b
+08:08:37 [zeroclaw] done  qwen3.5-9b exit 0 rows 125/125
+08:12:52 [zeroclaw] done  gpt-oss-20b exit 0 rows 125/125
+08:27:07 [nanobot] done  gpt-oss-20b exit 0 rows 125/125
+08:47:50 [openclaw] start qwen3.5-9b
+08:47:53 [openclaw] start gpt-oss-20b
+09:42:15 [openclaw] done  gpt-oss-20b exit 0 rows 125/125
+10:22:24 [openclaw] done  qwen3.5-9b exit 0 rows 125/125
+10:22:27 pool done

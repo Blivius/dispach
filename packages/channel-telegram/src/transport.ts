@@ -412,6 +412,10 @@ export function toInbound(message: TelegramMessage, text: string): RawInbound {
         ...(message.message_thread_id === undefined
             ? {}
             : { thread: String(message.message_thread_id) }),
+        // A group's other members read the reply, so the runtime treats it as a room for memory.
+        ...(message.chat.type === "group" || message.chat.type === "supergroup"
+            ? { group: true }
+            : {}),
         text,
         receivedAt: new Date(message.date * 1000).toISOString(),
     }

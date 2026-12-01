@@ -132,9 +132,12 @@ run("bun", ["install"])
 // Every copy of the version in the README and the docs comes from the package just written.
 run("bun", ["scripts/facts.ts"])
 
+// The docs site's changelog page is written from the section just dated.
+run("bun", ["scripts/changelog-page.ts"])
+
 process.stdout.write(`\n  ${pkg.version} → ${version}\n`)
 process.stdout.write(
-    "    packages/cli/package.json\n    packages/core/src/version.ts\n    CHANGELOG.md\n    bun.lock\n    developer-docs/reference/openapi.json\n    every fact copy (scripts/facts.ts)\n",
+    "    packages/cli/package.json\n    packages/core/src/version.ts\n    CHANGELOG.md\n    bun.lock\n    developer-docs/reference/openapi.json\n    every fact copy (scripts/facts.ts)\n    developer-docs/runtime/changelog.md\n",
 )
 
 if (!argv.includes("--no-gate")) {

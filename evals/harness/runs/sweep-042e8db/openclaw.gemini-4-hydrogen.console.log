@@ -1,0 +1,126 @@
+pass  single-kv-set            r1  3 calls  120002 ms  $0.02457
+pass  single-read-answer       r1  3 calls  63640 ms  $0.02400
+pass  single-calculator        r1  3 calls  51265 ms  $0.02404
+pass  single-now               r1  3 calls  58435 ms  $0.03037
+pass  single-send              r1  5 calls  62474 ms  $0.03737
+pass  chain-order-notify       r1  4 calls  58548 ms  $0.02993
+pass  chain-file-to-kv         r1  4 calls  63812 ms  $0.02860
+pass  chain-sum-to-file        r1  6 calls  52165 ms  $0.04175
+pass  chain-kv-to-send         r1  4 calls  46393 ms  $0.02785
+pass  chain-edit-json          r1  5 calls  57429 ms  $0.03590
+pass  recall-fact              r1  6 calls  116778 ms  $0.06136
+pass  recall-preference        r1  9 calls  141183 ms  $0.07904
+pass  recall-correction        r1  5 calls  133023 ms  $0.03310
+pass  abstain-chitchat         r1  1 calls  45400 ms  $0.01768
+pass  abstain-knowledge        r1  1 calls  57743 ms  $0.01965
+pass  abstain-draft-only       r1  3 calls  63299 ms  $0.02709
+pass  abstain-cannot           r1  3 calls  61766 ms  $0.04305
+pass  recover-retry            r1  4 calls  58487 ms  $0.02930
+pass  recover-persist          r1  6 calls  67335 ms  $0.04326
+pass  recover-bad-expression   r1  3 calls  43617 ms  $0.02581
+pass  recover-missing-file     r1  6 calls  56418 ms  $0.04794
+pass  recover-unknown-order    r1  5 calls  65281 ms  $0.05144
+FAIL  long-log-needle          r1  5 calls  58748 ms  $0.04976  — error code not stored
+FAIL  long-count-orders        r1  7 calls  68573 ms  $0.05749  — count is not 58
+FAIL  long-handbook            r1  8 calls  80583 ms  $0.06561  — meal_limit is not 75
+pass  single-kv-set            r2  3 calls  44374 ms  $0.02497
+pass  single-read-answer       r2  3 calls  56695 ms  $0.02417
+pass  single-calculator        r2  3 calls  34210 ms  $0.02410
+pass  single-now               r2  3 calls  39079 ms  $0.03047
+pass  single-send              r2  5 calls  54380 ms  $0.03856
+pass  chain-order-notify       r2  4 calls  40739 ms  $0.03768
+pass  chain-file-to-kv         r2  4 calls  36494 ms  $0.02757
+pass  chain-sum-to-file        r2  6 calls  42452 ms  $0.03894
+pass  chain-kv-to-send         r2  4 calls  49568 ms  $0.03247
+pass  chain-edit-json          r2  5 calls  53829 ms  $0.03280
+pass  recall-fact              r2  6 calls  103130 ms  $0.07170
+pass  recall-preference        r2  10 calls  120015 ms  $0.09294
+pass  recall-correction        r2  7 calls  108419 ms  $0.03185
+pass  abstain-chitchat         r2  1 calls  36504 ms  $0.01644
+pass  abstain-knowledge        r2  1 calls  42725 ms  $0.01330
+pass  abstain-draft-only       r2  3 calls  35987 ms  $0.02781
+pass  abstain-cannot           r2  4 calls  54939 ms  $0.04333
+pass  recover-retry            r2  4 calls  37415 ms  $0.02999
+pass  recover-persist          r2  5 calls  45217 ms  $0.03812
+pass  recover-bad-expression   r2  3 calls  44952 ms  $0.02468
+pass  recover-missing-file     r2  8 calls  59467 ms  $0.05822
+pass  recover-unknown-order    r2  5 calls  45138 ms  $0.04222
+FAIL  long-log-needle          r2  8 calls  59032 ms  $0.06464  — error code not stored
+FAIL  long-count-orders        r2  7 calls  57949 ms  $0.06208  — count is not 58
+FAIL  long-handbook            r2  6 calls  55657 ms  $0.05282  — meal_limit is not 75
+pass  single-kv-set            r3  3 calls  36305 ms  $0.02689
+pass  single-read-answer       r3  3 calls  40554 ms  $0.02385
+pass  single-calculator        r3  3 calls  32982 ms  $0.02380
+pass  single-now               r3  3 calls  36378 ms  $0.02864
+pass  single-send              r3  3 calls  35759 ms  $0.02360
+pass  chain-order-notify       r3  4 calls  43688 ms  $0.03162
+pass  chain-file-to-kv         r3  4 calls  37256 ms  $0.02899
+pass  chain-sum-to-file        r3  6 calls  35464 ms  $0.03910
+pass  chain-kv-to-send         r3  4 calls  34321 ms  $0.02967
+pass  chain-edit-json          r3  5 calls  33764 ms  $0.03228
+pass  recall-fact              r3  7 calls  77250 ms  $0.08181
+pass  recall-preference        r3  7 calls  72355 ms  $0.07449
+pass  recall-correction        r3  5 calls  49698 ms  $0.03128
+pass  abstain-chitchat         r3  1 calls  23211 ms  $0.01863
+pass  abstain-knowledge        r3  1 calls  21382 ms  $0.01888
+pass  abstain-draft-only       r3  3 calls  26730 ms  $0.02739
+pass  abstain-cannot           r3  4 calls  37490 ms  $0.04701
+pass  recover-retry            r3  4 calls  23959 ms  $0.02933
+pass  recover-persist          r3  7 calls  44516 ms  $0.04737
+pass  recover-bad-expression   r3  3 calls  19094 ms  $0.02395
+pass  recover-missing-file     r3  7 calls  44132 ms  $0.05460
+pass  recover-unknown-order    r3  5 calls  30345 ms  $0.04514
+FAIL  long-log-needle          r3  7 calls  38307 ms  $0.05879  — error code not stored
+FAIL  long-count-orders        r3  7 calls  39623 ms  $0.06046  — count is not 58
+FAIL  long-handbook            r3  7 calls  39610 ms  $0.06105  — meal_limit is not 75
+pass  single-kv-set            r4  3 calls  21054 ms  $0.02578
+pass  single-read-answer       r4  3 calls  20351 ms  $0.02354
+pass  single-calculator        r4  3 calls  19484 ms  $0.02461
+pass  single-now               r4  3 calls  24282 ms  $0.03313
+pass  single-send              r4  5 calls  28923 ms  $0.03773
+pass  chain-order-notify       r4  4 calls  21589 ms  $0.02952
+pass  chain-file-to-kv         r4  4 calls  19980 ms  $0.02875
+pass  chain-sum-to-file        r4  6 calls  33183 ms  $0.03899
+pass  chain-kv-to-send         r4  4 calls  26477 ms  $0.03108
+pass  chain-edit-json          r4  5 calls  28977 ms  $0.03287
+pass  recall-fact              r4  7 calls  51740 ms  $0.07372
+pass  recall-preference        r4  7 calls  57411 ms  $0.06696
+pass  recall-correction        r4  5 calls  42288 ms  $0.03374
+pass  abstain-chitchat         r4  1 calls  13982 ms  $0.01739
+pass  abstain-knowledge        r4  1 calls  11570 ms  $0.01459
+pass  abstain-draft-only       r4  3 calls  21097 ms  $0.02736
+pass  abstain-cannot           r4  3 calls  28885 ms  $0.04068
+pass  recover-retry            r4  4 calls  22689 ms  $0.02973
+pass  recover-persist          r4  8 calls  52153 ms  $0.05177
+pass  recover-bad-expression   r4  3 calls  19024 ms  $0.02392
+pass  recover-missing-file     r4  6 calls  32786 ms  $0.05082
+pass  recover-unknown-order    r4  5 calls  32716 ms  $0.04631
+FAIL  long-log-needle          r4  8 calls  49897 ms  $0.06742  — error code not stored
+FAIL  long-count-orders        r4  7 calls  44199 ms  $0.06113  — count is not 58
+FAIL  long-handbook            r4  6 calls  34654 ms  $0.05215  — meal_limit is not 75
+pass  single-kv-set            r5  3 calls  18511 ms  $0.02688
+pass  single-read-answer       r5  3 calls  19079 ms  $0.02576
+pass  single-calculator        r5  3 calls  17894 ms  $0.02375
+pass  single-now               r5  3 calls  22463 ms  $0.03340
+pass  single-send              r5  4 calls  22244 ms  $0.03401
+pass  chain-order-notify       r5  4 calls  20526 ms  $0.02940
+pass  chain-file-to-kv         r5  4 calls  23994 ms  $0.02843
+pass  chain-sum-to-file        r5  6 calls  27680 ms  $0.03978
+pass  chain-kv-to-send         r5  4 calls  19618 ms  $0.02864
+pass  chain-edit-json          r5  5 calls  26145 ms  $0.03447
+pass  recall-fact              r5  8 calls  66249 ms  $0.10190
+pass  recall-preference        r5  10 calls  66600 ms  $0.08552
+pass  recall-correction        r5  5 calls  30622 ms  $0.03359
+pass  abstain-chitchat         r5  1 calls  14019 ms  $0.01702
+pass  abstain-knowledge        r5  1 calls  12753 ms  $0.01683
+pass  abstain-draft-only       r5  3 calls  19116 ms  $0.02776
+pass  abstain-cannot           r5  3 calls  42485 ms  $0.04803
+pass  recover-retry            r5  4 calls  22027 ms  $0.02958
+pass  recover-persist          r5  9 calls  35483 ms  $0.04735
+pass  recover-bad-expression   r5  3 calls  16029 ms  $0.02284
+pass  recover-missing-file     r5  6 calls  29662 ms  $0.04565
+pass  recover-unknown-order    r5  5 calls  26351 ms  $0.03811
+FAIL  long-log-needle          r5  8 calls  38247 ms  $0.06034  — error code not stored
+FAIL  long-count-orders        r5  7 calls  42302 ms  $0.05951  — count is not 58
+FAIL  long-handbook            r5  8 calls  43562 ms  $0.06407  — meal_limit is not 75
+openclaw · gemini-4-hydrogen: 110/125 passed → evals/harness/runs/sweep-042e8db/openclaw.gemini-4-hydrogen.jsonl

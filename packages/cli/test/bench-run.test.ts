@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import type { ProxyRecord } from "../../../scripts/bench/proxy.ts"
-import { type Harness, MAX_RETRIES, rateLimited, runTask } from "../../../scripts/bench/run.ts"
+import {
+    type Harness,
+    MAX_RETRIES,
+    outOfCredit,
+    rateLimited,
+    runTask,
+} from "../../../scripts/bench/run.ts"
 import { TASKS } from "../../../scripts/bench/tasks.ts"
 import { createToolServer } from "../../../scripts/bench/tools-server.ts"
 import { loadRoster } from "../../../scripts/lib/roster.ts"
@@ -196,6 +202,55 @@ describe("bench runner", () => {
         expect(rateLimited([record(200)])).toBe(false)
         // An upstream the proxy could not reach is re-run, not scored.
         expect(rateLimited([record(0)])).toBe(true)
+        // Google's overload is noise; any other 503 is still scored.
+        const g = {
+            ...record(503),
+            responseTail: "This model is currently experiencing high demand.",
+        }
+        expect(rateLimited([g])).toBe(true)
+        expect(rateLimited([record(503)])).toBe(false)
+    })
+
+    test("a refusal for credit stops the arm instead of being scored", async () => {
+        const server = createToolServer({})
+        const refused = {
+            status: 402,
+            responseTail: '{"error":{"message":"Key limit exceeded (total limit).","code":402}}',
+        } as unknown as ProxyRecord
+        const log: ProxyRecord[] = []
+        const harness: Harness = {
+            name: "fake",
+            prepare: async () => {},
+            reset: async () => {},
+            async turn() {
+                log.push(refused)
+                return { reply: "", ok: false, detail: "402" }
+            },
+            close: async () => {},
+        }
+        const run = runTask({
+            harness,
+            model,
+            task,
+            repeat: 1,
+            server,
+            takeRecords: () => log.splice(0),
+            sleep: async () => {},
+        })
+        await expect(run).rejects.toThrow("refused for credit")
+    })
+
+    test("every wording of a refusal for credit is one, and OpenRouter's in-flight 402 is not", () => {
+        const tail = (status: number, text: string) =>
+            ({ status, responseTail: text }) as unknown as ProxyRecord
+        expect(outOfCredit([tail(402, "Key limit exceeded (total limit).")])).toBeDefined()
+        expect(
+            outOfCredit([tail(402, "This request requires more credits, or fewer max_tokens.")]),
+        ).toBeDefined()
+        expect(outOfCredit([tail(402, "Insufficient Balance")])).toBeDefined()
+        expect(outOfCredit([tail(400, "Your credit balance is too low")])).toBeDefined()
+        expect(outOfCredit([tail(402, '"reason":"in_flight_budget_exhausted"')])).toBeUndefined()
+        expect(outOfCredit([record(200), record(429)])).toBeUndefined()
     })
 
     test("every attempt starts from a reset harness, a re-run after a 429 included", async () => {

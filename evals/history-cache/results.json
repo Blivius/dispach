@@ -1,0 +1,5512 @@
+{
+  "model": "claude-haiku-5-5",
+  "date": "2026-11-28",
+  "prices": {
+    "input": 0.1,
+    "write": 0.125,
+    "read": 0.01,
+    "output": 0.5
+  },
+  "stepPlan": [
+    0,
+    2,
+    1,
+    3,
+    0,
+    12,
+    2,
+    1,
+    4,
+    0,
+    11,
+    2,
+    3,
+    1,
+    5
+  ],
+  "spentUsd": 0.637,
+  "maxMarkers": 4,
+  "maxPrompt": 92603,
+  "summary": {
+    "anthropic/base/after": {
+      "all": {
+        "calls": 62,
+        "prompt": 2869109,
+        "uncached": 154,
+        "read": 2698041,
+        "write": 170914,
+        "hit": 0.9403759146132127,
+        "usd": 0.04885605999999999
+      },
+      "firstCalls": {
+        "calls": 15,
+        "prompt": 583185,
+        "uncached": 60,
+        "read": 499420,
+        "write": 83705,
+        "hit": 0.8563663331532876,
+        "usd": 0.015583325
+      },
+      "repeats": 2
+    },
+    "anthropic/base/before": {
+      "all": {
+        "calls": 62,
+        "prompt": 2869109,
+        "uncached": 154,
+        "read": 2234811,
+        "write": 634144,
+        "hit": 0.7789216094613345,
+        "usd": 0.10212751
+      },
+      "firstCalls": {
+        "calls": 15,
+        "prompt": 583185,
+        "uncached": 60,
+        "read": 36190,
+        "write": 546935,
+        "hit": 0.062055779898317,
+        "usd": 0.068854775
+      },
+      "repeats": 2
+    },
+    "anthropic/skill/after": {
+      "all": {
+        "calls": 62,
+        "prompt": 2959523,
+        "uncached": 154,
+        "read": 2662956,
+        "write": 296413,
+        "hit": 0.8997922976101216,
+        "usd": 0.06419258500000002
+      },
+      "firstCalls": {
+        "calls": 15,
+        "prompt": 605184,
+        "uncached": 60,
+        "read": 395920,
+        "write": 209204,
+        "hit": 0.654214255499154,
+        "usd": 0.030235699999999997
+      },
+      "repeats": 2
+    },
+    "anthropic/skill/before": {
+      "all": {
+        "calls": 62,
+        "prompt": 2959523,
+        "uncached": 154,
+        "read": 2322588,
+        "write": 636781,
+        "hit": 0.7847845750818628,
+        "usd": 0.10333490500000002
+      },
+      "firstCalls": {
+        "calls": 15,
+        "prompt": 605184,
+        "uncached": 60,
+        "read": 55552,
+        "write": 549572,
+        "hit": 0.09179357021996616,
+        "usd": 0.06937802
+      },
+      "repeats": 2
+    }
+  },
+  "perTurn": {
+    "anthropic/base/before": [
+      {
+        "turn": 1,
+        "read": 0,
+        "write": 2932,
+        "uncached": 4
+      },
+      {
+        "turn": 2,
+        "read": 2585,
+        "write": 414,
+        "uncached": 4
+      },
+      {
+        "turn": 3,
+        "read": 2585,
+        "write": 4820,
+        "uncached": 4
+      },
+      {
+        "turn": 4,
+        "read": 2585,
+        "write": 7821,
+        "uncached": 4
+      },
+      {
+        "turn": 5,
+        "read": 2585,
+        "write": 12943,
+        "uncached": 4
+      },
+      {
+        "turn": 6,
+        "read": 2585,
+        "write": 13024,
+        "uncached": 4
+      },
+      {
+        "turn": 7,
+        "read": 2585,
+        "write": 35116,
+        "uncached": 4
+      },
+      {
+        "turn": 8,
+        "read": 2585,
+        "write": 36997,
+        "uncached": 4
+      },
+      {
+        "turn": 9,
+        "read": 2585,
+        "write": 38921,
+        "uncached": 4
+      },
+      {
+        "turn": 10,
+        "read": 2585,
+        "write": 47648,
+        "uncached": 4
+      },
+      {
+        "turn": 11,
+        "read": 2585,
+        "write": 47722,
+        "uncached": 4
+      },
+      {
+        "turn": 12,
+        "read": 2585,
+        "write": 69319,
+        "uncached": 4
+      },
+      {
+        "turn": 13,
+        "read": 2585,
+        "write": 72399,
+        "uncached": 4
+      },
+      {
+        "turn": 14,
+        "read": 2585,
+        "write": 77472,
+        "uncached": 4
+      },
+      {
+        "turn": 15,
+        "read": 2585,
+        "write": 79387,
+        "uncached": 4
+      }
+    ],
+    "anthropic/base/after": [
+      {
+        "turn": 1,
+        "read": 0,
+        "write": 2932,
+        "uncached": 4
+      },
+      {
+        "turn": 2,
+        "read": 2585,
+        "write": 414,
+        "uncached": 4
+      },
+      {
+        "turn": 3,
+        "read": 2891,
+        "write": 4514,
+        "uncached": 4
+      },
+      {
+        "turn": 4,
+        "read": 7299,
+        "write": 3107,
+        "uncached": 4
+      },
+      {
+        "turn": 5,
+        "read": 10302,
+        "write": 5226,
+        "uncached": 4
+      },
+      {
+        "turn": 6,
+        "read": 15418,
+        "write": 191,
+        "uncached": 4
+      },
+      {
+        "turn": 7,
+        "read": 15496,
+        "write": 22205,
+        "uncached": 4
+      },
+      {
+        "turn": 8,
+        "read": 37600,
+        "write": 1982,
+        "uncached": 4
+      },
+      {
+        "turn": 9,
+        "read": 39478,
+        "write": 2028,
+        "uncached": 4
+      },
+      {
+        "turn": 10,
+        "read": 41395,
+        "write": 8838,
+        "uncached": 4
+      },
+      {
+        "turn": 11,
+        "read": 50132,
+        "write": 175,
+        "uncached": 4
+      },
+      {
+        "turn": 12,
+        "read": 50192,
+        "write": 21712,
+        "uncached": 4
+      },
+      {
+        "turn": 13,
+        "read": 71798,
+        "write": 3186,
+        "uncached": 4
+      },
+      {
+        "turn": 14,
+        "read": 74877,
+        "write": 5180,
+        "uncached": 4
+      },
+      {
+        "turn": 15,
+        "read": 79957,
+        "write": 2015,
+        "uncached": 4
+      }
+    ],
+    "anthropic/skill/before": [
+      {
+        "turn": 1,
+        "read": 0,
+        "write": 4421,
+        "uncached": 4
+      },
+      {
+        "turn": 2,
+        "read": 3968,
+        "write": 520,
+        "uncached": 4
+      },
+      {
+        "turn": 3,
+        "read": 3968,
+        "write": 4926,
+        "uncached": 4
+      },
+      {
+        "turn": 4,
+        "read": 3968,
+        "write": 7871,
+        "uncached": 4
+      },
+      {
+        "turn": 5,
+        "read": 3968,
+        "write": 12993,
+        "uncached": 4
+      },
+      {
+        "turn": 6,
+        "read": 3968,
+        "write": 13074,
+        "uncached": 4
+      },
+      {
+        "turn": 7,
+        "read": 3968,
+        "write": 35222,
+        "uncached": 4
+      },
+      {
+        "turn": 8,
+        "read": 3968,
+        "write": 37103,
+        "uncached": 4
+      },
+      {
+        "turn": 9,
+        "read": 3968,
+        "write": 39027,
+        "uncached": 4
+      },
+      {
+        "turn": 10,
+        "read": 3968,
+        "write": 47698,
+        "uncached": 4
+      },
+      {
+        "turn": 11,
+        "read": 3968,
+        "write": 47772,
+        "uncached": 4
+      },
+      {
+        "turn": 12,
+        "read": 3968,
+        "write": 69369,
+        "uncached": 4
+      },
+      {
+        "turn": 13,
+        "read": 3968,
+        "write": 72505,
+        "uncached": 4
+      },
+      {
+        "turn": 14,
+        "read": 3968,
+        "write": 77578,
+        "uncached": 4
+      },
+      {
+        "turn": 15,
+        "read": 3968,
+        "write": 79493,
+        "uncached": 4
+      }
+    ],
+    "anthropic/skill/after": [
+      {
+        "turn": 1,
+        "read": 0,
+        "write": 4421,
+        "uncached": 4
+      },
+      {
+        "turn": 2,
+        "read": 3968,
+        "write": 520,
+        "uncached": 4
+      },
+      {
+        "turn": 3,
+        "read": 4380,
+        "write": 4514,
+        "uncached": 4
+      },
+      {
+        "turn": 4,
+        "read": 3968,
+        "write": 7871,
+        "uncached": 4
+      },
+      {
+        "turn": 5,
+        "read": 11735,
+        "write": 5226,
+        "uncached": 4
+      },
+      {
+        "turn": 6,
+        "read": 16851,
+        "write": 191,
+        "uncached": 4
+      },
+      {
+        "turn": 7,
+        "read": 8788,
+        "write": 30402,
+        "uncached": 4
+      },
+      {
+        "turn": 8,
+        "read": 39089,
+        "write": 1982,
+        "uncached": 4
+      },
+      {
+        "turn": 9,
+        "read": 40967,
+        "write": 2028,
+        "uncached": 4
+      },
+      {
+        "turn": 10,
+        "read": 2586,
+        "write": 49080,
+        "uncached": 4
+      },
+      {
+        "turn": 11,
+        "read": 51565,
+        "write": 175,
+        "uncached": 4
+      },
+      {
+        "turn": 12,
+        "read": 51625,
+        "write": 21712,
+        "uncached": 4
+      },
+      {
+        "turn": 13,
+        "read": 2586,
+        "write": 73887,
+        "uncached": 4
+      },
+      {
+        "turn": 14,
+        "read": 76366,
+        "write": 5180,
+        "uncached": 4
+      },
+      {
+        "turn": 15,
+        "read": 81446,
+        "write": 2015,
+        "uncached": 4
+      }
+    ]
+  },
+  "runs": [
+    {
+      "endpoint": "anthropic",
+      "variant": "base",
+      "arm": "before",
+      "repeat": 1,
+      "calls": [
+        {
+          "turn": 1,
+          "step": 0,
+          "prompt": 2936,
+          "uncached": 4,
+          "read": 0,
+          "write": 2932,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 2,
+          "step": 0,
+          "prompt": 3003,
+          "uncached": 4,
+          "read": 2585,
+          "write": 414,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 2,
+          "step": 1,
+          "prompt": 4853,
+          "uncached": 2,
+          "read": 2999,
+          "write": 1852,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 2,
+          "step": 2,
+          "prompt": 7337,
+          "uncached": 2,
+          "read": 4851,
+          "write": 2484,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 3,
+          "step": 0,
+          "prompt": 7409,
+          "uncached": 4,
+          "read": 2585,
+          "write": 4820,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 3,
+          "step": 1,
+          "prompt": 10342,
+          "uncached": 2,
+          "read": 7405,
+          "write": 2935,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 4,
+          "step": 0,
+          "prompt": 10410,
+          "uncached": 4,
+          "read": 2585,
+          "write": 7821,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 4,
+          "step": 1,
+          "prompt": 11009,
+          "uncached": 2,
+          "read": 10406,
+          "write": 601,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 4,
+          "step": 2,
+          "prompt": 13260,
+          "uncached": 2,
+          "read": 11007,
+          "write": 2251,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 4,
+          "step": 3,
+          "prompt": 15460,
+          "uncached": 2,
+          "read": 13258,
+          "write": 2200,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 5,
+          "step": 0,
+          "prompt": 15532,
+          "uncached": 4,
+          "read": 2585,
+          "write": 12943,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 0,
+          "prompt": 15613,
+          "uncached": 4,
+          "read": 2585,
+          "write": 13024,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 1,
+          "prompt": 18132,
+          "uncached": 2,
+          "read": 15609,
+          "write": 2521,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 2,
+          "prompt": 18612,
+          "uncached": 2,
+          "read": 18130,
+          "write": 480,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 3,
+          "prompt": 20479,
+          "uncached": 2,
+          "read": 18610,
+          "write": 1867,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 4,
+          "prompt": 23419,
+          "uncached": 2,
+          "read": 20477,
+          "write": 2940,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 5,
+          "prompt": 24369,
+          "uncached": 2,
+          "read": 23417,
+          "write": 950,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 6,
+          "prompt": 26617,
+          "uncached": 2,
+          "read": 24367,
+          "write": 2248,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 7,
+          "prompt": 29137,
+          "uncached": 2,
+          "read": 26615,
+          "write": 2520,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 8,
+          "prompt": 29625,
+          "uncached": 2,
+          "read": 29135,
+          "write": 488,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 9,
+          "prompt": 31494,
+          "uncached": 2,
+          "read": 29623,
+          "write": 1869,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 10,
+          "prompt": 34433,
+          "uncached": 2,
+          "read": 31492,
+          "write": 2939,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 11,
+          "prompt": 35383,
+          "uncached": 2,
+          "read": 34431,
+          "write": 950,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 12,
+          "prompt": 37633,
+          "uncached": 2,
+          "read": 35381,
+          "write": 2250,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 7,
+          "step": 0,
+          "prompt": 37705,
+          "uncached": 4,
+          "read": 2585,
+          "write": 35116,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 7,
+          "step": 1,
+          "prompt": 38367,
+          "uncached": 2,
+          "read": 37701,
+          "write": 664,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 7,
+          "step": 2,
+          "prompt": 39523,
+          "uncached": 2,
+          "read": 38365,
+          "write": 1156,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 8,
+          "step": 0,
+          "prompt": 39586,
+          "uncached": 4,
+          "read": 2585,
+          "write": 36997,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 8,
+          "step": 1,
+          "prompt": 41437,
+          "uncached": 2,
+          "read": 39582,
+          "write": 1853,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 0,
+          "prompt": 41510,
+          "uncached": 4,
+          "read": 2585,
+          "write": 38921,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 1,
+          "prompt": 44445,
+          "uncached": 2,
+          "read": 41506,
+          "write": 2937,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 2,
+          "prompt": 45395,
+          "uncached": 2,
+          "read": 44443,
+          "write": 950,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 3,
+          "prompt": 47649,
+          "uncached": 2,
+          "read": 45393,
+          "write": 2254,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 4,
+          "prompt": 50167,
+          "uncached": 2,
+          "read": 47647,
+          "write": 2518,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 10,
+          "step": 0,
+          "prompt": 50237,
+          "uncached": 4,
+          "read": 2585,
+          "write": 47648,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 0,
+          "prompt": 50311,
+          "uncached": 4,
+          "read": 2585,
+          "write": 47722,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 1,
+          "prompt": 52389,
+          "uncached": 2,
+          "read": 50307,
+          "write": 2080,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 2,
+          "prompt": 55309,
+          "uncached": 2,
+          "read": 52387,
+          "write": 2920,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 3,
+          "prompt": 56131,
+          "uncached": 2,
+          "read": 55307,
+          "write": 822,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 4,
+          "prompt": 57981,
+          "uncached": 2,
+          "read": 56129,
+          "write": 1850,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 5,
+          "prompt": 60472,
+          "uncached": 2,
+          "read": 57979,
+          "write": 2491,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 6,
+          "prompt": 61668,
+          "uncached": 2,
+          "read": 60470,
+          "write": 1196,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 7,
+          "prompt": 63746,
+          "uncached": 2,
+          "read": 61666,
+          "write": 2078,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 8,
+          "prompt": 66664,
+          "uncached": 2,
+          "read": 63744,
+          "write": 2918,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 9,
+          "prompt": 67486,
+          "uncached": 2,
+          "read": 66662,
+          "write": 822,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 10,
+          "prompt": 69335,
+          "uncached": 2,
+          "read": 67484,
+          "write": 1849,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 11,
+          "prompt": 71829,
+          "uncached": 2,
+          "read": 69333,
+          "write": 2494,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 12,
+          "step": 0,
+          "prompt": 71908,
+          "uncached": 4,
+          "read": 2585,
+          "write": 69319,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 12,
+          "step": 1,
+          "prompt": 74429,
+          "uncached": 2,
+          "read": 71904,
+          "write": 2523,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 12,
+          "step": 2,
+          "prompt": 74917,
+          "uncached": 2,
+          "read": 74427,
+          "write": 488,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 13,
+          "step": 0,
+          "prompt": 74988,
+          "uncached": 4,
+          "read": 2585,
+          "write": 72399,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 13,
+          "step": 1,
+          "prompt": 75650,
+          "uncached": 2,
+          "read": 74984,
+          "write": 664,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 13,
+          "step": 2,
+          "prompt": 76803,
+          "uncached": 2,
+          "read": 75648,
+          "write": 1153,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 13,
+          "step": 3,
+          "prompt": 79996,
+          "uncached": 2,
+          "read": 76801,
+          "write": 3193,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 14,
+          "step": 0,
+          "prompt": 80061,
+          "uncached": 4,
+          "read": 2585,
+          "write": 77472,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 14,
+          "step": 1,
+          "prompt": 81910,
+          "uncached": 2,
+          "read": 80057,
+          "write": 1851,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 0,
+          "prompt": 81976,
+          "uncached": 4,
+          "read": 2585,
+          "write": 79387,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 1,
+          "prompt": 84911,
+          "uncached": 2,
+          "read": 81972,
+          "write": 2937,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 2,
+          "prompt": 85861,
+          "uncached": 2,
+          "read": 84909,
+          "write": 950,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 3,
+          "prompt": 88114,
+          "uncached": 2,
+          "read": 85859,
+          "write": 2253,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 4,
+          "prompt": 90632,
+          "uncached": 2,
+          "read": 88112,
+          "write": 2518,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 5,
+          "prompt": 91114,
+          "uncached": 2,
+          "read": 90630,
+          "write": 482,
+          "output": 16,
+          "markers": 2
+        }
+      ]
+    },
+    {
+      "endpoint": "anthropic",
+      "variant": "base",
+      "arm": "after",
+      "repeat": 1,
+      "calls": [
+        {
+          "turn": 1,
+          "step": 0,
+          "prompt": 2936,
+          "uncached": 4,
+          "read": 0,
+          "write": 2932,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 2,
+          "step": 0,
+          "prompt": 3003,
+          "uncached": 4,
+          "read": 2585,
+          "write": 414,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 1,
+          "prompt": 4853,
+          "uncached": 2,
+          "read": 2999,
+          "write": 1852,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 2,
+          "prompt": 7337,
+          "uncached": 2,
+          "read": 4851,
+          "write": 2484,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 3,
+          "step": 0,
+          "prompt": 7409,
+          "uncached": 4,
+          "read": 2891,
+          "write": 4514,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 3,
+          "step": 1,
+          "prompt": 10342,
+          "uncached": 2,
+          "read": 7405,
+          "write": 2935,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 0,
+          "prompt": 10410,
+          "uncached": 4,
+          "read": 7299,
+          "write": 3107,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 1,
+          "prompt": 11009,
+          "uncached": 2,
+          "read": 10406,
+          "write": 601,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 2,
+          "prompt": 13260,
+          "uncached": 2,
+          "read": 11007,
+          "write": 2251,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 3,
+          "prompt": 15460,
+          "uncached": 2,
+          "read": 13258,
+          "write": 2200,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 5,
+          "step": 0,
+          "prompt": 15532,
+          "uncached": 4,
+          "read": 10302,
+          "write": 5226,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 0,
+          "prompt": 15613,
+          "uncached": 4,
+          "read": 15418,
+          "write": 191,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 1,
+          "prompt": 18132,
+          "uncached": 2,
+          "read": 15609,
+          "write": 2521,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 2,
+          "prompt": 18612,
+          "uncached": 2,
+          "read": 18130,
+          "write": 480,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 3,
+          "prompt": 20479,
+          "uncached": 2,
+          "read": 18610,
+          "write": 1867,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 4,
+          "prompt": 23419,
+          "uncached": 2,
+          "read": 20477,
+          "write": 2940,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 5,
+          "prompt": 24369,
+          "uncached": 2,
+          "read": 23417,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 6,
+          "prompt": 26617,
+          "uncached": 2,
+          "read": 24367,
+          "write": 2248,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 7,
+          "prompt": 29137,
+          "uncached": 2,
+          "read": 26615,
+          "write": 2520,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 8,
+          "prompt": 29625,
+          "uncached": 2,
+          "read": 29135,
+          "write": 488,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 9,
+          "prompt": 31494,
+          "uncached": 2,
+          "read": 29623,
+          "write": 1869,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 10,
+          "prompt": 34433,
+          "uncached": 2,
+          "read": 31492,
+          "write": 2939,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 11,
+          "prompt": 35383,
+          "uncached": 2,
+          "read": 34431,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 12,
+          "prompt": 37633,
+          "uncached": 2,
+          "read": 35381,
+          "write": 2250,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 0,
+          "prompt": 37705,
+          "uncached": 4,
+          "read": 15496,
+          "write": 22205,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 1,
+          "prompt": 38367,
+          "uncached": 2,
+          "read": 37701,
+          "write": 664,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 2,
+          "prompt": 39523,
+          "uncached": 2,
+          "read": 38365,
+          "write": 1156,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 8,
+          "step": 0,
+          "prompt": 39586,
+          "uncached": 4,
+          "read": 37600,
+          "write": 1982,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 8,
+          "step": 1,
+          "prompt": 41437,
+          "uncached": 2,
+          "read": 39582,
+          "write": 1853,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 0,
+          "prompt": 41510,
+          "uncached": 4,
+          "read": 39478,
+          "write": 2028,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 1,
+          "prompt": 44445,
+          "uncached": 2,
+          "read": 41506,
+          "write": 2937,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 2,
+          "prompt": 45395,
+          "uncached": 2,
+          "read": 44443,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 3,
+          "prompt": 47649,
+          "uncached": 2,
+          "read": 45393,
+          "write": 2254,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 4,
+          "prompt": 50167,
+          "uncached": 2,
+          "read": 47647,
+          "write": 2518,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 10,
+          "step": 0,
+          "prompt": 50237,
+          "uncached": 4,
+          "read": 41395,
+          "write": 8838,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 0,
+          "prompt": 50311,
+          "uncached": 4,
+          "read": 50132,
+          "write": 175,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 1,
+          "prompt": 52389,
+          "uncached": 2,
+          "read": 50307,
+          "write": 2080,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 2,
+          "prompt": 55309,
+          "uncached": 2,
+          "read": 52387,
+          "write": 2920,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 3,
+          "prompt": 56131,
+          "uncached": 2,
+          "read": 55307,
+          "write": 822,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 4,
+          "prompt": 57981,
+          "uncached": 2,
+          "read": 56129,
+          "write": 1850,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 5,
+          "prompt": 60472,
+          "uncached": 2,
+          "read": 57979,
+          "write": 2491,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 6,
+          "prompt": 61668,
+          "uncached": 2,
+          "read": 60470,
+          "write": 1196,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 7,
+          "prompt": 63746,
+          "uncached": 2,
+          "read": 61666,
+          "write": 2078,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 8,
+          "prompt": 66664,
+          "uncached": 2,
+          "read": 63744,
+          "write": 2918,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 9,
+          "prompt": 67486,
+          "uncached": 2,
+          "read": 66662,
+          "write": 822,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 10,
+          "prompt": 69335,
+          "uncached": 2,
+          "read": 67484,
+          "write": 1849,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 11,
+          "prompt": 71829,
+          "uncached": 2,
+          "read": 69333,
+          "write": 2494,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 0,
+          "prompt": 71908,
+          "uncached": 4,
+          "read": 50192,
+          "write": 21712,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 1,
+          "prompt": 74429,
+          "uncached": 2,
+          "read": 71904,
+          "write": 2523,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 2,
+          "prompt": 74917,
+          "uncached": 2,
+          "read": 74427,
+          "write": 488,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 0,
+          "prompt": 74988,
+          "uncached": 4,
+          "read": 71798,
+          "write": 3186,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 1,
+          "prompt": 75650,
+          "uncached": 2,
+          "read": 74984,
+          "write": 664,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 2,
+          "prompt": 76803,
+          "uncached": 2,
+          "read": 75648,
+          "write": 1153,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 3,
+          "prompt": 79996,
+          "uncached": 2,
+          "read": 76801,
+          "write": 3193,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 14,
+          "step": 0,
+          "prompt": 80061,
+          "uncached": 4,
+          "read": 74877,
+          "write": 5180,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 14,
+          "step": 1,
+          "prompt": 81910,
+          "uncached": 2,
+          "read": 80057,
+          "write": 1851,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 0,
+          "prompt": 81976,
+          "uncached": 4,
+          "read": 79957,
+          "write": 2015,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 1,
+          "prompt": 84911,
+          "uncached": 2,
+          "read": 81972,
+          "write": 2937,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 2,
+          "prompt": 85861,
+          "uncached": 2,
+          "read": 84909,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 3,
+          "prompt": 88114,
+          "uncached": 2,
+          "read": 85859,
+          "write": 2253,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 4,
+          "prompt": 90632,
+          "uncached": 2,
+          "read": 88112,
+          "write": 2518,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 5,
+          "prompt": 91114,
+          "uncached": 2,
+          "read": 90630,
+          "write": 482,
+          "output": 16,
+          "markers": 4
+        }
+      ]
+    },
+    {
+      "endpoint": "anthropic",
+      "variant": "skill",
+      "arm": "before",
+      "repeat": 1,
+      "calls": [
+        {
+          "turn": 1,
+          "step": 0,
+          "prompt": 4425,
+          "uncached": 4,
+          "read": 0,
+          "write": 4421,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 0,
+          "prompt": 4492,
+          "uncached": 4,
+          "read": 3968,
+          "write": 520,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 1,
+          "prompt": 6342,
+          "uncached": 2,
+          "read": 4488,
+          "write": 1852,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 2,
+          "prompt": 8826,
+          "uncached": 2,
+          "read": 6340,
+          "write": 2484,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 3,
+          "step": 0,
+          "prompt": 8898,
+          "uncached": 4,
+          "read": 3968,
+          "write": 4926,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 3,
+          "step": 1,
+          "prompt": 11831,
+          "uncached": 2,
+          "read": 8894,
+          "write": 2935,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 4,
+          "step": 0,
+          "prompt": 11843,
+          "uncached": 4,
+          "read": 3968,
+          "write": 7871,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 4,
+          "step": 1,
+          "prompt": 12442,
+          "uncached": 2,
+          "read": 11839,
+          "write": 601,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 4,
+          "step": 2,
+          "prompt": 14693,
+          "uncached": 2,
+          "read": 12440,
+          "write": 2251,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 4,
+          "step": 3,
+          "prompt": 16893,
+          "uncached": 2,
+          "read": 14691,
+          "write": 2200,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 5,
+          "step": 0,
+          "prompt": 16965,
+          "uncached": 4,
+          "read": 3968,
+          "write": 12993,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 0,
+          "prompt": 17046,
+          "uncached": 4,
+          "read": 3968,
+          "write": 13074,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 1,
+          "prompt": 19565,
+          "uncached": 2,
+          "read": 17042,
+          "write": 2521,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 2,
+          "prompt": 20045,
+          "uncached": 2,
+          "read": 19563,
+          "write": 480,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 3,
+          "prompt": 21912,
+          "uncached": 2,
+          "read": 20043,
+          "write": 1867,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 4,
+          "prompt": 24852,
+          "uncached": 2,
+          "read": 21910,
+          "write": 2940,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 5,
+          "prompt": 25802,
+          "uncached": 2,
+          "read": 24850,
+          "write": 950,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 6,
+          "prompt": 28050,
+          "uncached": 2,
+          "read": 25800,
+          "write": 2248,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 7,
+          "prompt": 30570,
+          "uncached": 2,
+          "read": 28048,
+          "write": 2520,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 8,
+          "prompt": 31058,
+          "uncached": 2,
+          "read": 30568,
+          "write": 488,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 9,
+          "prompt": 32927,
+          "uncached": 2,
+          "read": 31056,
+          "write": 1869,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 10,
+          "prompt": 35866,
+          "uncached": 2,
+          "read": 32925,
+          "write": 2939,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 11,
+          "prompt": 36816,
+          "uncached": 2,
+          "read": 35864,
+          "write": 950,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 12,
+          "prompt": 39066,
+          "uncached": 2,
+          "read": 36814,
+          "write": 2250,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 7,
+          "step": 0,
+          "prompt": 39194,
+          "uncached": 4,
+          "read": 3968,
+          "write": 35222,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 7,
+          "step": 1,
+          "prompt": 39856,
+          "uncached": 2,
+          "read": 39190,
+          "write": 664,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 7,
+          "step": 2,
+          "prompt": 41012,
+          "uncached": 2,
+          "read": 39854,
+          "write": 1156,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 8,
+          "step": 0,
+          "prompt": 41075,
+          "uncached": 4,
+          "read": 3968,
+          "write": 37103,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 8,
+          "step": 1,
+          "prompt": 42926,
+          "uncached": 2,
+          "read": 41071,
+          "write": 1853,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 0,
+          "prompt": 42999,
+          "uncached": 4,
+          "read": 3968,
+          "write": 39027,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 1,
+          "prompt": 45934,
+          "uncached": 2,
+          "read": 42995,
+          "write": 2937,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 2,
+          "prompt": 46884,
+          "uncached": 2,
+          "read": 45932,
+          "write": 950,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 3,
+          "prompt": 49138,
+          "uncached": 2,
+          "read": 46882,
+          "write": 2254,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 4,
+          "prompt": 51656,
+          "uncached": 2,
+          "read": 49136,
+          "write": 2518,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 10,
+          "step": 0,
+          "prompt": 51670,
+          "uncached": 4,
+          "read": 3968,
+          "write": 47698,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 0,
+          "prompt": 51744,
+          "uncached": 4,
+          "read": 3968,
+          "write": 47772,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 1,
+          "prompt": 53822,
+          "uncached": 2,
+          "read": 51740,
+          "write": 2080,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 2,
+          "prompt": 56742,
+          "uncached": 2,
+          "read": 53820,
+          "write": 2920,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 3,
+          "prompt": 57564,
+          "uncached": 2,
+          "read": 56740,
+          "write": 822,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 4,
+          "prompt": 59414,
+          "uncached": 2,
+          "read": 57562,
+          "write": 1850,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 5,
+          "prompt": 61905,
+          "uncached": 2,
+          "read": 59412,
+          "write": 2491,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 6,
+          "prompt": 63101,
+          "uncached": 2,
+          "read": 61903,
+          "write": 1196,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 7,
+          "prompt": 65179,
+          "uncached": 2,
+          "read": 63099,
+          "write": 2078,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 8,
+          "prompt": 68097,
+          "uncached": 2,
+          "read": 65177,
+          "write": 2918,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 9,
+          "prompt": 68919,
+          "uncached": 2,
+          "read": 68095,
+          "write": 822,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 10,
+          "prompt": 70768,
+          "uncached": 2,
+          "read": 68917,
+          "write": 1849,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 11,
+          "prompt": 73262,
+          "uncached": 2,
+          "read": 70766,
+          "write": 2494,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 12,
+          "step": 0,
+          "prompt": 73341,
+          "uncached": 4,
+          "read": 3968,
+          "write": 69369,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 12,
+          "step": 1,
+          "prompt": 75862,
+          "uncached": 2,
+          "read": 73337,
+          "write": 2523,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 12,
+          "step": 2,
+          "prompt": 76350,
+          "uncached": 2,
+          "read": 75860,
+          "write": 488,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 13,
+          "step": 0,
+          "prompt": 76477,
+          "uncached": 4,
+          "read": 3968,
+          "write": 72505,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 13,
+          "step": 1,
+          "prompt": 77139,
+          "uncached": 2,
+          "read": 76473,
+          "write": 664,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 13,
+          "step": 2,
+          "prompt": 78292,
+          "uncached": 2,
+          "read": 77137,
+          "write": 1153,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 13,
+          "step": 3,
+          "prompt": 81485,
+          "uncached": 2,
+          "read": 78290,
+          "write": 3193,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 14,
+          "step": 0,
+          "prompt": 81550,
+          "uncached": 4,
+          "read": 3968,
+          "write": 77578,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 14,
+          "step": 1,
+          "prompt": 83399,
+          "uncached": 2,
+          "read": 81546,
+          "write": 1851,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 0,
+          "prompt": 83465,
+          "uncached": 4,
+          "read": 3968,
+          "write": 79493,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 1,
+          "prompt": 86400,
+          "uncached": 2,
+          "read": 83461,
+          "write": 2937,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 2,
+          "prompt": 87350,
+          "uncached": 2,
+          "read": 86398,
+          "write": 950,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 3,
+          "prompt": 89603,
+          "uncached": 2,
+          "read": 87348,
+          "write": 2253,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 4,
+          "prompt": 92121,
+          "uncached": 2,
+          "read": 89601,
+          "write": 2518,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 5,
+          "prompt": 92603,
+          "uncached": 2,
+          "read": 92119,
+          "write": 482,
+          "output": 16,
+          "markers": 3
+        }
+      ]
+    },
+    {
+      "endpoint": "anthropic",
+      "variant": "skill",
+      "arm": "after",
+      "repeat": 1,
+      "calls": [
+        {
+          "turn": 1,
+          "step": 0,
+          "prompt": 4425,
+          "uncached": 4,
+          "read": 0,
+          "write": 4421,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 0,
+          "prompt": 4492,
+          "uncached": 4,
+          "read": 3968,
+          "write": 520,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 2,
+          "step": 1,
+          "prompt": 6342,
+          "uncached": 2,
+          "read": 4488,
+          "write": 1852,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 2,
+          "step": 2,
+          "prompt": 8826,
+          "uncached": 2,
+          "read": 6340,
+          "write": 2484,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 3,
+          "step": 0,
+          "prompt": 8898,
+          "uncached": 4,
+          "read": 4380,
+          "write": 4514,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 3,
+          "step": 1,
+          "prompt": 11831,
+          "uncached": 2,
+          "read": 8894,
+          "write": 2935,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 0,
+          "prompt": 11843,
+          "uncached": 4,
+          "read": 3968,
+          "write": 7871,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 1,
+          "prompt": 12442,
+          "uncached": 2,
+          "read": 11839,
+          "write": 601,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 2,
+          "prompt": 14693,
+          "uncached": 2,
+          "read": 12440,
+          "write": 2251,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 3,
+          "prompt": 16893,
+          "uncached": 2,
+          "read": 14691,
+          "write": 2200,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 5,
+          "step": 0,
+          "prompt": 16965,
+          "uncached": 4,
+          "read": 11735,
+          "write": 5226,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 0,
+          "prompt": 17046,
+          "uncached": 4,
+          "read": 16851,
+          "write": 191,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 1,
+          "prompt": 19565,
+          "uncached": 2,
+          "read": 17042,
+          "write": 2521,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 2,
+          "prompt": 20045,
+          "uncached": 2,
+          "read": 19563,
+          "write": 480,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 3,
+          "prompt": 21912,
+          "uncached": 2,
+          "read": 20043,
+          "write": 1867,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 4,
+          "prompt": 24852,
+          "uncached": 2,
+          "read": 21910,
+          "write": 2940,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 5,
+          "prompt": 25802,
+          "uncached": 2,
+          "read": 24850,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 6,
+          "prompt": 28050,
+          "uncached": 2,
+          "read": 25800,
+          "write": 2248,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 7,
+          "prompt": 30570,
+          "uncached": 2,
+          "read": 28048,
+          "write": 2520,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 8,
+          "prompt": 31058,
+          "uncached": 2,
+          "read": 30568,
+          "write": 488,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 9,
+          "prompt": 32927,
+          "uncached": 2,
+          "read": 31056,
+          "write": 1869,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 10,
+          "prompt": 35866,
+          "uncached": 2,
+          "read": 32925,
+          "write": 2939,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 11,
+          "prompt": 36816,
+          "uncached": 2,
+          "read": 35864,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 12,
+          "prompt": 39066,
+          "uncached": 2,
+          "read": 36814,
+          "write": 2250,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 0,
+          "prompt": 39194,
+          "uncached": 4,
+          "read": 8788,
+          "write": 30402,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 1,
+          "prompt": 39856,
+          "uncached": 2,
+          "read": 39190,
+          "write": 664,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 2,
+          "prompt": 41012,
+          "uncached": 2,
+          "read": 39854,
+          "write": 1156,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 8,
+          "step": 0,
+          "prompt": 41075,
+          "uncached": 4,
+          "read": 39089,
+          "write": 1982,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 8,
+          "step": 1,
+          "prompt": 42926,
+          "uncached": 2,
+          "read": 41071,
+          "write": 1853,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 0,
+          "prompt": 42999,
+          "uncached": 4,
+          "read": 40967,
+          "write": 2028,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 1,
+          "prompt": 45934,
+          "uncached": 2,
+          "read": 42995,
+          "write": 2937,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 2,
+          "prompt": 46884,
+          "uncached": 2,
+          "read": 45932,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 3,
+          "prompt": 49138,
+          "uncached": 2,
+          "read": 46882,
+          "write": 2254,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 4,
+          "prompt": 51656,
+          "uncached": 2,
+          "read": 49136,
+          "write": 2518,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 10,
+          "step": 0,
+          "prompt": 51670,
+          "uncached": 4,
+          "read": 2586,
+          "write": 49080,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 0,
+          "prompt": 51744,
+          "uncached": 4,
+          "read": 51565,
+          "write": 175,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 1,
+          "prompt": 53822,
+          "uncached": 2,
+          "read": 51740,
+          "write": 2080,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 2,
+          "prompt": 56742,
+          "uncached": 2,
+          "read": 53820,
+          "write": 2920,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 3,
+          "prompt": 57564,
+          "uncached": 2,
+          "read": 56740,
+          "write": 822,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 4,
+          "prompt": 59414,
+          "uncached": 2,
+          "read": 57562,
+          "write": 1850,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 5,
+          "prompt": 61905,
+          "uncached": 2,
+          "read": 59412,
+          "write": 2491,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 6,
+          "prompt": 63101,
+          "uncached": 2,
+          "read": 61903,
+          "write": 1196,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 7,
+          "prompt": 65179,
+          "uncached": 2,
+          "read": 63099,
+          "write": 2078,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 8,
+          "prompt": 68097,
+          "uncached": 2,
+          "read": 65177,
+          "write": 2918,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 9,
+          "prompt": 68919,
+          "uncached": 2,
+          "read": 68095,
+          "write": 822,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 10,
+          "prompt": 70768,
+          "uncached": 2,
+          "read": 68917,
+          "write": 1849,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 11,
+          "prompt": 73262,
+          "uncached": 2,
+          "read": 70766,
+          "write": 2494,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 0,
+          "prompt": 73341,
+          "uncached": 4,
+          "read": 51625,
+          "write": 21712,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 1,
+          "prompt": 75862,
+          "uncached": 2,
+          "read": 73337,
+          "write": 2523,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 2,
+          "prompt": 76350,
+          "uncached": 2,
+          "read": 75860,
+          "write": 488,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 0,
+          "prompt": 76477,
+          "uncached": 4,
+          "read": 2586,
+          "write": 73887,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 1,
+          "prompt": 77139,
+          "uncached": 2,
+          "read": 76473,
+          "write": 664,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 2,
+          "prompt": 78292,
+          "uncached": 2,
+          "read": 77137,
+          "write": 1153,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 3,
+          "prompt": 81485,
+          "uncached": 2,
+          "read": 78290,
+          "write": 3193,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 14,
+          "step": 0,
+          "prompt": 81550,
+          "uncached": 4,
+          "read": 76366,
+          "write": 5180,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 14,
+          "step": 1,
+          "prompt": 83399,
+          "uncached": 2,
+          "read": 81546,
+          "write": 1851,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 0,
+          "prompt": 83465,
+          "uncached": 4,
+          "read": 81446,
+          "write": 2015,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 1,
+          "prompt": 86400,
+          "uncached": 2,
+          "read": 83461,
+          "write": 2937,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 2,
+          "prompt": 87350,
+          "uncached": 2,
+          "read": 86398,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 3,
+          "prompt": 89603,
+          "uncached": 2,
+          "read": 87348,
+          "write": 2253,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 4,
+          "prompt": 92121,
+          "uncached": 2,
+          "read": 89601,
+          "write": 2518,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 5,
+          "prompt": 92603,
+          "uncached": 2,
+          "read": 92119,
+          "write": 482,
+          "output": 16,
+          "markers": 4
+        }
+      ]
+    },
+    {
+      "endpoint": "anthropic",
+      "variant": "base",
+      "arm": "before",
+      "repeat": 2,
+      "calls": [
+        {
+          "turn": 1,
+          "step": 0,
+          "prompt": 2936,
+          "uncached": 4,
+          "read": 0,
+          "write": 2932,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 2,
+          "step": 0,
+          "prompt": 3003,
+          "uncached": 4,
+          "read": 2585,
+          "write": 414,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 2,
+          "step": 1,
+          "prompt": 4853,
+          "uncached": 2,
+          "read": 2999,
+          "write": 1852,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 2,
+          "step": 2,
+          "prompt": 7337,
+          "uncached": 2,
+          "read": 4851,
+          "write": 2484,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 3,
+          "step": 0,
+          "prompt": 7409,
+          "uncached": 4,
+          "read": 2585,
+          "write": 4820,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 3,
+          "step": 1,
+          "prompt": 10342,
+          "uncached": 2,
+          "read": 7405,
+          "write": 2935,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 4,
+          "step": 0,
+          "prompt": 10410,
+          "uncached": 4,
+          "read": 2585,
+          "write": 7821,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 4,
+          "step": 1,
+          "prompt": 11009,
+          "uncached": 2,
+          "read": 10406,
+          "write": 601,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 4,
+          "step": 2,
+          "prompt": 13260,
+          "uncached": 2,
+          "read": 11007,
+          "write": 2251,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 4,
+          "step": 3,
+          "prompt": 15460,
+          "uncached": 2,
+          "read": 13258,
+          "write": 2200,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 5,
+          "step": 0,
+          "prompt": 15532,
+          "uncached": 4,
+          "read": 2585,
+          "write": 12943,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 0,
+          "prompt": 15613,
+          "uncached": 4,
+          "read": 2585,
+          "write": 13024,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 1,
+          "prompt": 18132,
+          "uncached": 2,
+          "read": 15609,
+          "write": 2521,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 2,
+          "prompt": 18612,
+          "uncached": 2,
+          "read": 18130,
+          "write": 480,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 3,
+          "prompt": 20479,
+          "uncached": 2,
+          "read": 18610,
+          "write": 1867,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 4,
+          "prompt": 23419,
+          "uncached": 2,
+          "read": 20477,
+          "write": 2940,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 5,
+          "prompt": 24369,
+          "uncached": 2,
+          "read": 23417,
+          "write": 950,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 6,
+          "prompt": 26617,
+          "uncached": 2,
+          "read": 24367,
+          "write": 2248,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 7,
+          "prompt": 29137,
+          "uncached": 2,
+          "read": 26615,
+          "write": 2520,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 8,
+          "prompt": 29625,
+          "uncached": 2,
+          "read": 29135,
+          "write": 488,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 9,
+          "prompt": 31494,
+          "uncached": 2,
+          "read": 29623,
+          "write": 1869,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 10,
+          "prompt": 34433,
+          "uncached": 2,
+          "read": 31492,
+          "write": 2939,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 11,
+          "prompt": 35383,
+          "uncached": 2,
+          "read": 34431,
+          "write": 950,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 6,
+          "step": 12,
+          "prompt": 37633,
+          "uncached": 2,
+          "read": 35381,
+          "write": 2250,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 7,
+          "step": 0,
+          "prompt": 37705,
+          "uncached": 4,
+          "read": 2585,
+          "write": 35116,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 7,
+          "step": 1,
+          "prompt": 38367,
+          "uncached": 2,
+          "read": 37701,
+          "write": 664,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 7,
+          "step": 2,
+          "prompt": 39523,
+          "uncached": 2,
+          "read": 38365,
+          "write": 1156,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 8,
+          "step": 0,
+          "prompt": 39586,
+          "uncached": 4,
+          "read": 2585,
+          "write": 36997,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 8,
+          "step": 1,
+          "prompt": 41437,
+          "uncached": 2,
+          "read": 39582,
+          "write": 1853,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 0,
+          "prompt": 41510,
+          "uncached": 4,
+          "read": 2585,
+          "write": 38921,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 1,
+          "prompt": 44445,
+          "uncached": 2,
+          "read": 41506,
+          "write": 2937,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 2,
+          "prompt": 45395,
+          "uncached": 2,
+          "read": 44443,
+          "write": 950,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 3,
+          "prompt": 47649,
+          "uncached": 2,
+          "read": 45393,
+          "write": 2254,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 9,
+          "step": 4,
+          "prompt": 50167,
+          "uncached": 2,
+          "read": 47647,
+          "write": 2518,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 10,
+          "step": 0,
+          "prompt": 50237,
+          "uncached": 4,
+          "read": 2585,
+          "write": 47648,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 0,
+          "prompt": 50311,
+          "uncached": 4,
+          "read": 2585,
+          "write": 47722,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 1,
+          "prompt": 52389,
+          "uncached": 2,
+          "read": 50307,
+          "write": 2080,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 2,
+          "prompt": 55309,
+          "uncached": 2,
+          "read": 52387,
+          "write": 2920,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 3,
+          "prompt": 56131,
+          "uncached": 2,
+          "read": 55307,
+          "write": 822,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 4,
+          "prompt": 57981,
+          "uncached": 2,
+          "read": 56129,
+          "write": 1850,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 5,
+          "prompt": 60472,
+          "uncached": 2,
+          "read": 57979,
+          "write": 2491,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 6,
+          "prompt": 61668,
+          "uncached": 2,
+          "read": 60470,
+          "write": 1196,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 7,
+          "prompt": 63746,
+          "uncached": 2,
+          "read": 61666,
+          "write": 2078,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 8,
+          "prompt": 66664,
+          "uncached": 2,
+          "read": 63744,
+          "write": 2918,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 9,
+          "prompt": 67486,
+          "uncached": 2,
+          "read": 66662,
+          "write": 822,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 10,
+          "prompt": 69335,
+          "uncached": 2,
+          "read": 67484,
+          "write": 1849,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 11,
+          "step": 11,
+          "prompt": 71829,
+          "uncached": 2,
+          "read": 69333,
+          "write": 2494,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 12,
+          "step": 0,
+          "prompt": 71908,
+          "uncached": 4,
+          "read": 2585,
+          "write": 69319,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 12,
+          "step": 1,
+          "prompt": 74429,
+          "uncached": 2,
+          "read": 71904,
+          "write": 2523,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 12,
+          "step": 2,
+          "prompt": 74917,
+          "uncached": 2,
+          "read": 74427,
+          "write": 488,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 13,
+          "step": 0,
+          "prompt": 74988,
+          "uncached": 4,
+          "read": 2585,
+          "write": 72399,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 13,
+          "step": 1,
+          "prompt": 75650,
+          "uncached": 2,
+          "read": 74984,
+          "write": 664,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 13,
+          "step": 2,
+          "prompt": 76803,
+          "uncached": 2,
+          "read": 75648,
+          "write": 1153,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 13,
+          "step": 3,
+          "prompt": 79996,
+          "uncached": 2,
+          "read": 76801,
+          "write": 3193,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 14,
+          "step": 0,
+          "prompt": 80061,
+          "uncached": 4,
+          "read": 2585,
+          "write": 77472,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 14,
+          "step": 1,
+          "prompt": 81910,
+          "uncached": 2,
+          "read": 80057,
+          "write": 1851,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 0,
+          "prompt": 81976,
+          "uncached": 4,
+          "read": 2585,
+          "write": 79387,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 1,
+          "prompt": 84911,
+          "uncached": 2,
+          "read": 81972,
+          "write": 2937,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 2,
+          "prompt": 85861,
+          "uncached": 2,
+          "read": 84909,
+          "write": 950,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 3,
+          "prompt": 88114,
+          "uncached": 2,
+          "read": 85859,
+          "write": 2253,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 4,
+          "prompt": 90632,
+          "uncached": 2,
+          "read": 88112,
+          "write": 2518,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 15,
+          "step": 5,
+          "prompt": 91114,
+          "uncached": 2,
+          "read": 90630,
+          "write": 482,
+          "output": 16,
+          "markers": 2
+        }
+      ]
+    },
+    {
+      "endpoint": "anthropic",
+      "variant": "base",
+      "arm": "after",
+      "repeat": 2,
+      "calls": [
+        {
+          "turn": 1,
+          "step": 0,
+          "prompt": 2936,
+          "uncached": 4,
+          "read": 0,
+          "write": 2932,
+          "output": 16,
+          "markers": 2
+        },
+        {
+          "turn": 2,
+          "step": 0,
+          "prompt": 3003,
+          "uncached": 4,
+          "read": 2585,
+          "write": 414,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 1,
+          "prompt": 4853,
+          "uncached": 2,
+          "read": 2999,
+          "write": 1852,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 2,
+          "prompt": 7337,
+          "uncached": 2,
+          "read": 4851,
+          "write": 2484,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 3,
+          "step": 0,
+          "prompt": 7409,
+          "uncached": 4,
+          "read": 2891,
+          "write": 4514,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 3,
+          "step": 1,
+          "prompt": 10342,
+          "uncached": 2,
+          "read": 7405,
+          "write": 2935,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 0,
+          "prompt": 10410,
+          "uncached": 4,
+          "read": 7299,
+          "write": 3107,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 1,
+          "prompt": 11009,
+          "uncached": 2,
+          "read": 10406,
+          "write": 601,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 2,
+          "prompt": 13260,
+          "uncached": 2,
+          "read": 11007,
+          "write": 2251,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 3,
+          "prompt": 15460,
+          "uncached": 2,
+          "read": 13258,
+          "write": 2200,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 5,
+          "step": 0,
+          "prompt": 15532,
+          "uncached": 4,
+          "read": 10302,
+          "write": 5226,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 0,
+          "prompt": 15613,
+          "uncached": 4,
+          "read": 15418,
+          "write": 191,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 1,
+          "prompt": 18132,
+          "uncached": 2,
+          "read": 15609,
+          "write": 2521,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 2,
+          "prompt": 18612,
+          "uncached": 2,
+          "read": 18130,
+          "write": 480,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 3,
+          "prompt": 20479,
+          "uncached": 2,
+          "read": 18610,
+          "write": 1867,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 4,
+          "prompt": 23419,
+          "uncached": 2,
+          "read": 20477,
+          "write": 2940,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 5,
+          "prompt": 24369,
+          "uncached": 2,
+          "read": 23417,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 6,
+          "prompt": 26617,
+          "uncached": 2,
+          "read": 24367,
+          "write": 2248,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 7,
+          "prompt": 29137,
+          "uncached": 2,
+          "read": 26615,
+          "write": 2520,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 8,
+          "prompt": 29625,
+          "uncached": 2,
+          "read": 29135,
+          "write": 488,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 9,
+          "prompt": 31494,
+          "uncached": 2,
+          "read": 29623,
+          "write": 1869,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 10,
+          "prompt": 34433,
+          "uncached": 2,
+          "read": 31492,
+          "write": 2939,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 11,
+          "prompt": 35383,
+          "uncached": 2,
+          "read": 34431,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 12,
+          "prompt": 37633,
+          "uncached": 2,
+          "read": 35381,
+          "write": 2250,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 0,
+          "prompt": 37705,
+          "uncached": 4,
+          "read": 15496,
+          "write": 22205,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 1,
+          "prompt": 38367,
+          "uncached": 2,
+          "read": 37701,
+          "write": 664,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 2,
+          "prompt": 39523,
+          "uncached": 2,
+          "read": 38365,
+          "write": 1156,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 8,
+          "step": 0,
+          "prompt": 39586,
+          "uncached": 4,
+          "read": 37600,
+          "write": 1982,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 8,
+          "step": 1,
+          "prompt": 41437,
+          "uncached": 2,
+          "read": 39582,
+          "write": 1853,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 0,
+          "prompt": 41510,
+          "uncached": 4,
+          "read": 39478,
+          "write": 2028,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 1,
+          "prompt": 44445,
+          "uncached": 2,
+          "read": 41506,
+          "write": 2937,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 2,
+          "prompt": 45395,
+          "uncached": 2,
+          "read": 44443,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 3,
+          "prompt": 47649,
+          "uncached": 2,
+          "read": 45393,
+          "write": 2254,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 4,
+          "prompt": 50167,
+          "uncached": 2,
+          "read": 47647,
+          "write": 2518,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 10,
+          "step": 0,
+          "prompt": 50237,
+          "uncached": 4,
+          "read": 41395,
+          "write": 8838,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 0,
+          "prompt": 50311,
+          "uncached": 4,
+          "read": 50132,
+          "write": 175,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 1,
+          "prompt": 52389,
+          "uncached": 2,
+          "read": 50307,
+          "write": 2080,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 2,
+          "prompt": 55309,
+          "uncached": 2,
+          "read": 52387,
+          "write": 2920,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 3,
+          "prompt": 56131,
+          "uncached": 2,
+          "read": 55307,
+          "write": 822,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 4,
+          "prompt": 57981,
+          "uncached": 2,
+          "read": 56129,
+          "write": 1850,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 5,
+          "prompt": 60472,
+          "uncached": 2,
+          "read": 57979,
+          "write": 2491,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 6,
+          "prompt": 61668,
+          "uncached": 2,
+          "read": 60470,
+          "write": 1196,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 7,
+          "prompt": 63746,
+          "uncached": 2,
+          "read": 61666,
+          "write": 2078,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 8,
+          "prompt": 66664,
+          "uncached": 2,
+          "read": 63744,
+          "write": 2918,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 9,
+          "prompt": 67486,
+          "uncached": 2,
+          "read": 66662,
+          "write": 822,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 10,
+          "prompt": 69335,
+          "uncached": 2,
+          "read": 67484,
+          "write": 1849,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 11,
+          "prompt": 71829,
+          "uncached": 2,
+          "read": 69333,
+          "write": 2494,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 0,
+          "prompt": 71908,
+          "uncached": 4,
+          "read": 50192,
+          "write": 21712,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 1,
+          "prompt": 74429,
+          "uncached": 2,
+          "read": 71904,
+          "write": 2523,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 2,
+          "prompt": 74917,
+          "uncached": 2,
+          "read": 74427,
+          "write": 488,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 0,
+          "prompt": 74988,
+          "uncached": 4,
+          "read": 71798,
+          "write": 3186,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 1,
+          "prompt": 75650,
+          "uncached": 2,
+          "read": 74984,
+          "write": 664,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 2,
+          "prompt": 76803,
+          "uncached": 2,
+          "read": 75648,
+          "write": 1153,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 3,
+          "prompt": 79996,
+          "uncached": 2,
+          "read": 76801,
+          "write": 3193,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 14,
+          "step": 0,
+          "prompt": 80061,
+          "uncached": 4,
+          "read": 74877,
+          "write": 5180,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 14,
+          "step": 1,
+          "prompt": 81910,
+          "uncached": 2,
+          "read": 80057,
+          "write": 1851,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 0,
+          "prompt": 81976,
+          "uncached": 4,
+          "read": 79957,
+          "write": 2015,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 1,
+          "prompt": 84911,
+          "uncached": 2,
+          "read": 81972,
+          "write": 2937,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 2,
+          "prompt": 85861,
+          "uncached": 2,
+          "read": 84909,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 3,
+          "prompt": 88114,
+          "uncached": 2,
+          "read": 85859,
+          "write": 2253,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 4,
+          "prompt": 90632,
+          "uncached": 2,
+          "read": 88112,
+          "write": 2518,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 5,
+          "prompt": 91114,
+          "uncached": 2,
+          "read": 90630,
+          "write": 482,
+          "output": 16,
+          "markers": 4
+        }
+      ]
+    },
+    {
+      "endpoint": "anthropic",
+      "variant": "skill",
+      "arm": "before",
+      "repeat": 2,
+      "calls": [
+        {
+          "turn": 1,
+          "step": 0,
+          "prompt": 4425,
+          "uncached": 4,
+          "read": 0,
+          "write": 4421,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 0,
+          "prompt": 4492,
+          "uncached": 4,
+          "read": 3968,
+          "write": 520,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 1,
+          "prompt": 6342,
+          "uncached": 2,
+          "read": 4488,
+          "write": 1852,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 2,
+          "prompt": 8826,
+          "uncached": 2,
+          "read": 6340,
+          "write": 2484,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 3,
+          "step": 0,
+          "prompt": 8898,
+          "uncached": 4,
+          "read": 3968,
+          "write": 4926,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 3,
+          "step": 1,
+          "prompt": 11831,
+          "uncached": 2,
+          "read": 8894,
+          "write": 2935,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 4,
+          "step": 0,
+          "prompt": 11843,
+          "uncached": 4,
+          "read": 3968,
+          "write": 7871,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 4,
+          "step": 1,
+          "prompt": 12442,
+          "uncached": 2,
+          "read": 11839,
+          "write": 601,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 4,
+          "step": 2,
+          "prompt": 14693,
+          "uncached": 2,
+          "read": 12440,
+          "write": 2251,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 4,
+          "step": 3,
+          "prompt": 16893,
+          "uncached": 2,
+          "read": 14691,
+          "write": 2200,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 5,
+          "step": 0,
+          "prompt": 16965,
+          "uncached": 4,
+          "read": 3968,
+          "write": 12993,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 0,
+          "prompt": 17046,
+          "uncached": 4,
+          "read": 3968,
+          "write": 13074,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 1,
+          "prompt": 19565,
+          "uncached": 2,
+          "read": 17042,
+          "write": 2521,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 2,
+          "prompt": 20045,
+          "uncached": 2,
+          "read": 19563,
+          "write": 480,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 3,
+          "prompt": 21912,
+          "uncached": 2,
+          "read": 20043,
+          "write": 1867,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 4,
+          "prompt": 24852,
+          "uncached": 2,
+          "read": 21910,
+          "write": 2940,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 5,
+          "prompt": 25802,
+          "uncached": 2,
+          "read": 24850,
+          "write": 950,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 6,
+          "prompt": 28050,
+          "uncached": 2,
+          "read": 25800,
+          "write": 2248,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 7,
+          "prompt": 30570,
+          "uncached": 2,
+          "read": 28048,
+          "write": 2520,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 8,
+          "prompt": 31058,
+          "uncached": 2,
+          "read": 30568,
+          "write": 488,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 9,
+          "prompt": 32927,
+          "uncached": 2,
+          "read": 31056,
+          "write": 1869,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 10,
+          "prompt": 35866,
+          "uncached": 2,
+          "read": 32925,
+          "write": 2939,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 11,
+          "prompt": 36816,
+          "uncached": 2,
+          "read": 35864,
+          "write": 950,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 6,
+          "step": 12,
+          "prompt": 39066,
+          "uncached": 2,
+          "read": 36814,
+          "write": 2250,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 7,
+          "step": 0,
+          "prompt": 39194,
+          "uncached": 4,
+          "read": 3968,
+          "write": 35222,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 7,
+          "step": 1,
+          "prompt": 39856,
+          "uncached": 2,
+          "read": 39190,
+          "write": 664,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 7,
+          "step": 2,
+          "prompt": 41012,
+          "uncached": 2,
+          "read": 39854,
+          "write": 1156,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 8,
+          "step": 0,
+          "prompt": 41075,
+          "uncached": 4,
+          "read": 3968,
+          "write": 37103,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 8,
+          "step": 1,
+          "prompt": 42926,
+          "uncached": 2,
+          "read": 41071,
+          "write": 1853,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 0,
+          "prompt": 42999,
+          "uncached": 4,
+          "read": 3968,
+          "write": 39027,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 1,
+          "prompt": 45934,
+          "uncached": 2,
+          "read": 42995,
+          "write": 2937,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 2,
+          "prompt": 46884,
+          "uncached": 2,
+          "read": 45932,
+          "write": 950,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 3,
+          "prompt": 49138,
+          "uncached": 2,
+          "read": 46882,
+          "write": 2254,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 9,
+          "step": 4,
+          "prompt": 51656,
+          "uncached": 2,
+          "read": 49136,
+          "write": 2518,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 10,
+          "step": 0,
+          "prompt": 51670,
+          "uncached": 4,
+          "read": 3968,
+          "write": 47698,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 0,
+          "prompt": 51744,
+          "uncached": 4,
+          "read": 3968,
+          "write": 47772,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 1,
+          "prompt": 53822,
+          "uncached": 2,
+          "read": 51740,
+          "write": 2080,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 2,
+          "prompt": 56742,
+          "uncached": 2,
+          "read": 53820,
+          "write": 2920,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 3,
+          "prompt": 57564,
+          "uncached": 2,
+          "read": 56740,
+          "write": 822,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 4,
+          "prompt": 59414,
+          "uncached": 2,
+          "read": 57562,
+          "write": 1850,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 5,
+          "prompt": 61905,
+          "uncached": 2,
+          "read": 59412,
+          "write": 2491,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 6,
+          "prompt": 63101,
+          "uncached": 2,
+          "read": 61903,
+          "write": 1196,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 7,
+          "prompt": 65179,
+          "uncached": 2,
+          "read": 63099,
+          "write": 2078,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 8,
+          "prompt": 68097,
+          "uncached": 2,
+          "read": 65177,
+          "write": 2918,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 9,
+          "prompt": 68919,
+          "uncached": 2,
+          "read": 68095,
+          "write": 822,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 10,
+          "prompt": 70768,
+          "uncached": 2,
+          "read": 68917,
+          "write": 1849,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 11,
+          "step": 11,
+          "prompt": 73262,
+          "uncached": 2,
+          "read": 70766,
+          "write": 2494,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 12,
+          "step": 0,
+          "prompt": 73341,
+          "uncached": 4,
+          "read": 3968,
+          "write": 69369,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 12,
+          "step": 1,
+          "prompt": 75862,
+          "uncached": 2,
+          "read": 73337,
+          "write": 2523,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 12,
+          "step": 2,
+          "prompt": 76350,
+          "uncached": 2,
+          "read": 75860,
+          "write": 488,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 13,
+          "step": 0,
+          "prompt": 76477,
+          "uncached": 4,
+          "read": 3968,
+          "write": 72505,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 13,
+          "step": 1,
+          "prompt": 77139,
+          "uncached": 2,
+          "read": 76473,
+          "write": 664,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 13,
+          "step": 2,
+          "prompt": 78292,
+          "uncached": 2,
+          "read": 77137,
+          "write": 1153,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 13,
+          "step": 3,
+          "prompt": 81485,
+          "uncached": 2,
+          "read": 78290,
+          "write": 3193,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 14,
+          "step": 0,
+          "prompt": 81550,
+          "uncached": 4,
+          "read": 3968,
+          "write": 77578,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 14,
+          "step": 1,
+          "prompt": 83399,
+          "uncached": 2,
+          "read": 81546,
+          "write": 1851,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 0,
+          "prompt": 83465,
+          "uncached": 4,
+          "read": 3968,
+          "write": 79493,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 1,
+          "prompt": 86400,
+          "uncached": 2,
+          "read": 83461,
+          "write": 2937,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 2,
+          "prompt": 87350,
+          "uncached": 2,
+          "read": 86398,
+          "write": 950,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 3,
+          "prompt": 89603,
+          "uncached": 2,
+          "read": 87348,
+          "write": 2253,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 4,
+          "prompt": 92121,
+          "uncached": 2,
+          "read": 89601,
+          "write": 2518,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 15,
+          "step": 5,
+          "prompt": 92603,
+          "uncached": 2,
+          "read": 92119,
+          "write": 482,
+          "output": 16,
+          "markers": 3
+        }
+      ]
+    },
+    {
+      "endpoint": "anthropic",
+      "variant": "skill",
+      "arm": "after",
+      "repeat": 2,
+      "calls": [
+        {
+          "turn": 1,
+          "step": 0,
+          "prompt": 4425,
+          "uncached": 4,
+          "read": 0,
+          "write": 4421,
+          "output": 16,
+          "markers": 3
+        },
+        {
+          "turn": 2,
+          "step": 0,
+          "prompt": 4492,
+          "uncached": 4,
+          "read": 3968,
+          "write": 520,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 2,
+          "step": 1,
+          "prompt": 6342,
+          "uncached": 2,
+          "read": 4488,
+          "write": 1852,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 2,
+          "step": 2,
+          "prompt": 8826,
+          "uncached": 2,
+          "read": 6340,
+          "write": 2484,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 3,
+          "step": 0,
+          "prompt": 8898,
+          "uncached": 4,
+          "read": 4380,
+          "write": 4514,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 3,
+          "step": 1,
+          "prompt": 11831,
+          "uncached": 2,
+          "read": 8894,
+          "write": 2935,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 0,
+          "prompt": 11843,
+          "uncached": 4,
+          "read": 3968,
+          "write": 7871,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 1,
+          "prompt": 12442,
+          "uncached": 2,
+          "read": 11839,
+          "write": 601,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 2,
+          "prompt": 14693,
+          "uncached": 2,
+          "read": 12440,
+          "write": 2251,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 4,
+          "step": 3,
+          "prompt": 16893,
+          "uncached": 2,
+          "read": 14691,
+          "write": 2200,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 5,
+          "step": 0,
+          "prompt": 16965,
+          "uncached": 4,
+          "read": 11735,
+          "write": 5226,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 0,
+          "prompt": 17046,
+          "uncached": 4,
+          "read": 16851,
+          "write": 191,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 1,
+          "prompt": 19565,
+          "uncached": 2,
+          "read": 17042,
+          "write": 2521,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 2,
+          "prompt": 20045,
+          "uncached": 2,
+          "read": 19563,
+          "write": 480,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 3,
+          "prompt": 21912,
+          "uncached": 2,
+          "read": 20043,
+          "write": 1867,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 4,
+          "prompt": 24852,
+          "uncached": 2,
+          "read": 21910,
+          "write": 2940,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 5,
+          "prompt": 25802,
+          "uncached": 2,
+          "read": 24850,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 6,
+          "prompt": 28050,
+          "uncached": 2,
+          "read": 25800,
+          "write": 2248,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 7,
+          "prompt": 30570,
+          "uncached": 2,
+          "read": 28048,
+          "write": 2520,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 8,
+          "prompt": 31058,
+          "uncached": 2,
+          "read": 30568,
+          "write": 488,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 9,
+          "prompt": 32927,
+          "uncached": 2,
+          "read": 31056,
+          "write": 1869,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 10,
+          "prompt": 35866,
+          "uncached": 2,
+          "read": 32925,
+          "write": 2939,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 11,
+          "prompt": 36816,
+          "uncached": 2,
+          "read": 35864,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 6,
+          "step": 12,
+          "prompt": 39066,
+          "uncached": 2,
+          "read": 36814,
+          "write": 2250,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 0,
+          "prompt": 39194,
+          "uncached": 4,
+          "read": 8788,
+          "write": 30402,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 1,
+          "prompt": 39856,
+          "uncached": 2,
+          "read": 39190,
+          "write": 664,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 7,
+          "step": 2,
+          "prompt": 41012,
+          "uncached": 2,
+          "read": 39854,
+          "write": 1156,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 8,
+          "step": 0,
+          "prompt": 41075,
+          "uncached": 4,
+          "read": 39089,
+          "write": 1982,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 8,
+          "step": 1,
+          "prompt": 42926,
+          "uncached": 2,
+          "read": 41071,
+          "write": 1853,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 0,
+          "prompt": 42999,
+          "uncached": 4,
+          "read": 40967,
+          "write": 2028,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 1,
+          "prompt": 45934,
+          "uncached": 2,
+          "read": 42995,
+          "write": 2937,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 2,
+          "prompt": 46884,
+          "uncached": 2,
+          "read": 45932,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 3,
+          "prompt": 49138,
+          "uncached": 2,
+          "read": 46882,
+          "write": 2254,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 9,
+          "step": 4,
+          "prompt": 51656,
+          "uncached": 2,
+          "read": 49136,
+          "write": 2518,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 10,
+          "step": 0,
+          "prompt": 51670,
+          "uncached": 4,
+          "read": 2586,
+          "write": 49080,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 0,
+          "prompt": 51744,
+          "uncached": 4,
+          "read": 51565,
+          "write": 175,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 1,
+          "prompt": 53822,
+          "uncached": 2,
+          "read": 51740,
+          "write": 2080,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 2,
+          "prompt": 56742,
+          "uncached": 2,
+          "read": 53820,
+          "write": 2920,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 3,
+          "prompt": 57564,
+          "uncached": 2,
+          "read": 56740,
+          "write": 822,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 4,
+          "prompt": 59414,
+          "uncached": 2,
+          "read": 57562,
+          "write": 1850,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 5,
+          "prompt": 61905,
+          "uncached": 2,
+          "read": 59412,
+          "write": 2491,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 6,
+          "prompt": 63101,
+          "uncached": 2,
+          "read": 61903,
+          "write": 1196,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 7,
+          "prompt": 65179,
+          "uncached": 2,
+          "read": 63099,
+          "write": 2078,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 8,
+          "prompt": 68097,
+          "uncached": 2,
+          "read": 65177,
+          "write": 2918,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 9,
+          "prompt": 68919,
+          "uncached": 2,
+          "read": 68095,
+          "write": 822,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 10,
+          "prompt": 70768,
+          "uncached": 2,
+          "read": 68917,
+          "write": 1849,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 11,
+          "step": 11,
+          "prompt": 73262,
+          "uncached": 2,
+          "read": 70766,
+          "write": 2494,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 0,
+          "prompt": 73341,
+          "uncached": 4,
+          "read": 51625,
+          "write": 21712,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 1,
+          "prompt": 75862,
+          "uncached": 2,
+          "read": 73337,
+          "write": 2523,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 12,
+          "step": 2,
+          "prompt": 76350,
+          "uncached": 2,
+          "read": 75860,
+          "write": 488,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 0,
+          "prompt": 76477,
+          "uncached": 4,
+          "read": 2586,
+          "write": 73887,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 1,
+          "prompt": 77139,
+          "uncached": 2,
+          "read": 76473,
+          "write": 664,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 2,
+          "prompt": 78292,
+          "uncached": 2,
+          "read": 77137,
+          "write": 1153,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 13,
+          "step": 3,
+          "prompt": 81485,
+          "uncached": 2,
+          "read": 78290,
+          "write": 3193,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 14,
+          "step": 0,
+          "prompt": 81550,
+          "uncached": 4,
+          "read": 76366,
+          "write": 5180,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 14,
+          "step": 1,
+          "prompt": 83399,
+          "uncached": 2,
+          "read": 81546,
+          "write": 1851,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 0,
+          "prompt": 83465,
+          "uncached": 4,
+          "read": 81446,
+          "write": 2015,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 1,
+          "prompt": 86400,
+          "uncached": 2,
+          "read": 83461,
+          "write": 2937,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 2,
+          "prompt": 87350,
+          "uncached": 2,
+          "read": 86398,
+          "write": 950,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 3,
+          "prompt": 89603,
+          "uncached": 2,
+          "read": 87348,
+          "write": 2253,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 4,
+          "prompt": 92121,
+          "uncached": 2,
+          "read": 89601,
+          "write": 2518,
+          "output": 16,
+          "markers": 4
+        },
+        {
+          "turn": 15,
+          "step": 5,
+          "prompt": 92603,
+          "uncached": 2,
+          "read": 92119,
+          "write": 482,
+          "output": 16,
+          "markers": 4
+        }
+      ]
+    }
+  ]
+}

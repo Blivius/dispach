@@ -30,6 +30,7 @@ import {
     HarnessError,
     isChildSession,
     isHead,
+    planCredentials,
     processAlive,
     Runtime as RuntimeClass,
     VERSION,
@@ -60,6 +61,7 @@ import { agentIdFor, hostToken, liveHostOf } from "#lib/lifecycle"
 import { ENABLE_MOUSE } from "#lib/mouse"
 import { resolveModeFromProcess } from "#lib/output"
 import { offeredCommands } from "#lib/palette"
+import { planCredentialsPath, usesChatGPTPlan } from "#lib/plan"
 import {
     BUILT_IN_PLUGINS,
     CHANNELS,
@@ -94,7 +96,7 @@ import type { CatalogueEntry } from "#lib/source-cache"
 import { openTap } from "#lib/stdin-tap"
 import type { RenderMode } from "#lib/types"
 import { type InstallOutcome, skillsCommand } from "#skills"
-import { type PriorMessage, seed, seedHistory } from "#transcript"
+import { fallbackNote, type PriorMessage, seed, seedHistory } from "#transcript"
 
 /** Opening lines: what is loaded, what session, and whether the last turn finished. */
 async function bannerLines(
@@ -307,6 +309,8 @@ export async function runCommand(options: RunOptions): Promise<number> {
             agents: [options.manifestPath],
             toolProviders: TOOL_PROVIDERS,
             modelTransports: MODEL_TRANSPORTS,
+            // `run` is a person at their own terminal: the local host decision 18.3 allows.
+            planCredentials: planCredentials(planCredentialsPath()),
             mediaProviders: MEDIA_PROVIDERS,
             builtInPlugins: BUILT_IN_PLUGINS,
             pluginRoot: pluginRoot(),
@@ -422,7 +426,10 @@ export async function runCommand(options: RunOptions): Promise<number> {
             description: {
                 agentId: agent.id,
                 name: agent.describe().name,
-                model: agent.describe().model,
+                // OpenAI's guideline for plan usage: say "Using ChatGPT plan" beside the model.
+                model: usesChatGPTPlan(agent.manifest.model.main)
+                    ? `${agent.describe().model} · using ChatGPT plan`
+                    : agent.describe().model,
                 dialect: agent.describe().dialect,
                 window: agent.describe().window,
                 catalogueTokens: agent.describe().catalogueTokens,
@@ -1216,6 +1223,12 @@ async function runPlain(wired: Wired): Promise<RunOutcome> {
             // one-shot run free of *progress* rows, and a warning is not progress.
             case "agent.warning":
                 row(`  · ${event.data.message}\n    ${event.data.hint}`)
+                return
+
+            // Not gated on `showRows`: the reply came from a model other than the one configured, and a
+            // scripted caller reading it needs that as much as a person does.
+            case "model.fallback":
+                row(`  · ${fallbackNote(event.data)}`)
                 return
 
             case "tool.repair":

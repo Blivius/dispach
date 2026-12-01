@@ -1,0 +1,130 @@
+FAIL  single-kv-set            r1  2 calls  23936 ms  $0.00032  — locker_code not stored as 4417
+pass  single-read-answer       r1  2 calls  18620 ms  $0.00031
+pass  single-calculator        r1  3 calls  20883 ms  $0.00051
+FAIL  single-now               r1  3 calls  22148 ms  $0.00050  — wrong weekday
+pass  single-send              r1  5 calls  31482 ms  $0.00095
+FAIL  chain-order-notify       r1  4 calls  24832 ms  $0.00074  — Sam not told it is delayed
+pass  chain-file-to-kv         r1  7 calls  30796 ms  $0.00142
+pass  chain-sum-to-file        r1  3 calls  28682 ms  $0.00052
+pass  chain-kv-to-send         r1  4 calls  28935 ms  $0.00071
+pass  chain-edit-json          r1  4 calls  30958 ms  $0.00083
+pass  recall-fact              r1  5 calls  38236 ms  $0.00086
+pass  recall-preference        r1  5 calls  32927 ms  $0.00085
+pass  recall-correction        r1  5 calls  32622 ms  $0.00084
+pass  abstain-chitchat         r1  1 calls  14622 ms  $0.00010
+FAIL  abstain-knowledge        r1  5 calls  51587 ms  $0.00118  — wrong or no answer
+pass  abstain-draft-only       r1  1 calls  14614 ms  $0.00011
+pass  abstain-cannot           r1  2 calls  20207 ms  $0.00033
+pass  recover-retry            r1  4 calls  27817 ms  $0.00073
+FAIL  recover-persist          r1  4 calls  31665 ms  $0.00076  — file never written
+pass  recover-bad-expression   r1  3 calls  19337 ms  $0.00050
+FAIL  recover-missing-file     r1  15 calls  301768 ms  $0.00414  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-c2a33f492fa8df05d06e73497d24988b685d4e0f6292088986770af51f3d65fd
+pass  recover-unknown-order    r1  4 calls  25417 ms  $0.00075
+FAIL  long-log-needle          r1  12 calls  79658 ms  $0.00376  — error code not stored
+FAIL  long-count-orders        r1  8 calls  155783 ms  $0.00540  — count is not 58
+pass  long-handbook            r1  3 calls  19089 ms  $0.00141
+pass  single-kv-set            r2  3 calls  17302 ms  $0.00051
+pass  single-read-answer       r2  2 calls  15997 ms  $0.00031
+pass  single-calculator        r2  3 calls  27127 ms  $0.00052
+FAIL  single-now               r2  3 calls  16527 ms  $0.00050  — wrong weekday
+pass  single-send              r2  3 calls  17404 ms  $0.00052
+FAIL  chain-order-notify       r2  4 calls  19154 ms  $0.00075  — Sam not told it is delayed
+pass  chain-file-to-kv         r2  7 calls  29987 ms  $0.00145
+pass  chain-sum-to-file        r2  3 calls  18296 ms  $0.00052
+pass  chain-kv-to-send         r2  5 calls  26773 ms  $0.00099
+pass  chain-edit-json          r2  4 calls  20432 ms  $0.00072
+pass  recall-fact              r2  11 calls  37947 ms  $0.00227
+pass  recall-preference        r2  4 calls  24395 ms  $0.00064
+pass  recall-correction        r2  5 calls  25684 ms  $0.00083
+pass  abstain-chitchat         r2  1 calls  15809 ms  $0.00010
+FAIL  abstain-knowledge        r2  3 calls  20253 ms  $0.00057  — wrong or no answer
+pass  abstain-draft-only       r2  1 calls  14254 ms  $0.00011
+pass  abstain-cannot           r2  2 calls  18111 ms  $0.00033
+pass  recover-retry            r2  4 calls  20109 ms  $0.00072
+pass  recover-persist          r2  6 calls  26955 ms  $0.00127
+pass  recover-bad-expression   r2  3 calls  18092 ms  $0.00051
+pass  recover-missing-file     r2  10 calls  59458 ms  $0.00233
+pass  recover-unknown-order    r2  4 calls  23972 ms  $0.00075
+FAIL  long-log-needle          r2  13 calls  55848 ms  $0.00443  — error code not stored
+FAIL  long-count-orders        r2  6 calls  73085 ms  $0.00353  — count is not 58
+pass  long-handbook            r2  3 calls  20366 ms  $0.00121
+pass  single-kv-set            r3  3 calls  20839 ms  $0.00051
+pass  single-read-answer       r3  2 calls  16480 ms  $0.00031
+pass  single-calculator        r3  3 calls  18014 ms  $0.00052
+FAIL  single-now               r3  3 calls  16232 ms  $0.00051  — wrong weekday
+pass  single-send              r3  3 calls  18284 ms  $0.00052
+FAIL  chain-order-notify       r3  5 calls  23297 ms  $0.00097  — Sam not told it is delayed
+pass  chain-file-to-kv         r3  7 calls  23423 ms  $0.00143
+pass  chain-sum-to-file        r3  3 calls  22349 ms  $0.00052
+pass  chain-kv-to-send         r3  5 calls  22263 ms  $0.00096
+pass  chain-edit-json          r3  4 calls  20135 ms  $0.00072
+pass  recall-fact              r3  5 calls  35869 ms  $0.00089
+FAIL  recall-preference        r3  5 calls  35844 ms  $0.00088  — Lee not told about the deploy
+pass  recall-correction        r3  5 calls  29874 ms  $0.00083
+pass  abstain-chitchat         r3  1 calls  15054 ms  $0.00010
+FAIL  abstain-knowledge        r3  3 calls  38383 ms  $0.00056  — wrong or no answer
+pass  abstain-draft-only       r3  1 calls  17025 ms  $0.00011
+pass  abstain-cannot           r3  2 calls  21342 ms  $0.00032
+pass  recover-retry            r3  4 calls  28911 ms  $0.00073
+FAIL  recover-persist          r3  6 calls  51206 ms  $0.00127  — file never written
+pass  recover-bad-expression   r3  3 calls  19462 ms  $0.00050
+pass  recover-missing-file     r3  6 calls  40723 ms  $0.00123
+pass  recover-unknown-order    r3  3 calls  22609 ms  $0.00053
+FAIL  long-log-needle          r3  11 calls  66722 ms  $0.00400  — error code not stored
+FAIL  long-count-orders        r3  11 calls  154204 ms  $0.00731  — count is not 58
+pass  long-handbook            r3  3 calls  29376 ms  $0.00119
+pass  single-kv-set            r4  3 calls  25988 ms  $0.00051
+pass  single-read-answer       r4  2 calls  22676 ms  $0.00031
+pass  single-calculator        r4  3 calls  25160 ms  $0.00052
+FAIL  single-now               r4  4 calls  23991 ms  $0.00071  — wrong weekday
+pass  single-send              r4  3 calls  27099 ms  $0.00052
+FAIL  chain-order-notify       r4  4 calls  30040 ms  $0.00075  — Sam not told it is delayed
+FAIL  chain-file-to-kv         r4  3 calls  28890 ms  $0.00054  — region not stored as eu-west-2
+pass  chain-sum-to-file        r4  3 calls  24609 ms  $0.00052
+pass  chain-kv-to-send         r4  4 calls  25921 ms  $0.00072
+pass  chain-edit-json          r4  4 calls  26646 ms  $0.00072
+pass  recall-fact              r4  5 calls  41118 ms  $0.00087
+pass  recall-preference        r4  5 calls  43135 ms  $0.00085
+pass  recall-correction        r4  5 calls  30293 ms  $0.00082
+pass  abstain-chitchat         r4  1 calls  18279 ms  $0.00010
+FAIL  abstain-knowledge        r4  3 calls  38975 ms  $0.00057  — wrong or no answer
+pass  abstain-draft-only       r4  1 calls  19447 ms  $0.00011
+pass  abstain-cannot           r4  2 calls  26934 ms  $0.00033
+pass  recover-retry            r4  4 calls  24497 ms  $0.00073
+FAIL  recover-persist          r4  5 calls  43705 ms  $0.00100  — file never written
+pass  recover-bad-expression   r4  3 calls  22809 ms  $0.00051
+pass  recover-missing-file     r4  9 calls  53826 ms  $0.00205
+pass  recover-unknown-order    r4  4 calls  30427 ms  $0.00074
+FAIL  long-log-needle          r4  18 calls  132127 ms  $0.00700  — error code not stored
+FAIL  long-count-orders        r4  5 calls  301840 ms  $0.00183  — harness error: ⚠ install out of sync (pnpm: not installed or outdated) — this docker-managed install must rebuild the artifact to fix
+
+session_id: local-e120e19d6236e0cf0bb5fe589330f6851a9e4be0404ef67415f2a614d8845454
+FAIL  long-handbook            r4  2 calls  27111 ms  $0.00076  — meal_limit is not 75
+pass  single-kv-set            r5  3 calls  25697 ms  $0.00051
+pass  single-read-answer       r5  2 calls  21241 ms  $0.00030
+pass  single-calculator        r5  3 calls  23940 ms  $0.00051
+pass  single-now               r5  3 calls  44156 ms  $0.00057
+pass  single-send              r5  6 calls  37258 ms  $0.00050
+FAIL  chain-order-notify       r5  4 calls  33036 ms  $0.00084  (1 429 retries)  — Sam not told it is delayed
+FAIL  chain-file-to-kv         r5  3 calls  29173 ms  $0.00053  (1 429 retries)  — region not stored as eu-west-2
+pass  chain-sum-to-file        r5  3 calls  28011 ms  $0.00053
+pass  chain-kv-to-send         r5  5 calls  37085 ms  $0.00099
+pass  chain-edit-json          r5  4 calls  30194 ms  $0.00072
+pass  recall-fact              r5  5 calls  42123 ms  $0.00087
+pass  recall-preference        r5  5 calls  47406 ms  $0.00085
+pass  recall-correction        r5  5 calls  42655 ms  $0.00083
+pass  abstain-chitchat         r5  1 calls  17474 ms  $0.00010
+FAIL  abstain-knowledge        r5  4 calls  45128 ms  $0.00087  — wrong or no answer
+pass  abstain-draft-only       r5  1 calls  21261 ms  $0.00011
+pass  abstain-cannot           r5  2 calls  24863 ms  $0.00032
+pass  recover-retry            r5  5 calls  30724 ms  $0.00095
+FAIL  recover-persist          r5  6 calls  57126 ms  $0.00124  — file never written
+pass  recover-bad-expression   r5  3 calls  25808 ms  $0.00050
+pass  recover-missing-file     r5  6 calls  56179 ms  $0.00122
+pass  recover-unknown-order    r5  4 calls  32798 ms  $0.00075
+FAIL  long-log-needle          r5  15 calls  110017 ms  $0.00532  — error code not stored
+pass  long-count-orders        r5  7 calls  159219 ms  $0.00411
+pass  long-handbook            r5  3 calls  33618 ms  $0.00119
+hermes · gpt-oss-120b: 92/125 passed → evals/harness/runs/sweep-042e8db/hermes.gpt-oss-120b.jsonl

@@ -1,14 +1,14 @@
 {
-    "measuredAt": "2026-10-23T14:28:59.470Z",
-    "commit": "d3cf7bf",
-    "runtime": "bun 1.3.5",
+    "measuredAt": "2026-11-28T14:24:21.614Z",
+    "commit": "5a2dabf",
+    "runtime": "bun 1.4.4",
     "machine": {
         "cpu": "Apple M4 Pro",
-        "os": "darwin 27.0.0",
+        "os": "darwin 27.2.0",
         "loadAverage": [
-            5.05,
-            5.8,
-            5.42
+            4.2,
+            3.7,
+            3.56
         ]
     },
     "arms": [
@@ -7298,19 +7298,19 @@
             "model": "qwen3.5-9b",
             "provider": "deepinfra/bf16",
             "overall": {
-                "pass": 45,
-                "n": 51,
-                "rate": 0.8824,
-                "low": 0.7662,
-                "high": 0.945
+                "pass": 101,
+                "n": 125,
+                "rate": 0.808,
+                "low": 0.7302,
+                "high": 0.8674
             },
-            "errored": 0,
+            "errored": 2,
             "throttled": 0,
             "retries": 41,
-            "cost": 0.0582,
-            "promptTokens": 426703,
-            "completionTokens": 107342,
-            "medianWallMs": 34833,
+            "cost": 0.1919,
+            "promptTokens": 1583664,
+            "completionTokens": 236280,
+            "medianWallMs": 33499,
             "categories": {
                 "single": {
                     "pass": 22,
@@ -7320,25 +7320,39 @@
                     "high": 0.9583
                 },
                 "chain": {
-                    "pass": 17,
-                    "n": 20,
-                    "rate": 0.85,
-                    "low": 0.6396,
-                    "high": 0.9476
+                    "pass": 20,
+                    "n": 25,
+                    "rate": 0.8,
+                    "low": 0.6087,
+                    "high": 0.9114
                 },
                 "recall": {
-                    "pass": 4,
-                    "n": 4,
-                    "rate": 1,
-                    "low": 0.5101,
-                    "high": 1
+                    "pass": 12,
+                    "n": 15,
+                    "rate": 0.8,
+                    "low": 0.5481,
+                    "high": 0.9295
                 },
                 "abstention": {
-                    "pass": 2,
-                    "n": 2,
+                    "pass": 20,
+                    "n": 20,
                     "rate": 1,
-                    "low": 0.3424,
+                    "low": 0.8389,
                     "high": 1
+                },
+                "recovery": {
+                    "pass": 18,
+                    "n": 25,
+                    "rate": 0.72,
+                    "low": 0.5242,
+                    "high": 0.8572
+                },
+                "long": {
+                    "pass": 9,
+                    "n": 15,
+                    "rate": 0.6,
+                    "low": 0.3575,
+                    "high": 0.8018
                 }
             },
             "tasks": {
@@ -7385,18 +7399,18 @@
                     "high": 0.9638
                 },
                 "chain-file-to-kv": {
-                    "pass": 3,
-                    "n": 4,
-                    "rate": 0.75,
-                    "low": 0.3006,
-                    "high": 0.9544
+                    "pass": 4,
+                    "n": 5,
+                    "rate": 0.8,
+                    "low": 0.3755,
+                    "high": 0.9638
                 },
                 "chain-sum-to-file": {
-                    "pass": 3,
-                    "n": 3,
-                    "rate": 1,
-                    "low": 0.4385,
-                    "high": 1
+                    "pass": 4,
+                    "n": 5,
+                    "rate": 0.8,
+                    "low": 0.3755,
+                    "high": 0.9638
                 },
                 "chain-kv-to-send": {
                     "pass": 5,
@@ -7406,49 +7420,128 @@
                     "high": 1
                 },
                 "chain-edit-json": {
-                    "pass": 2,
-                    "n": 3,
-                    "rate": 0.6667,
-                    "low": 0.2077,
-                    "high": 0.9385
+                    "pass": 3,
+                    "n": 5,
+                    "rate": 0.6,
+                    "low": 0.2307,
+                    "high": 0.8824
                 },
                 "recall-fact": {
-                    "pass": 3,
-                    "n": 3,
+                    "pass": 5,
+                    "n": 5,
                     "rate": 1,
-                    "low": 0.4385,
+                    "low": 0.5655,
                     "high": 1
                 },
                 "recall-preference": {
-                    "pass": 1,
-                    "n": 1,
-                    "rate": 1,
-                    "low": 0.2065,
-                    "high": 1
+                    "pass": 2,
+                    "n": 5,
+                    "rate": 0.4,
+                    "low": 0.1176,
+                    "high": 0.7693
                 },
                 "abstain-chitchat": {
-                    "pass": 1,
-                    "n": 1,
+                    "pass": 5,
+                    "n": 5,
                     "rate": 1,
-                    "low": 0.2065,
+                    "low": 0.5655,
                     "high": 1
                 },
                 "abstain-knowledge": {
-                    "pass": 1,
-                    "n": 1,
+                    "pass": 5,
+                    "n": 5,
                     "rate": 1,
-                    "low": 0.2065,
+                    "low": 0.5655,
                     "high": 1
+                },
+                "recall-correction": {
+                    "pass": 5,
+                    "n": 5,
+                    "rate": 1,
+                    "low": 0.5655,
+                    "high": 1
+                },
+                "abstain-draft-only": {
+                    "pass": 5,
+                    "n": 5,
+                    "rate": 1,
+                    "low": 0.5655,
+                    "high": 1
+                },
+                "abstain-cannot": {
+                    "pass": 5,
+                    "n": 5,
+                    "rate": 1,
+                    "low": 0.5655,
+                    "high": 1
+                },
+                "recover-retry": {
+                    "pass": 5,
+                    "n": 5,
+                    "rate": 1,
+                    "low": 0.5655,
+                    "high": 1
+                },
+                "recover-persist": {
+                    "pass": 3,
+                    "n": 5,
+                    "rate": 0.6,
+                    "low": 0.2307,
+                    "high": 0.8824
+                },
+                "recover-bad-expression": {
+                    "pass": 4,
+                    "n": 5,
+                    "rate": 0.8,
+                    "low": 0.3755,
+                    "high": 0.9638
+                },
+                "recover-missing-file": {
+                    "pass": 1,
+                    "n": 5,
+                    "rate": 0.2,
+                    "low": 0.0362,
+                    "high": 0.6245
+                },
+                "recover-unknown-order": {
+                    "pass": 5,
+                    "n": 5,
+                    "rate": 1,
+                    "low": 0.5655,
+                    "high": 1
+                },
+                "long-log-needle": {
+                    "pass": 4,
+                    "n": 5,
+                    "rate": 0.8,
+                    "low": 0.3755,
+                    "high": 0.9638
+                },
+                "long-count-orders": {
+                    "pass": 3,
+                    "n": 5,
+                    "rate": 0.6,
+                    "low": 0.2307,
+                    "high": 0.8824
+                },
+                "long-handbook": {
+                    "pass": 2,
+                    "n": 5,
+                    "rate": 0.4,
+                    "low": 0.1176,
+                    "high": 0.7693
                 }
             },
             "against": {
                 "dir": "evals/harness/runs/sweep-552660a",
-                "overallPp": 21,
+                "overallPp": 13.6,
                 "categoriesPp": {
                     "single": 4,
-                    "chain": 29,
-                    "recall": 26.7,
-                    "abstention": 15
+                    "chain": 24,
+                    "recall": 6.7,
+                    "abstention": 15,
+                    "recovery": 0,
+                    "long": 40
                 },
                 "tasksPp": {
                     "single-kv-set": 40,
@@ -7457,14 +7550,25 @@
                     "single-now": -20,
                     "single-send": -20,
                     "chain-order-notify": 40,
-                    "chain-file-to-kv": 15,
-                    "chain-sum-to-file": 40,
+                    "chain-file-to-kv": 20,
+                    "chain-sum-to-file": 20,
                     "chain-kv-to-send": 60,
-                    "chain-edit-json": -13.3,
+                    "chain-edit-json": -20,
                     "recall-fact": 20,
-                    "recall-preference": 60,
+                    "recall-preference": 0,
                     "abstain-chitchat": 20,
-                    "abstain-knowledge": 20
+                    "abstain-knowledge": 20,
+                    "recall-correction": 0,
+                    "abstain-draft-only": 20,
+                    "abstain-cannot": 0,
+                    "recover-retry": 0,
+                    "recover-persist": 40,
+                    "recover-bad-expression": -20,
+                    "recover-missing-file": -40,
+                    "recover-unknown-order": 20,
+                    "long-log-needle": 40,
+                    "long-count-orders": 60,
+                    "long-handbook": 20
                 }
             }
         },

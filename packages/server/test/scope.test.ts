@@ -611,4 +611,100 @@ describe("the websocket handshake", () => {
         // And the socket is left where it was rather than half-moved.
         expect(socket.ws.data.agentId).toBeUndefined()
     })
+
+    /**
+     * The three frames that act, held to what the same request is held to over HTTP. Each test drives
+     * the frame with a scoped key and then with the operator token, so a refusal is the scope at work
+     * and not a frame that never did anything.
+     */
+    async function socketFor(
+        scope: KeyScope | undefined,
+        running = new Map<string, AbortController>(),
+    ) {
+        const { call, runtime, handler } = await harness({ token: TOKEN })
+        const secret = scope === undefined ? TOKEN : await keyWith(call, scope)
+        const bridge = attachWebSocket(runtime, handler.authenticate, running)
+        const attempt = await bridge.accept(
+            handshake(
+                { "sec-websocket-protocol": `dispach.bearer, ${secret}` },
+                "?agentId=assistant",
+            ),
+        )
+        if (attempt.kind !== "accept") throw new Error("handshake refused")
+        const socket = fakeSocket("assistant", false, attempt.session.principal)
+        return { bridge, socket }
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+    test("a read-only key cannot start a turn with a message frame", async () => {
+        // `POST /messages` needs `chat`; the socket started the turn anyway.
+        const { bridge, socket } = await socketFor({ can: ["read"] })
+        bridge.handlers.message(socket.ws, JSON.stringify({ type: "message", text: "hello" }))
+        expect(socket.frames()[0]).toMatchObject({
+            type: "ws.error",
+            error: { code: "capability_required", field: "scope.can" },
+        })
+        expect(socket.frames().some((frame) => frame.type === "ws.accepted")).toBe(false)
+    })
+
+    test("a message frame cannot name a session outside the key's scope", async () => {
+        // On a channel-peer agent the requested key went straight to the turn, unchecked.
+        const { bridge, socket } = await socketFor({ sessions: "team_42:" })
+        bridge.handlers.message(
+            socket.ws,
+            JSON.stringify({ type: "message", text: "hello", sessionKey: "team_7:x" }),
+        )
+        expect(socket.frames()[0]).toMatchObject({
+            type: "ws.error",
+            error: { code: "session_not_found" },
+        })
+
+        bridge.handlers.message(
+            socket.ws,
+            JSON.stringify({ type: "message", text: "hello", sessionKey: "team_42:x" }),
+        )
+        expect(socket.frames().at(-1)).toMatchObject({
+            type: "ws.accepted",
+            sessionKey: "team_42:x",
+        })
+    })
+
+    test("a stop frame cannot abort a turn outside the key's reach, and says nothing about it", async () => {
+        // The running map is shared by every agent and surface, so a stop frame aborted any turn it
+        // named and `found: true` confirmed the id. A scoped key now reaches only turns whose row puts
+        // them in its sessions; an unwritten row is out of reach, as over HTTP.
+        const running = new Map<string, AbortController>()
+        const victim = new AbortController()
+        running.set("turn_elsewhere", victim)
+
+        const scoped = await socketFor({ sessions: "team_42:" }, running)
+        scoped.bridge.handlers.message(
+            scoped.socket.ws,
+            JSON.stringify({ type: "stop", turnId: "turn_elsewhere" }),
+        )
+        await settle()
+        expect(scoped.socket.frames()[0]).toMatchObject({ type: "ws.stopping", found: false })
+        expect(victim.signal.aborted).toBe(false)
+
+        const readOnly = await socketFor({ can: ["read"] }, running)
+        readOnly.bridge.handlers.message(
+            readOnly.socket.ws,
+            JSON.stringify({ type: "stop", turnId: "turn_elsewhere" }),
+        )
+        await settle()
+        expect(readOnly.socket.frames()[0]).toMatchObject({
+            type: "ws.error",
+            error: { code: "capability_required" },
+        })
+        expect(victim.signal.aborted).toBe(false)
+
+        const operator = await socketFor(undefined, running)
+        operator.bridge.handlers.message(
+            operator.socket.ws,
+            JSON.stringify({ type: "stop", turnId: "turn_elsewhere" }),
+        )
+        await settle()
+        expect(operator.socket.frames()[0]).toMatchObject({ type: "ws.stopping", found: true })
+        expect(victim.signal.aborted).toBe(true)
+    })
 })

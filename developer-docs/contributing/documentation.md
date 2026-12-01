@@ -17,7 +17,7 @@ Internal design history and binding contracts stay in `docs/`.
 Each section (`runtime`, `contributing`, `control-plane`, `reference`) has two files of its own:
 
 - `README.md` is the section's index page.
-- `SUMMARY.md` is its sidebar. `- [Releasing](releasing.md)` is a page, a bare `- Title` is a group, and two spaces of indent nest one level.
+- `SUMMARY.md` is its sidebar and its tab in the top bar. `- [Releasing](releasing.md)` is a page, a bare `- Title` is a group, two spaces of indent nest one level, and a `## Heading` line is a sidebar heading over what follows it. A group whose name is in `GROUP_ICONS` (`site/lib/tree.ts`) gets that icon.
 
 Add every new page to that section's summary. A page's title is its first `#` heading; no frontmatter is needed.
 
@@ -36,6 +36,21 @@ Preview the site locally:
 bun install
 bun run --cwd site dev
 ```
+
+## Richer pages, still plain Markdown
+
+Every page stays plain Markdown so it reads on GitHub as well as on the site. The site renders a few GitHub-safe forms more richly:
+
+| Write | GitHub shows | The site shows |
+| --- | --- | --- |
+| `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]` on the first line of a quote | A GitHub alert | A callout |
+| Headings numbered in sequence, `### 1. Install`, `### 2. Create an agent` | Numbered headings | Numbered steps |
+| Consecutive code blocks with `tab="npm"`, `tab="Docker"` after the language | One block after another | One block with tabs |
+| `[site:runtime-hub]: #` on a line of its own | Nothing: a link definition is never displayed | The hand-built block of that name (`SITE_BLOCKS` in `site/lib/remark-site.ts`) |
+
+Don't link to a step heading. Its anchor is `#1-install` on GitHub and `#install` on the site, because the site drops the number, so no link works in both. Link to the section above the steps instead.
+
+Every page also offers its Markdown: **Copy page** in the page header, `/llms.mdx/docs/<path>` for one page, and `/llms.txt` for the index.
 
 ## API reference
 

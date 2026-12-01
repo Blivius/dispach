@@ -943,6 +943,46 @@ export const COMMANDS: readonly CommandSpec[] = [
     },
     {
         /**
+         * Sign in with ChatGPT (decision 18.3). `inSession: "hidden"`: a sign-in opens a browser and
+         * waits for it, which a pane would sit on. Not `credential`: that mints keys *for* this server,
+         * and this signs in *to* someone else's.
+         */
+        name: "auth",
+        inSession: "hidden",
+        // Signs in to OpenAI, not to a host: no server is involved.
+        needsServer: false,
+        summary: "sign in with ChatGPT so your own agents can use your ChatGPT plan",
+        args: [
+            {
+                name: "provider",
+                required: true,
+                help: "who to sign in with",
+                choices: [
+                    { value: "chatgpt", help: "your ChatGPT plan, through OpenAI's Responses API" },
+                ],
+            },
+            {
+                name: "action",
+                required: true,
+                help: "what to do",
+                choices: [
+                    { value: "login", help: "sign in in the browser and save the account" },
+                    { value: "logout", help: "revoke and forget the active account" },
+                    { value: "status", help: "which accounts are signed in" },
+                ],
+            },
+        ],
+        flags: [
+            {
+                name: "no-open",
+                kind: "boolean",
+                help: "print the sign-in link instead of opening a browser",
+            },
+            { name: "json", kind: "boolean", help: "status as JSON" },
+        ],
+    },
+    {
+        /**
          * Operator credentials, from a terminal.
          *
          * **Not `keys`**, which is taken by the keyboard diagnostic below — two unrelated meanings
@@ -1003,7 +1043,7 @@ export const COMMANDS: readonly CommandSpec[] = [
                 name: "can",
                 kind: "string",
                 placeholder: "list",
-                help: "narrow it to these capabilities: read | chat | write | admin",
+                help: "narrow it to these capabilities: read | chat | write | admin | peer",
                 defaultHelp: "all of them",
             },
             {

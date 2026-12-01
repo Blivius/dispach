@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Metadata } from "next"
 import { SiteFooter } from "@/components/site-footer"
-import { brand, repoUrl } from "@/lib/shared"
+import { brand, repoUrl, siteUrl } from "@/lib/shared"
 
 interface Claim {
     section: string
@@ -29,6 +29,7 @@ const feed = JSON.parse(readFileSync(join(process.cwd(), "..", "evals", "index.j
 export const metadata: Metadata = {
     title: `Evals · ${brand.name}`,
     description: `Every number ${brand.name} states in public, with the file it comes from.`,
+    alternates: { canonical: `${siteUrl}/evals` },
 }
 
 const STATUS_STYLE: Record<string, string> = {

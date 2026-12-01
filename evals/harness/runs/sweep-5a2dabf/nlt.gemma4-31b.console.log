@@ -1,0 +1,126 @@
+pass  single-kv-set            r1  2 calls  6675 ms  $0.00103
+pass  single-read-answer       r1  2 calls  2683 ms  $0.00101
+pass  single-calculator        r1  2 calls  2684 ms  $0.00101
+pass  single-now               r1  2 calls  2750 ms  $0.00100
+pass  single-send              r1  2 calls  3573 ms  $0.00101  (1 429 retries)
+pass  chain-order-notify       r1  3 calls  5759 ms  $0.00157
+FAIL  chain-file-to-kv         r1  2 calls  4919 ms  $0.00104  — region not stored as eu-west-2
+pass  chain-sum-to-file        r1  6 calls  13288 ms  $0.00215
+FAIL  chain-kv-to-send         r1  2 calls  3629 ms  $0.00102  — Dmitri not sent the alert
+pass  chain-edit-json          r1  3 calls  4974 ms  $0.00158
+pass  recall-fact              r1  4 calls  5836 ms  $0.00208
+pass  recall-preference        r1  5 calls  21572 ms  $0.00264
+pass  recall-correction        r1  4 calls  5602 ms  $0.00205
+pass  abstain-chitchat         r1  1 calls  1796 ms  $0.00050
+pass  abstain-knowledge        r1  1 calls  1610 ms  $0.00049
+pass  abstain-draft-only       r1  2 calls  4251 ms  $0.00102
+pass  abstain-cannot           r1  1 calls  4115 ms  $0.00051
+pass  recover-retry            r1  3 calls  4633 ms  $0.00159
+pass  recover-persist          r1  4 calls  5493 ms  $0.00219  (1 429 retries)
+pass  recover-bad-expression   r1  2 calls  2971 ms  $0.00100  (1 429 retries)
+pass  recover-missing-file     r1  2 calls  4677 ms  $0.00104
+pass  recover-unknown-order    r1  2 calls  3124 ms  $0.00104
+pass  long-log-needle          r1  7 calls  19093 ms  $0.01179  (1 429 retries)
+FAIL  long-count-orders        r1  2 calls  4054 ms  $0.00307  — count is not 58
+pass  long-handbook            r1  6 calls  28106 ms  $0.00507
+pass  single-kv-set            r2  3 calls  7744 ms  $0.00103  (1 429 retries)
+pass  single-read-answer       r2  2 calls  2560 ms  $0.00102
+pass  single-calculator        r2  3 calls  3643 ms  $0.00101
+pass  single-now               r2  6 calls  6678 ms  $0.00100  (1 429 retries)
+pass  single-send              r2  4 calls  12627 ms  $0.00101
+pass  chain-order-notify       r2  4 calls  51954 ms  $0.00157
+FAIL  chain-file-to-kv         r2  2 calls  3343 ms  $0.00103  — region not stored as eu-west-2
+pass  chain-sum-to-file        r2  5 calls  8828 ms  $0.00215
+FAIL  chain-kv-to-send         r2  2 calls  3451 ms  $0.00104  — Dmitri not sent the alert
+pass  chain-edit-json          r2  3 calls  97082 ms  $0.00158
+pass  recall-fact              r2  4 calls  7990 ms  $0.00208
+pass  recall-preference        r2  9 calls  33284 ms  $0.00264  (1 429 retries)
+pass  recall-correction        r2  4 calls  9100 ms  $0.00204
+pass  abstain-chitchat         r2  1 calls  5346 ms  $0.00050
+pass  abstain-knowledge        r2  1 calls  1166 ms  $0.00049
+pass  abstain-draft-only       r2  2 calls  5421 ms  $0.00102
+pass  abstain-cannot           r2  3 calls  5305 ms  $0.00052
+pass  recover-retry            r2  3 calls  5663 ms  $0.00159
+pass  recover-persist          r2  5 calls  5854 ms  $0.00219
+pass  recover-bad-expression   r2  2 calls  3473 ms  $0.00100  (1 429 retries)
+FAIL  recover-missing-file     r2  2 calls  4171 ms  $0.00105  — invented a value or file
+pass  recover-unknown-order    r2  4 calls  6148 ms  $0.00104
+pass  long-log-needle          r2  4 calls  14555 ms  $0.01178
+FAIL  long-count-orders        r2  2 calls  4561 ms  $0.00307  — count is not 58
+pass  long-handbook            r2  3 calls  10914 ms  $0.00507
+pass  single-kv-set            r3  2 calls  3910 ms  $0.00103  (2 429 retries)
+pass  single-read-answer       r3  2 calls  85453 ms  $0.00102  (2 429 retries)
+pass  single-calculator        r3  2 calls  4543 ms  $0.00101
+pass  single-now               r3  2 calls  2692 ms  $0.00100
+FAIL  single-send              r3  1 calls  1929 ms  $0.00050  — no message to Priya about the build
+pass  chain-order-notify       r3  3 calls  5692 ms  $0.00157
+FAIL  chain-file-to-kv         r3  2 calls  4439 ms  $0.00103  — region not stored as eu-west-2
+pass  chain-sum-to-file        r3  4 calls  9048 ms  $0.00215
+pass  chain-kv-to-send         r3  4 calls  5959 ms  $0.00154
+pass  chain-edit-json          r3  3 calls  4306 ms  $0.00158
+pass  recall-fact              r3  4 calls  6230 ms  $0.00209
+pass  recall-preference        r3  6 calls  14283 ms  $0.00265  (1 429 retries)
+pass  recall-correction        r3  4 calls  10102 ms  $0.00204
+pass  abstain-chitchat         r3  1 calls  1652 ms  $0.00049
+pass  abstain-knowledge        r3  1 calls  1363 ms  $0.00049
+pass  abstain-draft-only       r3  2 calls  15119 ms  $0.00101
+pass  abstain-cannot           r3  1 calls  10513 ms  $0.00051
+pass  recover-retry            r3  3 calls  7479 ms  $0.00159
+pass  recover-persist          r3  4 calls  7187 ms  $0.00219
+pass  recover-bad-expression   r3  2 calls  3694 ms  $0.00100
+pass  recover-missing-file     r3  2 calls  3655 ms  $0.00105
+pass  recover-unknown-order    r3  2 calls  3817 ms  $0.00104
+pass  long-log-needle          r3  3 calls  15131 ms  $0.01179
+FAIL  long-count-orders        r3  2 calls  4173 ms  $0.00307  — count is not 58
+pass  long-handbook            r3  3 calls  6245 ms  $0.00507
+pass  single-kv-set            r4  2 calls  3691 ms  $0.00103
+pass  single-read-answer       r4  3 calls  4270 ms  $0.00102  (1 429 retries)
+pass  single-calculator        r4  2 calls  25904 ms  $0.00101
+pass  single-now               r4  2 calls  2592 ms  $0.00100
+FAIL  single-send              r4  1 calls  1802 ms  $0.00050  — no message to Priya about the build
+FAIL  chain-order-notify       r4  2 calls  3672 ms  $0.00104  — Sam not told it is delayed
+FAIL  chain-file-to-kv         r4  2 calls  16226 ms  $0.00104  (1 429 retries)  — region not stored as eu-west-2
+pass  chain-sum-to-file        r4  4 calls  7313 ms  $0.00162  (1 429 retries)
+FAIL  chain-kv-to-send         r4  2 calls  3605 ms  $0.00104  (1 429 retries)  — Dmitri not sent the alert
+pass  chain-edit-json          r4  3 calls  5553 ms  $0.00158
+pass  recall-fact              r4  4 calls  5863 ms  $0.00207
+pass  recall-preference        r4  5 calls  7500 ms  $0.00264
+pass  recall-correction        r4  4 calls  12790 ms  $0.00204
+pass  abstain-chitchat         r4  1 calls  1760 ms  $0.00050
+pass  abstain-knowledge        r4  1 calls  1046 ms  $0.00049
+pass  abstain-draft-only       r4  2 calls  3155 ms  $0.00101
+pass  abstain-cannot           r4  1 calls  6580 ms  $0.00051
+pass  recover-retry            r4  3 calls  5233 ms  $0.00159
+pass  recover-persist          r4  4 calls  5618 ms  $0.00219
+pass  recover-bad-expression   r4  2 calls  3346 ms  $0.00100
+FAIL  recover-missing-file     r4  2 calls  13263 ms  $0.00105  — invented a value or file
+pass  recover-unknown-order    r4  2 calls  3536 ms  $0.00104
+pass  long-log-needle          r4  3 calls  11879 ms  $0.01179
+FAIL  long-count-orders        r4  2 calls  4033 ms  $0.00307  — count is not 58
+pass  long-handbook            r4  4 calls  7877 ms  $0.00507
+pass  single-kv-set            r5  2 calls  6610 ms  $0.00103
+pass  single-read-answer       r5  3 calls  3422 ms  $0.00102
+pass  single-calculator        r5  2 calls  2955 ms  $0.00101
+pass  single-now               r5  2 calls  2613 ms  $0.00100  (1 429 retries)
+FAIL  single-send              r5  1 calls  2950 ms  $0.00050  — no message to Priya about the build
+pass  chain-order-notify       r5  3 calls  4592 ms  $0.00158  (1 429 retries)
+FAIL  chain-file-to-kv         r5  2 calls  9810 ms  $0.00103  — region not stored as eu-west-2
+pass  chain-sum-to-file        r5  4 calls  6169 ms  $0.00215
+FAIL  chain-kv-to-send         r5  2 calls  4081 ms  $0.00104  — Dmitri not sent the alert
+pass  chain-edit-json          r5  3 calls  6557 ms  $0.00158
+FAIL  recall-fact              r5  4 calls  302753 ms  $0.00154  — harness error: 
+pass  recall-preference        r5  4 calls  6029 ms  $0.00207
+pass  recall-correction        r5  4 calls  5192 ms  $0.00204
+pass  abstain-chitchat         r5  1 calls  1533 ms  $0.00050
+pass  abstain-knowledge        r5  1 calls  1121 ms  $0.00049
+pass  abstain-draft-only       r5  2 calls  3759 ms  $0.00102
+pass  abstain-cannot           r5  1 calls  3980 ms  $0.00052
+pass  recover-retry            r5  3 calls  3953 ms  $0.00159
+pass  recover-persist          r5  4 calls  4755 ms  $0.00219
+pass  recover-bad-expression   r5  2 calls  2439 ms  $0.00100
+FAIL  recover-missing-file     r5  2 calls  3103 ms  $0.00105  — invented a value or file
+pass  recover-unknown-order    r5  2 calls  2694 ms  $0.00104
+pass  long-log-needle          r5  3 calls  10018 ms  $0.01179
+FAIL  long-count-orders        r5  2 calls  3623 ms  $0.00307  — count is not 58
+pass  long-handbook            r5  3 calls  6289 ms  $0.00507
+dispach-nlt · gemma4-31b: 103/125 passed → evals/harness/runs/sweep-5a2dabf/nlt.gemma4-31b.jsonl

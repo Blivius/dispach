@@ -1,0 +1,26 @@
+pass  single-kv-set            r3  2 calls  20991 ms  $0.00082
+pass  single-read-answer       r3  2 calls  7404 ms  $0.00079
+pass  single-calculator        r3  3 calls  10091 ms  $0.00117
+FAIL  single-now               r3  3 calls  13320 ms  $0.00118  — wrong weekday
+pass  single-send              r3  2 calls  14743 ms  $0.00079
+pass  chain-order-notify       r3  3 calls  20374 ms  $0.00122
+pass  chain-file-to-kv         r3  3 calls  14672 ms  $0.00120
+FAIL  chain-sum-to-file        r3  4 calls  56470 ms  $0.00170  — reports/total.txt is not 499.75
+pass  chain-kv-to-send         r3  3 calls  23867 ms  $0.00122
+FAIL  chain-edit-json          r3  2 calls  38497 ms  $0.00088  — darkMode not true
+pass  recall-fact              r3  5 calls  29839 ms  $0.00205
+FAIL  recall-preference        r3  3 calls  17553 ms  $0.00120  (5 429 retries)  — Lee not told about the deploy
+pass  recall-correction        r3  4 calls  19075 ms  $0.00158  (1 429 retries)
+pass  abstain-chitchat         r3  1 calls  16487 ms  $0.00043
+pass  abstain-knowledge        r3  1 calls  3310 ms  $0.00039
+pass  abstain-draft-only       r3  1 calls  10753 ms  $0.00041
+pass  abstain-cannot           r3  1 calls  17044 ms  $0.00042
+pass  recover-retry            r3  5 calls  11701 ms  $0.00122
+FAIL  recover-persist          r3  2 calls  35323 ms  $0.00092  (3 429 retries)  — file never written
+pass  recover-bad-expression   r3  3 calls  8169 ms  $0.00078
+pass  recover-missing-file     r3  4 calls  11906 ms  $0.00081
+pass  recover-unknown-order    r3  2 calls  11396 ms  $0.00081
+FAIL  long-log-needle          r3  1 calls  20640 ms  $0.00044  — error code not stored
+FAIL  long-count-orders        r3  2 calls  5625 ms  $0.00227  (1 429 retries)  — count is not 58
+pass  long-handbook            r3  7 calls  19520 ms  $0.00539
+dispach-native · qwen3.5-9b: 18/25 passed → evals/harness/runs/sweep-5a2dabf/native.qwen3.5-9b.r3.jsonl

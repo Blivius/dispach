@@ -1,0 +1,18 @@
+08:27:57 [gemini] start dispach-native gemini-4-hydrogen
+08:27:57 [deepseek] start dispach-native deepseek-v4-pro-direct
+08:42:38 [deepseek] done  dispach-native deepseek-v4-pro-direct exit 0 rows 125/125
+08:42:38 [deepseek] start dispach-nlt deepseek-v4-pro-direct
+08:48:56 [gemini] done  dispach-native gemini-4-hydrogen exit 0 rows 125/125
+08:48:56 [gemini] start dispach-nlt gemini-4-hydrogen
+09:02:25 [deepseek] done  dispach-nlt deepseek-v4-pro-direct exit 0 rows 125/125
+09:02:25 [deepseek] start dispach-native deepseek-v4.1-flash-direct
+09:10:40 [deepseek] done  dispach-native deepseek-v4.1-flash-direct exit 0 rows 125/125
+09:10:40 [deepseek] start dispach-nlt deepseek-v4.1-flash-direct
+09:12:14 [gemini] done  dispach-nlt gemini-4-hydrogen exit 0 rows 125/125
+09:12:14 [gemini] start dispach-native gemini-3.5-flash-lite
+09:18:19 [gemini] done  dispach-native gemini-3.5-flash-lite exit 0 rows 125/125
+09:18:19 [gemini] start dispach-nlt gemini-3.5-flash-lite
+09:19:00 [deepseek] done  dispach-nlt deepseek-v4.1-flash-direct exit 0 rows 125/125
+09:19:00 [deepseek] lane done
+09:23:51 [gemini] done  dispach-nlt gemini-3.5-flash-lite exit 0 rows 125/125
+09:23:51 [gemini] lane done

@@ -30,8 +30,23 @@ export interface RosterModel {
      * harness on this model, so a slow provider is not scored as one harness's failure.
      */
     readonly turnTimeoutMs?: number
-    /** USD per million tokens, for an endpoint whose responses carry no cost (a vendor's own API). */
-    readonly price?: { readonly input: number; readonly output: number }
+    /**
+     * USD per million tokens, for an endpoint whose responses carry no cost (a vendor's own API, or a
+     * ChatGPT plan, priced at list so its rows compare with OpenRouter's). `cachedInput` is the
+     * cache-read rate; absent, cached tokens are billed as input.
+     */
+    readonly price?: {
+        readonly input: number
+        readonly output: number
+        readonly cachedInput?: number
+        /** The cache-write rate (Anthropic bills writes above input). */
+        readonly cacheWrite?: number
+    }
+    /**
+     * The transport, when not chat-completions: `openai-responses` on the ChatGPT plan (18.3), or
+     * `anthropic-messages` on Anthropic's own API with its prompt caching.
+     */
+    readonly api?: "openai-responses" | "anthropic-messages"
 }
 
 interface RosterFile {
@@ -43,10 +58,12 @@ interface RosterFile {
         readonly tier: Tier
         readonly id: string
         readonly provider?: string
-        readonly host?: "ollama"
+        /** `chatgpt-plan`: OpenAI's Responses API on the signed-in ChatGPT plan, no key. */
+        readonly host?: "ollama" | "chatgpt-plan" | "anthropic" | "gemini" | "deepseek"
         readonly openWeight: boolean
         readonly params?: number
         readonly turnTimeoutMs?: number
+        readonly price?: RosterModel["price"]
     }[]
 }
 
@@ -54,13 +71,44 @@ export function loadRoster(only?: readonly string[]): RosterModel[] {
     const file = JSON.parse(readFileSync(join(ROOT, "evals", "models.json"), "utf8")) as RosterFile
     const models = file.models.map((m): RosterModel => {
         const local = m.host === "ollama"
+        const plan = m.host === "chatgpt-plan"
+        const anthropic = m.host === "anthropic"
+        // Google's own API through its OpenAI-compatible endpoint, on an AI Studio key.
+        const gemini = m.host === "gemini"
+        // DeepSeek's own API on its key: the vendor endpoint, where OpenRouter's pin needs the
+        // account's paid-training privacy setting.
+        const deepseek = m.host === "deepseek"
         return {
             key: m.key,
             tier: m.tier,
             id: m.id,
-            baseUrl: local ? file.ollama.baseUrl : file.openrouter.baseUrl,
+            baseUrl: local
+                ? file.ollama.baseUrl
+                : plan
+                  ? "https://api.openai.com/v1"
+                  : anthropic
+                    ? "https://api.anthropic.com/v1"
+                    : gemini
+                      ? "https://generativelanguage.googleapis.com/v1beta/openai"
+                      : deepseek
+                        ? "https://api.deepseek.com/v1"
+                        : file.openrouter.baseUrl,
             openWeight: m.openWeight,
-            ...(local ? {} : { apiKeyEnv: file.openrouter.apiKeyEnv }),
+            ...(local || plan
+                ? {}
+                : {
+                      apiKeyEnv: anthropic
+                          ? "ANTHROPIC_API_KEY"
+                          : gemini
+                            ? "GEMINI_API_KEY"
+                            : deepseek
+                              ? "DEEPSEEK_API_KEY"
+                              : file.openrouter.apiKeyEnv,
+                  }),
+            ...(plan ? { api: "openai-responses" as const } : {}),
+            ...(anthropic ? { api: "anthropic-messages" as const } : {}),
+            // Declared on the type and dropped here until now: no row carried a price before.
+            ...(m.price === undefined ? {} : { price: m.price }),
             ...(m.provider === undefined ? {} : { provider: m.provider }),
             ...(m.params === undefined ? {} : { params: m.params }),
             ...(m.turnTimeoutMs === undefined ? {} : { turnTimeoutMs: m.turnTimeoutMs }),

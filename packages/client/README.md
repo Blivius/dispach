@@ -233,7 +233,9 @@ Four things about `setConfig`, each of which has a wrong answer that looks right
 - **`value` is a string**, not a JSON value: `"12"`, `"true"`, `'["now", "memory_write"]'`,
   `'{system: {}}'`. Core's `parseSettingValue` reads it — the same function the terminal uses — so
   one parser decides whether `["a", "b"]` is a list of two strings. Passing `JSON.stringify(x)` is
-  right for a list or a map and **wrong for a string**, where it would send the quotes.
+  right for a list, a map **and a string**: a JSON string is a quoted YAML string, so the quotes are
+  read rather than stored. For a string it is the safe form, because bare `a: b` reads as a map and
+  bare `#x` as nothing.
 - **Read `applied`.** The manifest is written and *then* the agent is replaced, because an agent's
   settings are fixed for its instance's lifetime. While a turn is in flight the reload is accepted
   and deferred — the running turn finishes on the old settings and the swap follows, announced by

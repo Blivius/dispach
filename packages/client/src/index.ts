@@ -176,16 +176,16 @@ export interface SendOptions {
     /** A model role declared under `model:` to run this turn on instead of main. This turn only. */
     readonly role?: string
     /**
-     * Images sent with this message: PNG, JPEG, GIF or WebP, at most five, 3.75 MB each. A path
-     * relative to the agent's directory is preferred; inline base64 must fit the 1 MB body limit.
-     * A model without vision refuses with `model_no_vision`.
-     */
-    /**
      * Your application's note about this message (the active project, today's date in the person's
      * zone). Shown to the model in its own block before the text, labelled as not the person's, for
      * this turn only; kept on the turn record and never in history. At most 8,000 characters.
      */
     readonly runtimeNote?: string
+    /**
+     * Images sent with this message: PNG, JPEG, GIF or WebP, at most five, 3.75 MB each. A path
+     * relative to the agent's directory is preferred; inline base64 must fit the 1 MB body limit.
+     * A model without vision refuses with `model_no_vision`.
+     */
     readonly images?: readonly (
         | { readonly path: string }
         | { readonly data: string; readonly mediaType?: string }
@@ -854,6 +854,23 @@ export interface EventStreamOptions {
 }
 
 /**
+ * Sign in with ChatGPT, as `GET /v1/auth/chatgpt` serves it.
+ */
+export interface ChatGPTPlanLike {
+    /** `false` on a non-loopback bind or a host that offered no sign-in file. */
+    readonly available: boolean
+    readonly accounts: readonly {
+        readonly account: string
+        readonly active: boolean
+        /** Whether plan usage was granted, without which the sign-in pays for nothing. */
+        readonly plan: boolean
+        readonly signedInAt: string
+    }[]
+    /** OpenAI's usage page, which their guideline says to link beside the plan. */
+    readonly manageUrl: string
+}
+
+/**
  * One provisioning question, as `GET /v1/provision` serves it.
  *
  * Structural rather than imported from `@dispach/server`: the client talks to a wire, and a type
@@ -1147,7 +1164,7 @@ export interface OperatorKeyLike {
     readonly createdAt: string
     readonly lastUsedAt?: string
     readonly revokedAt?: string
-    /** Absent means unscoped: every agent, every session, all four capabilities. */
+    /** Absent means unscoped: every agent, every session, every capability. */
     readonly scope?: KeyScopeLike
     readonly expiresAt?: string
 }
@@ -1169,6 +1186,12 @@ export interface DispachClient {
      * cannot.
      */
     provision(): Promise<ProvisionOfferLike>
+    /** Sign in with ChatGPT (decision 18.3): offered only by a loopback host the CLI started. */
+    chatgptPlan(): Promise<ChatGPTPlanLike>
+    /** Start a ChatGPT sign-in; open the returned URL. OpenAI returns the browser to this server. */
+    chatgptSignIn(): Promise<{ readonly url: string }>
+    /** Revoke and forget the active ChatGPT account. */
+    chatgptSignOut(): Promise<{ readonly signedOut: boolean; readonly revoked: boolean }>
     /**
      * Create an agent and adopt it into this host.
      *
@@ -1607,13 +1630,6 @@ export function createClient(options: ClientOptions): DispachClient {
                 await json<unknown>("DELETE", at(`/schedules/${encodeURIComponent(scheduleId)}`))
             },
 
-            /**
-             * Fire one now, out of band — it does **not** move the next scheduled run.
-             *
-             * Worth stating on the method rather than leaving to the route's docs: "run it now" and
-             * "pretend it fired" are different things, and a caller who believed the second would
-             * find the real one firing a minute later.
-             */
             refreshTools: (options) =>
                 json<ToolsRefreshResult>("POST", at("/tools/refresh"), {
                     body: options?.providers === undefined ? {} : { providers: options.providers },
@@ -1624,6 +1640,13 @@ export function createClient(options: ClientOptions): DispachClient {
                 if (input.count !== undefined) query.set("count", String(input.count))
                 return json<SchedulePreview>("GET", at(`/schedules/preview?${query.toString()}`))
             },
+            /**
+             * Fire one now, out of band — it does **not** move the next scheduled run.
+             *
+             * Worth stating on the method rather than leaving to the route's docs: "run it now" and
+             * "pretend it fired" are different things, and a caller who believed the second would
+             * find the real one firing a minute later.
+             */
             runSchedule: (scheduleId) =>
                 json<{ scheduleId: string; turnId: string; sessionKey: string }>(
                     "POST",
@@ -1788,6 +1811,13 @@ export function createClient(options: ClientOptions): DispachClient {
         },
 
         provision: () => json<ProvisionOfferLike>("GET", "/v1/provision"),
+        chatgptPlan: () => json<ChatGPTPlanLike>("GET", "/v1/auth/chatgpt"),
+        chatgptSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/chatgpt/login"),
+        chatgptSignOut: () =>
+            json<{ readonly signedOut: boolean; readonly revoked: boolean }>(
+                "POST",
+                "/v1/auth/chatgpt/logout",
+            ),
         /**
          * The credential routes, which this package declared none of.
          *

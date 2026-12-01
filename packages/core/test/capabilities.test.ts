@@ -65,6 +65,23 @@ describe("gateway and tag prefixes", () => {
         expect(matchCapabilities("qwen/qwen3.5-9b").capabilities.thinking).toBe("deepseek")
     })
 
+    test("hosted open-weight rows match only vendor-prefixed ids", () => {
+        // Before these rows every one fell to the 8,192-token default, which init's reserveOutput
+        // does not fit; the family rows below them describe local serving and must keep doing so.
+        for (const id of [
+            "nvidia/nemotron-3.5-lightning",
+            "openai/gpt-oss-120b",
+            "google/gemma-4-26b-a4b-it",
+            "mistralai/mistral-large-4-0",
+        ]) {
+            const capabilities = matchCapabilities(id).capabilities
+            expect(capabilities.nativeTools).toBe(true)
+            expect(capabilities.contextWindow).toBeGreaterThanOrEqual(131_072)
+        }
+        expect(matchCapabilities("gemma4:12b").capabilities.contextWindow).toBe(8192)
+        expect(matchCapabilities("mistral-small").capabilities.contextWindow).toBe(32_768)
+    })
+
     test("a vendor prefix and a tag together still match", () => {
         expect(matchCapabilities("library/llama3.1:70b").capabilities.nativeTools).toBe(true)
     })
@@ -90,13 +107,22 @@ describe("documented provider behaviour", () => {
 
     test("the measured v4 models resolve to the values taken off the wire", () => {
         // Measured 2026-08-12 against api.deepseek.com/v1. `maxOutput` is the endpoint's own
-        // stated range ("the valid range of max_tokens is [1, 393216]"), and `contextWindow` is a
-        // proven floor: max_tokens=393216 beside an 85-token prompt was accepted.
+        // stated range ("the valid range of max_tokens is [1, 393216]"). `contextWindow` was a
+        // floor (393,216) until the endpoint's `/models` published 1,048,576 on 2026-11-29.
         const pro = matchCapabilities("deepseek-v4-pro").capabilities
         expect(pro.thinking).toBe("deepseek")
         expect(pro.nativeTools).toBe(true)
         expect(pro.maxOutput).toBe(393_216)
-        expect(pro.contextWindow).toBe(393_216)
+        expect(pro.contextWindow).toBe(1_048_576)
+    })
+
+    test("the name api.deepseek.com serves V4.1-Flash under is a reasoning model with a 1M window", () => {
+        // `deepseek-flash` fell to `deepseek*` (65,536, no reasoning), so its scratchpad was
+        // treated as the reply and three quarters of its window went unused.
+        const flash = matchCapabilities("deepseek-flash")
+        expect(flash.pattern).toBe("deepseek-flash*")
+        expect(flash.capabilities.thinking).toBe("deepseek")
+        expect(flash.capabilities.contextWindow).toBe(1_048_576)
     })
 
     test("v4-flash is a reasoning model too, despite the name", () => {

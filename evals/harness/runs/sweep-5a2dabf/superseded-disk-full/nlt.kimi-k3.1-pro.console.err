@@ -1,0 +1,62 @@
+140 |             sessions.clear()
+141 |             const restored = await sh(
+142 |                 `find ${spec.home} -mindepth 1 -delete && tar -C ${spec.home} -xf /tmp/pristine.tar`,
+143 |             )
+144 |             if (!restored.ok)
+145 |                 throw new Error(
+                                ^
+error: dispach-nlt: could not restore /home/dispach:
+tar: ./.dispach: Cannot mkdir: No space left on device
+tar: ./.dispach: Cannot mkdir: No space left on device
+tar: ./.dispach/agents: Cannot mkdir: No such file or directory
+tar: ./.dispach: Cannot mkdir: No space left on device
+tar: ./.dispach/store.db: Cannot open: No such file or directory
+tar: ./bench: Cannot mkdir: No space left on device
+tar: ./bench: Cannot mkdir: No space left on device
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/.env: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/.dispach: Cannot mkdir: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/.dispach/mcp.cache.json: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/agent.yaml: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/skills: Cannot mkdir: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/skills/.keep: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/.gitignore: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/workspace: Cannot mkdir: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/workspace/SOUL.md: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/workspace/REMINDER.md: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/workspace/SOUL.compact.md: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/workspace/USER.md: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/workspace/POLICY.md: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/workspace/AGENTS.md: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/workspace/MEMORY.md: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/knowledge: Cannot mkdir: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/knowledge/.keep: Cannot open: No such file or directory
+tar: ./bench/agent: Cannot mkdir: No such file or directory
+tar: ./bench/agent/.env.example: Cannot open: No such file or directory
+tar: ./.profile: Cannot write: No space left on device
+tar: ./.bash_logout: Cannot write: No space left on device
+tar: ./.bashrc: Cannot write: No space left on device
+tar: Exiting with failure status due to previous errors
+
+  hint: docker exec -it bench-dispach-nlt-11408 ls -l /tmp/pristine.tar
+      at reset (/Users/moeen/Personal/prowlhq/project-dispach/dispach/scripts/bench/adapters.ts:145:27)
+      at async runTask (/Users/moeen/Personal/prowlhq/project-dispach/dispach/scripts/bench/run.ts:122:23)
+
+Bun v1.4.4 (macOS arm64)

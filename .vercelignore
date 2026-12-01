@@ -18,10 +18,27 @@ site/.DS_Store
 !developer-docs
 developer-docs/**/.DS_Store
 
-# Exact 6 eval JSON files imported by site/lib/evidence.ts and site/app/(home)/evals/page.tsx
+# The specs the docs render in place, and the decisions log their "decision N" links resolve against
+# (site/lib/specs.ts). The rest of docs/ stays out.
+!docs
+docs/*
+!docs/00-DECISIONS.md
+!docs/02-SPEC-MANIFEST.md
+!docs/03-SPEC-PLUGIN-API.md
+!docs/04-SPEC-WIRE.md
+!docs/07-SPEC-WORKSPACE.md
+!docs/08-MEMORY.md
+!docs/23-SPEC-SESSIONS.md
+!docs/24-SPEC-PEER-ASK.md
+!docs/25-SPEC-FAN-OUT.md
+!docs/26-SPEC-TRACES.md
+
+# The eval JSON the site imports (site/lib/evidence.ts, site/app/(home)/evals/page.tsx). `docs:check`
+# fails on an import outside site/ that this file does not let through.
 !evals
 evals/*
 !evals/index.json
+!evals/models.json
 !evals/boot
 evals/boot/*
 !evals/boot/results.json

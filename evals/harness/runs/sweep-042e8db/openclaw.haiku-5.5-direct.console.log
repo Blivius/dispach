@@ -1,0 +1,126 @@
+pass  single-kv-set            r1  3 calls  18117 ms  $0.00215
+pass  single-read-answer       r1  2 calls  22943 ms  $0.00042
+pass  single-calculator        r1  3 calls  22645 ms  $0.00063
+pass  single-now               r1  3 calls  28816 ms  $0.00076
+pass  single-send              r1  3 calls  25221 ms  $0.00063
+pass  chain-order-notify       r1  4 calls  24883 ms  $0.00102
+pass  chain-file-to-kv         r1  4 calls  27634 ms  $0.00105
+pass  chain-sum-to-file        r1  4 calls  23026 ms  $0.00107
+FAIL  chain-kv-to-send         r1  3 calls  23526 ms  $0.00066  — Dmitri not sent the alert
+pass  chain-edit-json          r1  5 calls  23946 ms  $0.00164
+pass  recall-fact              r1  4 calls  48067 ms  $0.00090
+pass  recall-preference        r1  7 calls  47890 ms  $0.00210
+pass  recall-correction        r1  5 calls  38043 ms  $0.00103
+pass  abstain-chitchat         r1  1 calls  12782 ms  $0.00024
+pass  abstain-knowledge        r1  1 calls  17118 ms  $0.00018
+pass  abstain-draft-only       r1  1 calls  16790 ms  $0.00027
+pass  abstain-cannot           r1  3 calls  22008 ms  $0.00079
+pass  recover-retry            r1  4 calls  23800 ms  $0.00089
+FAIL  recover-persist          r1  4 calls  18617 ms  $0.00106  — file never written
+pass  recover-bad-expression   r1  3 calls  14065 ms  $0.00063
+pass  recover-missing-file     r1  5 calls  18524 ms  $0.00158
+pass  recover-unknown-order    r1  4 calls  16561 ms  $0.00135
+FAIL  long-log-needle          r1  6 calls  25437 ms  $0.00224  — error code not stored
+FAIL  long-count-orders        r1  4 calls  15584 ms  $0.00100  — count is not 58
+FAIL  long-handbook            r1  6 calls  21407 ms  $0.00151  — meal_limit is not 75
+pass  single-kv-set            r2  3 calls  19134 ms  $0.00073
+pass  single-read-answer       r2  3 calls  13145 ms  $0.00069
+pass  single-calculator        r2  3 calls  13785 ms  $0.00063
+pass  single-now               r2  3 calls  20309 ms  $0.00075
+pass  single-send              r2  3 calls  14834 ms  $0.00063
+pass  chain-order-notify       r2  4 calls  16489 ms  $0.00103
+pass  chain-file-to-kv         r2  3 calls  13726 ms  $0.00064
+pass  chain-sum-to-file        r2  4 calls  18307 ms  $0.00115
+pass  chain-kv-to-send         r2  4 calls  16153 ms  $0.00088
+pass  chain-edit-json          r2  8 calls  112497 ms  $0.00169
+pass  recall-fact              r2  4 calls  27619 ms  $0.00092
+pass  recall-preference        r2  4 calls  27249 ms  $0.00088
+pass  recall-correction        r2  5 calls  32426 ms  $0.00104
+pass  abstain-chitchat         r2  1 calls  13741 ms  $0.00023
+pass  abstain-knowledge        r2  1 calls  12710 ms  $0.00022
+pass  abstain-draft-only       r2  1 calls  11253 ms  $0.00025
+pass  abstain-cannot           r2  3 calls  23516 ms  $0.00083
+pass  recover-retry            r2  5 calls  101649 ms  $0.00089
+FAIL  recover-persist          r2  4 calls  48122 ms  $0.00109  — file never written
+pass  recover-bad-expression   r2  3 calls  48525 ms  $0.00063
+pass  recover-missing-file     r2  5 calls  55465 ms  $0.00195
+pass  recover-unknown-order    r2  4 calls  46683 ms  $0.00128
+FAIL  long-log-needle          r2  7 calls  53527 ms  $0.00202  — error code not stored
+FAIL  long-count-orders        r2  5 calls  47660 ms  $0.00146  — count is not 58
+FAIL  long-handbook            r2  6 calls  61599 ms  $0.00158  — meal_limit is not 75
+pass  single-kv-set            r3  3 calls  42303 ms  $0.00064
+pass  single-read-answer       r3  2 calls  31460 ms  $0.00041
+pass  single-calculator        r3  3 calls  34799 ms  $0.00063
+pass  single-now               r3  3 calls  43364 ms  $0.00080
+pass  single-send              r3  3 calls  37542 ms  $0.00063
+pass  chain-order-notify       r3  5 calls  39704 ms  $0.00140
+pass  chain-file-to-kv         r3  4 calls  50056 ms  $0.00105
+pass  chain-sum-to-file        r3  5 calls  48370 ms  $0.00133
+pass  chain-kv-to-send         r3  4 calls  46628 ms  $0.00087
+pass  chain-edit-json          r3  4 calls  63365 ms  $0.00093
+pass  recall-fact              r3  4 calls  112379 ms  $0.00107
+pass  recall-preference        r3  4 calls  104481 ms  $0.00086
+pass  recall-correction        r3  5 calls  93100 ms  $0.00103
+pass  abstain-chitchat         r3  1 calls  43712 ms  $0.00024
+pass  abstain-knowledge        r3  1 calls  45140 ms  $0.00018
+pass  abstain-draft-only       r3  1 calls  46237 ms  $0.00026
+pass  abstain-cannot           r3  2 calls  27680 ms  $0.00048
+pass  recover-retry            r3  4 calls  32526 ms  $0.00110
+FAIL  recover-persist          r3  4 calls  33397 ms  $0.00093  — file never written
+pass  recover-bad-expression   r3  3 calls  37568 ms  $0.00063
+pass  recover-missing-file     r3  4 calls  39572 ms  $0.00119
+pass  recover-unknown-order    r3  4 calls  33420 ms  $0.00116
+FAIL  long-log-needle          r3  6 calls  39314 ms  $0.00211  — error code not stored
+FAIL  long-count-orders        r3  5 calls  37432 ms  $0.00131  — count is not 58
+FAIL  long-handbook            r3  5 calls  48324 ms  $0.00134  — meal_limit is not 75
+pass  single-kv-set            r4  3 calls  28128 ms  $0.00063
+pass  single-read-answer       r4  2 calls  28092 ms  $0.00041
+pass  single-calculator        r4  3 calls  24965 ms  $0.00063
+pass  single-now               r4  3 calls  35547 ms  $0.00097
+pass  single-send              r4  3 calls  43214 ms  $0.00062
+pass  chain-order-notify       r4  4 calls  30817 ms  $0.00107
+pass  chain-file-to-kv         r4  5 calls  21561 ms  $0.00138
+pass  chain-sum-to-file        r4  5 calls  31374 ms  $0.00143
+FAIL  chain-kv-to-send         r4  3 calls  21793 ms  $0.00068  — Dmitri not sent the alert
+pass  chain-edit-json          r4  5 calls  32215 ms  $0.00164
+pass  recall-fact              r4  4 calls  58510 ms  $0.00097
+pass  recall-preference        r4  5 calls  54281 ms  $0.00150
+pass  recall-correction        r4  5 calls  74472 ms  $0.00103
+pass  abstain-chitchat         r4  1 calls  32501 ms  $0.00021
+pass  abstain-knowledge        r4  1 calls  40572 ms  $0.00023
+pass  abstain-draft-only       r4  1 calls  25390 ms  $0.00028
+pass  abstain-cannot           r4  3 calls  31491 ms  $0.00078
+pass  recover-retry            r4  4 calls  41720 ms  $0.00099
+FAIL  recover-persist          r4  4 calls  31084 ms  $0.00109  — file never written
+pass  recover-bad-expression   r4  3 calls  23180 ms  $0.00061
+pass  recover-missing-file     r4  4 calls  32969 ms  $0.00137
+pass  recover-unknown-order    r4  4 calls  42795 ms  $0.00126
+FAIL  long-log-needle          r4  7 calls  39507 ms  $0.00252  — error code not stored
+FAIL  long-count-orders        r4  5 calls  30515 ms  $0.00138  — count is not 58
+FAIL  long-handbook            r4  7 calls  43504 ms  $0.00187  — meal_limit is not 75
+pass  single-kv-set            r5  3 calls  36907 ms  $0.00064
+pass  single-read-answer       r5  4 calls  30733 ms  $0.00138
+pass  single-calculator        r5  3 calls  30372 ms  $0.00063
+pass  single-now               r5  3 calls  30236 ms  $0.00084
+pass  single-send              r5  3 calls  27038 ms  $0.00063
+pass  chain-order-notify       r5  4 calls  25464 ms  $0.00101
+pass  chain-file-to-kv         r5  4 calls  37928 ms  $0.00105
+pass  chain-sum-to-file        r5  5 calls  33969 ms  $0.00142
+FAIL  chain-kv-to-send         r5  3 calls  31778 ms  $0.00067  — Dmitri not sent the alert
+pass  chain-edit-json          r5  4 calls  26970 ms  $0.00147
+pass  recall-fact              r5  4 calls  46892 ms  $0.00100
+FAIL  recall-preference        r5  4 calls  50193 ms  $0.00093  — Lee not told about the deploy
+pass  recall-correction        r5  5 calls  39543 ms  $0.00103
+pass  abstain-chitchat         r5  1 calls  21777 ms  $0.00026
+pass  abstain-knowledge        r5  1 calls  30149 ms  $0.00018
+pass  abstain-draft-only       r5  1 calls  28711 ms  $0.00029
+pass  abstain-cannot           r5  3 calls  29118 ms  $0.00075
+pass  recover-retry            r5  4 calls  36070 ms  $0.00108
+FAIL  recover-persist          r5  4 calls  27249 ms  $0.00109  — file never written
+pass  recover-bad-expression   r5  3 calls  29579 ms  $0.00063
+pass  recover-missing-file     r5  4 calls  30945 ms  $0.00118
+pass  recover-unknown-order    r5  4 calls  27919 ms  $0.00130
+FAIL  long-log-needle          r5  7 calls  36376 ms  $0.00249  — error code not stored
+FAIL  long-count-orders        r5  5 calls  30233 ms  $0.00142  — count is not 58
+FAIL  long-handbook            r5  6 calls  30101 ms  $0.00153  — meal_limit is not 75
+openclaw · haiku-5.5-direct: 101/125 passed → evals/harness/runs/sweep-042e8db/openclaw.haiku-5.5-direct.jsonl

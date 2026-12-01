@@ -4,7 +4,7 @@ Dispach resolves capabilities at startup so each turn sees a known, validated to
 
 ## Tools
 
-Tools are pinned by slug in the manifest. Unknown slugs fail resolution instead of disappearing from the prompt. Phase configuration can narrow the visible set during a turn, which reduces tool-choice errors without changing the installed catalogue.
+Tools are pinned by slug in the manifest. A pinned slug no provider can resolve does not stop the agent from loading, and it does not vanish silently either: the load reports a warning naming the slug, and the model is told the tool was not given. Phase configuration can narrow the visible set during a turn without changing the installed catalogue. [Tools and phases](../concepts/tools-and-phases.md) explains both.
 
 Provider catalogues may refresh after readiness. Warm a remote provider before latency-sensitive use rather than moving network work into boot.
 
@@ -20,11 +20,11 @@ At most `skills.maxActive` (default <!-- fact:default:skills.maxActive -->1<!-- 
 
 ## Plugins
 
-Plugins extend channels, tools, lifecycle hooks, and middleware through the public plugin API. They run as trusted code in the runtime process. Install them at boot through the manifest; the runtime does not install packages.
+Plugins register seven kinds of extension through the public plugin API: channels, tool providers, model transports, media providers, a script runner, HTTP routes, and middleware. Middleware wraps a turn, the context assembly, each model call, or each tool call (`wrapTurn`, `wrapContext`, `wrapModelCall`, `wrapToolCall`), and `onEvent` observes events without changing them. They run as trusted code in the runtime process. Install them at boot through the manifest; the runtime does not install packages.
 
-Writing one in 0.2.x needs a repository checkout, because the plugin types are in a private workspace package rather than the published `dispach` package.
+Writing one today needs a repository checkout, because the plugin types are in a private workspace package rather than the published `dispach` package.
 
 First-party plugins use the same public contracts as external plugins. If an integration cannot be expressed through those contracts, improve the contract instead of reaching into core internals.
 
-See the Plugin API specification and the contributor guide to [extending
-Dispach](../../contributing/extending.md).
+Writing one is covered under [Extending](../extending/README.md), and the contract is the [Plugin API
+specification](../../../docs/03-SPEC-PLUGIN-API.md).

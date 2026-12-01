@@ -347,6 +347,20 @@ export function modelStreamMalformed(payload: string, cause: unknown): ModelErro
     })
 }
 
+/**
+ * The connection closed after the reply had started streaming. Undici reports it as a bare
+ * `TypeError: terminated`, which reached the turn as an unexplained failure "worth reporting as a bug"
+ * when it was an upstream stall (measured: Mistral via OpenRouter, 540 s into one reply, 2026-11-28).
+ */
+export function modelStreamInterrupted(url: string, cause: unknown): ModelError {
+    return new ModelError({
+        code: "model_stream_interrupted",
+        message: `The model endpoint at ${url} closed the connection partway through its reply.`,
+        hint: "An upstream stall, a proxy's idle timeout or a network drop, not a fault in the agent. Not retried automatically, since part of the reply may already have been shown; sending the message again usually works. If it recurs, compare limits.turnTimeoutMs with the endpoint's own timeout.",
+        cause,
+    })
+}
+
 export function modelUnreachable(url: string, cause: unknown): ModelError {
     return new ModelError({
         code: "model_unreachable",
@@ -837,7 +851,7 @@ export function privateMemoryRefused(): ToolError {
     return new ToolError({
         code: "memory_private_refused",
         message:
-            "This conversation cannot write to your private memory: it is a room or a stand-in, and private notes are for the person you work for.",
+            "This conversation cannot write to your private memory: it is a room, a group chat or a stand-in, and private notes are for the person you work for.",
         hint: "Nothing was saved. If it is worth keeping, say so in the reply and let the person you work for save it in their own conversation. A team note goes to the space through the space writer.",
     })
 }
@@ -846,7 +860,7 @@ export function memoryForgetRefused(): ToolError {
     return new ToolError({
         code: "memory_forget_refused",
         message:
-            "This conversation cannot change your private memory: it is a room or a stand-in, and private notes are for the person you work for.",
+            "This conversation cannot change your private memory: it is a room, a group chat or a stand-in, and private notes are for the person you work for.",
         hint: "Nothing was deleted. The person you work for can ask for it in their own conversation; a person's shared notes are deleted with DELETE /v1/memory/notes/:id.",
     })
 }
@@ -910,6 +924,32 @@ export function phaseNotAvailable(): ToolError {
         code: "phase_not_available",
         message: "This runtime cannot change phase.",
         hint: "phase_set only works inside a session that owns a phase. If you are seeing this tool without one, the catalogue was built by something that does not run turns — report it rather than retrying.",
+    })
+}
+
+// ─── Tool groups ─────────────────────────────────────────────────────────────────────────
+
+export function toolGroupUnknown(name: string, groups: readonly string[]): ToolError {
+    return new ToolError({
+        code: "tool_group_unknown",
+        message: `${JSON.stringify(name)} is not a tool set this agent can load.`,
+        hint: `Loadable sets are ${groups.join(", ") || "none — every set is already loaded"}. They come from the manifest and cannot be created at run time; if the tool you need is in none of them, say so rather than guessing at a name.`,
+    })
+}
+
+export function toolGroupEmpty(name: string): ToolError {
+    return new ToolError({
+        code: "tool_group_empty",
+        message: `None of the "${name}" tools are available in this turn, so nothing was loaded.`,
+        hint: "They may be withheld from this turn — a set of the owner's own tools in a turn that is not the owner's, or tools outside the current phase. Answer with the tools you have, and say what you could not check.",
+    })
+}
+
+export function toolGroupNotAvailable(): ToolError {
+    return new ToolError({
+        code: "tool_group_not_available",
+        message: "This runtime cannot load a tool set here.",
+        hint: "tools_load only works inside a turn that withheld a set. If you are seeing this tool without one, the catalogue was built by something that does not run turns — report it rather than retrying.",
     })
 }
 

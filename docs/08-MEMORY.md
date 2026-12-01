@@ -1,8 +1,8 @@
-# Memory
+# Memory specification
 
 How Dispach remembers, retrieves, injects, and forgets. FTS5 + BM25, not embeddings. This covers
-memory as shipped in 0.2.0 — Phase 6 through 6.5, team scopes (Phase 29), export and import, and
-`memory_forget`; the locked calls live in `00-DECISIONS.md` (5.29–5.53, 14.39–14.44, 14.110,
+memory as shipped: retrieval, team scopes, export and import, and `memory_forget`. The
+locked calls live in `00-DECISIONS.md` (5.29–5.53, 14.39–14.44, 14.110,
 14.112) and the phase checklists in `05-PLAN.md`.
 
 A performance claim without a number here is a guess. Reproduce with `bun run eval:memory`.
@@ -29,15 +29,15 @@ carried file passes its budget, oldest top-level list items move into the archiv
 deleted. Retrieval-only was the alternative and loses the near term: a note saved a minute ago is
 invisible next turn unless the query happens to match it.
 
-`memory_write` has no file argument. The runtime resolves one write target — the first writable
+`memory_write` has no file argument. The runtime resolves one write target: the first writable
 `volatile` file that declares `eviction: oldest`, falling back to declared order. Letting the model
 name a file is a second decision on every save, and a second decision is the two-hop shape small
 models fail.
 
 `memory_forget` is the only other path that changes memory, and it removes rather than adds
 (`memory/forget.ts`; decisions 14.110, 14.112). Two calls, never one: `{query}` lists the notes
-containing every word of it — substring, not BM25, because recall's threshold and idf are the wrong
-rule for choosing a deletion — and `{ids}` deletes exactly the listed ones, from the carried file and
+containing every word of it (substring, not BM25, because recall's threshold and idf are the wrong
+rule for choosing a deletion), and `{ids}` deletes exactly the listed ones, from the carried file and
 the archives. A note is a top-level list item, the unit eviction moves. It also **redacts past
 messages** in place: the asker's own, the turn whose `memory_write` saved a deleted note, and the
 conversation that asked, including tool arguments and results within that reach. Its reach is
@@ -50,8 +50,8 @@ conversation that asked, including tool arguments and results within that reach.
 ## The carried file is current, not as it was at boot
 
 Each turn stats the volatile files and re-reads them when their modification time or size moved
-(5.54). That is what makes the exclusion below honest: recall leaves the carried file out because
-slot 4 shows it, so slot 4 has to show the version on disk — a note saved in one session, or a line a
+(decision 5.54). That is what makes the exclusion below honest: recall leaves the carried file out because
+slot 4 shows it, so slot 4 has to show the version on disk: a note saved in one session, or a line a
 person deleted in an editor, is in the next turn of every session without a restart. A new version
 that fails its budget is warned about (`workspace_reload_refused`) and not adopted; the agent keeps
 the last version that loaded. Static files are never re-read, so the cached prefix does not move.
@@ -62,15 +62,15 @@ the last version that loaded. Static files are never re-read, so the cached pref
 
 1. `enumerateFiles` stats the archive and the carried file. Unchanged sources are not read.
 2. `syncFiles` reconciles that set. A source present in the index and absent from the set is
-   **dropped** — so this is "here is the corpus", never "here is one more file".
-3. `fts5Retriever` asks FTS5 for candidates, then scores them with `rank/bm25.ts` — the same
+   **dropped**, so this is "here is the corpus", never "here is one more file".
+3. `fts5Retriever` asks FTS5 for candidates, then scores them with `rank/bm25.ts`, the same
    tokeniser, idf, summation and normalisation the skill selector uses. FTS5's own `bm25()` is not
    the score: it computes statistics over the whole table, and one sandbox root has one store
    shared by every agent in it.
-4. If the MATCH is empty, absent query terms are rewritten against the indexed vocabulary (5.53).
+4. If the MATCH is empty, absent query terms are rewritten against the indexed vocabulary (decision 5.53).
    A partial rewrite aborts.
 5. `retrieveWithContext` may concatenate a bounded clean prior reply when the current query has
-   ≤2 informative terms and nothing already clears the floor (5.47). Hits found only this way
+   ≤2 informative terms and nothing already clears the floor (decision 5.47). Hits found only this way
    carry `because`.
 6. `selectPassages` applies threshold, then `maxActive`, then budget, and **stops at the first
    passage that does not fit**.
@@ -96,18 +96,18 @@ is what drops "who won the 1998 world cup" matching a filler note that mentions 
 
 | Slot | Content |
 | --- | --- |
-| 4 | Carried `MEMORY.md` / `USER.md` (volatile tier) — user role |
+| 4 | Carried `MEMORY.md` / `USER.md` (volatile tier), user role |
 | 8 | Recent history |
-| 9 | Reminder (re-asserted rules) — user role |
-| 10 | Retrieved passages, one `# Remembered` block each — user role |
+| 9 | Reminder (re-asserted rules), user role |
+| 10 | Retrieved passages, one `# Remembered` block each, user role |
 | 11 | The embedder's note about this message, when sent |
 | 12 | Current input |
-| — | The current turn's own trace, after the input (`traceAfterInput`) |
+| none | The current turn's own trace, after the input (`traceAfterInput`) |
 
 Slots 4, 9 and 10 are user messages, each closed by a static line saying the person's message
 follows separately (decisions 14.118, 14.120). Slot number equals prompt position. Memory used to sit in slot 7, ahead of history. A 3B model
 given the correct passage there answered UNKNOWN; putting the evidence next to the question is
-what recovered it (5.51). Reminder stays after history — that is a recency argument about rules,
+what recovered it (decision 5.51). Reminder stays after history: that is a recency argument about rules,
 not about evidence.
 
 Each retrieved block is framed:
@@ -130,15 +130,15 @@ asserting that transcripts do not carry over.
 
 The compaction notice in slot 2 tells the model the window is managed. It must not demand
 verbosity: "do not shorten your work / write as much as the task needs" made llama3.2:3b answer
-UNKNOWN while the correct value was already in the prompt (5.50).
+UNKNOWN while the correct value was already in the prompt (decision 5.50).
 
 ---
 
-## Phase 6.4 — deterministic foundation (2026-08-27)
+## Deterministic foundation (2026-08-27)
 
 Decisions 5.45–5.49. Eval at 5,000 passages, threshold 0.2, maxActive 3, budget 600, 21 questions.
 The eval runs at those settings, not the shipped defaults (`memory.maxActive` 5, `memory.budget`
-2000). **Historical:** these figures are from the Phase 6.4 run and have no committed results file;
+2000). **Historical:** these figures are from the foundation run and have no committed results file;
 they have not been re-run.
 
 | Metric | Baseline | Retained |
@@ -157,9 +157,9 @@ What stayed red, on purpose: one paraphrase, one typo. Always-on prior expansion
 
 ---
 
-## Phase 6.5 — utilization (2026-08-28)
+## Utilization (2026-08-28)
 
-The 6.4 retriever was injecting the right note and a small model was not using it. Off-tree probe
+The foundation retriever was injecting the right note and a small model was not using it. Off-tree probe
 on llama3.2:3b, 11 answer cases: 5 correct, 4 retrieved-but-UNKNOWN, 2 not retrieved (paraphrase,
 typo). Three causes, all in the prompt rather than the index:
 
@@ -170,20 +170,20 @@ typo). Three causes, all in the prompt rather than the index:
 3. Expansion found the staging-cluster note from the prior reply, then dropped the subject before
    generation.
 
-Fixes: notice wording (5.50), memory after history (5.51), `because` on expansion-only hits
-(5.52), miss-only vocabulary correction (5.53).
+Fixes: notice wording (decision 5.50), memory after history (decision 5.51), `because` on
+expansion-only hits (decision 5.52), miss-only vocabulary correction (decision 5.53).
 
 Typo recovery is fail-closed. `stagng cluser` and `frankfrut` rewrite against the indexed
 vocabulary and retrieve. `parking cluser` does not: a unique neighbour for `cluser` and none for
 `parking` would otherwise MATCH `cluster` alone and surface the staging note. Semantic paraphrase
-(`analytical database traffic`) stays red — coverage keeps the unmatched terms, and fixing that
+(`analytical database traffic`) stays red: coverage keeps the unmatched terms, and fixing that
 honestly needs a synonym source or embeddings.
 
-Numbers for this phase, 5,000 passages, threshold 0.2, maxActive 3, budget 600 (again the eval's
-settings, not the shipped defaults), 23 questions. The 6.5 column is what the committed
-`evals/memory/results.json` records; the 6.4 column is the historical run above.
+Numbers for this round, 5,000 passages, threshold 0.2, maxActive 3, budget 600 (again the eval's
+settings, not the shipped defaults), 23 questions. The utilization column is what the committed
+`evals/memory/results.json` records; the foundation column is the historical run above.
 
-| Metric | 6.4 | 6.5 |
+| Metric | Foundation | Utilization |
 | --- | ---: | ---: |
 | Recall | 88.2% (15/17) | **94.4% (17/18)** |
 | Restraint | 100% (4/4) | **100% (5/5)** |
@@ -195,21 +195,22 @@ slowest query moved.
 
 ---
 
-## Phase 29 — team scopes (2026-09-29)
+## Team scopes (2026-09-29)
 
-An agent's own memory is its **private** scope. Beside it, a team has shared scopes — `space`,
-`owner:<participant>` and `project:<id>` — whose notes are rows (`memory_notes`) indexed under their
+An agent's own memory is its **private** scope. Beside it, a team has shared scopes (`space`,
+`owner:<participant>` and `project:<id>`), whose notes are rows (`memory_notes`) indexed under their
 own corpus key, `~<scope>`. They rank with the private corpus on the same normalised scale, so one
 selection covers both. A stand-in reads its owner's scope and the space; a room turn reads shared
-scopes only; both also go without the volatile tier. Reads of an owner scope made for somebody else
+scopes only; both also go without the volatile tier. A channel group turn (`RawInbound.group`: a
+WhatsApp or Telegram group, a Slack channel or group DM, a Teams group chat or channel) is read as a room turn, the owner's included, and cannot write private memory. Reads of an owner scope made for somebody else
 are audited (`memory_reads`). Decisions 14.39–14.42; the reconcile reasoning is in CLAUDE.md.
 
-## 0.2.2 — an owner's agents share a pool (2026-10-29)
+## An owner's agents share a pool (0.2.2, 2026-10-29)
 
 `agents:<participant>` is a fifth scope: what one person's agents remember, shared among them. An
 assigned agent's `memory_write` writes its own file as ever and leaves a copy in the pool; recall
-reads the pool exactly where it reads private memory — never in a stand-in, a room or another
-member's ask — and leaves out the copies the agent itself wrote, whose originals it already carries.
+reads the pool exactly where it reads private memory (never in a stand-in, a room or another
+member's ask), and leaves out the copies the agent itself wrote, whose originals it already carries.
 `memory_forget` deletes both. Through the API it is the person's alone, admins included. `memory.shared:
 false` opts an agent out both ways. Decisions 15.8, 15.13; `23-SPEC-SESSIONS.md`.
 

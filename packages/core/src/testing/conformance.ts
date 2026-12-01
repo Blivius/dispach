@@ -12,7 +12,7 @@
  *
  * It checks the contract's *mechanical* half — the shape, the version range, the setup budget, that
  * `setup` registers something and does not do work. It cannot check the half that matters most:
- * whether `send()` is really idempotent, whether `resolve()` really throws on an unknown slug,
+ * whether `send()` is really idempotent, whether `resolve()` really omits a slug it does not own,
  * whether the plugin really avoids the network. Those are properties of code this suite calls once,
  * and a plugin that fails them fails them under conditions a conformance run does not create.
  *

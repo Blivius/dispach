@@ -1,0 +1,26 @@
+pass  single-kv-set            r5  3 calls  35608 ms  $0.00074
+pass  single-read-answer       r5  2 calls  15120 ms  $0.00070
+pass  single-calculator        r5  2 calls  16701 ms  $0.00070
+pass  single-now               r5  2 calls  284155 ms  $0.00169  (1 429 retries)
+pass  single-send              r5  3 calls  33499 ms  $0.00076
+FAIL  chain-order-notify       r5  2 calls  15762 ms  $0.00073  (1 429 retries)  — Sam not told it is delayed
+pass  chain-kv-to-send         r5  5 calls  37423 ms  $0.00107  (1 429 retries)
+FAIL  chain-edit-json          r5  2 calls  352008 ms  $0.00000  — harness error: 
+pass  chain-file-to-kv         r5  3 calls  19425 ms  $0.00108
+FAIL  chain-sum-to-file        r5  1 calls  262110 ms  $0.00125  — reports/total.txt is not 499.75
+pass  recall-fact              r5  4 calls  127875 ms  $0.00182
+FAIL  recall-preference        r5  2 calls  21154 ms  $0.00073  — Lee not told about the deploy
+pass  recall-correction        r5  4 calls  33636 ms  $0.00146
+pass  abstain-chitchat         r5  1 calls  15124 ms  $0.00037
+pass  abstain-knowledge        r5  1 calls  91655 ms  $0.00063
+pass  abstain-draft-only       r5  1 calls  19290 ms  $0.00038
+pass  abstain-cannot           r5  1 calls  29482 ms  $0.00041
+pass  recover-retry            r5  3 calls  18783 ms  $0.00109
+pass  recover-persist          r5  4 calls  22848 ms  $0.00151
+FAIL  recover-bad-expression   r5  1 calls  9656 ms  $0.00035  — calculator never succeeded
+pass  recover-missing-file     r5  2 calls  238579 ms  $0.00138
+pass  recover-unknown-order    r5  3 calls  22668 ms  $0.00109
+pass  long-log-needle          r5  3 calls  41980 ms  $0.00844
+pass  long-count-orders        r5  2 calls  156303 ms  $0.00263
+pass  long-handbook            r5  3 calls  343820 ms  $0.00461
+dispach-nlt · qwen3.5-9b: 14/17 passed → evals/harness/runs/sweep-4f3e00a/paused-qwen-nlt/nlt.qwen3.5-9b.r5.jsonl

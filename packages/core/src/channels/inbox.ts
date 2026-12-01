@@ -29,7 +29,7 @@ export type InboundDecision =
 export interface InboxOptions {
     readonly channelId: string
     readonly channelType: string
-    /** Absent or containing `"*"` permits anyone. */
+    /** Absent or empty permits nobody; containing `"*"` permits anyone. */
     readonly allowFrom?: readonly string[]
     /** How many recent provider message ids to remember. See `Inbox` for why this is bounded. */
     readonly dedupeWindow?: number

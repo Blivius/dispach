@@ -53,6 +53,8 @@ export type Principal =
           /** The key's label, for a plugin route mapping a key to someone it knows (Phase 30). */
           readonly label?: string
           readonly scope?: KeyScope
+          /** When the key stops authenticating, so a key it mints cannot outlive it. */
+          readonly expiresAt?: string
       }
     /** A one-time claim. Opens `POST /v1/keys` and nothing else; `authorise` enforces that. */
     | { readonly kind: "claim" }
@@ -149,6 +151,61 @@ export function scopeFilter(principal: Principal): {
             ? {}
             : { sessionPrefix: prefix.endsWith("*") ? prefix.slice(0, -1) : prefix }),
     }
+}
+
+/**
+ * Why a key with this scope and expiry would reach further than the caller, or `undefined` when it
+ * would not. One rule for the three key routes: a caller mints, lists and revokes only keys it
+ * could have been handed itself.
+ *
+ * Without it, `admin` on a key narrowed to one agent was the whole server. `POST /v1/keys` stored
+ * whatever scope it was sent, so the narrow key minted an unscoped one; the listing showed every
+ * credential; and `DELETE` revoked any of them, the operator's own included. A narrowed `admin` key
+ * is how a platform hands a tenant key management, and the narrowing is the part that has to hold.
+ *
+ * A field the caller leaves absent is not a limit, so the new key may leave it absent too. A field
+ * the caller sets must be set on the new key, no wider: agents a subset, a session prefix that
+ * extends the caller's, capabilities a subset, the same participant, and an expiry no later.
+ */
+export function widerThanCaller(
+    principal: Principal,
+    requested: { readonly scope?: KeyScope; readonly expiresAt?: string },
+): ErrorDetail | undefined {
+    if (principal.kind !== "key") return undefined
+    const own = principal.scope
+    const asked = requested.scope
+    const refuse = (field: string, why: string): ErrorDetail => ({
+        code: "key_scope_exceeds_caller",
+        message: `This key cannot mint or manage a key wider than itself: ${why}.`,
+        hint: "A scoped key manages only keys within its own scope: the same agents or fewer, a session prefix that extends its own, a subset of its capabilities, its own participant, and an expiry no later than its own. Mint a wider key with the server token or an unscoped key.",
+        field,
+    })
+    const bare = (prefix: string) => (prefix.endsWith("*") ? prefix.slice(0, -1) : prefix)
+
+    if (own?.agents !== undefined) {
+        const outside = asked?.agents?.filter((id) => !own.agents?.includes(id))
+        if (outside === undefined) return refuse("scope.agents", "it would reach every agent")
+        if (outside.length > 0)
+            return refuse("scope.agents", `it would reach ${outside.join(", ")}`)
+    }
+    if (own?.sessions !== undefined) {
+        const prefix = asked?.sessions
+        if (prefix === undefined || !bare(prefix).startsWith(bare(own.sessions)))
+            return refuse("scope.sessions", `its sessions must start with "${bare(own.sessions)}"`)
+    }
+    if (own?.can !== undefined) {
+        const extra = asked?.can?.filter((capability) => !own.can?.includes(capability))
+        if (extra === undefined) return refuse("scope.can", "it would hold every capability")
+        if (extra.length > 0) return refuse("scope.can", `it would add ${extra.join(", ")}`)
+    }
+    if (own?.participant !== undefined && asked?.participant !== own.participant)
+        return refuse("scope.participant", `it must speak for ${own.participant}`)
+    if (
+        principal.expiresAt !== undefined &&
+        (requested.expiresAt === undefined || requested.expiresAt > principal.expiresAt)
+    )
+        return refuse("scope.expiresIn", `it must expire by ${principal.expiresAt}`)
+    return undefined
 }
 
 /** Does this principal narrow anything at all? Used to skip filtering on the common path. */

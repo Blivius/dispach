@@ -2,10 +2,10 @@
     "claims": [
         {
             "section": "Harness head-to-head",
-            "claim": "Dispach native scores 125/125 on five of the eleven models compared with other harnesses, and 99–100% on eight of fourteen models",
-            "evidence": "`evals/harness/summary.json`, `evals/harness/runs/sweep-4f3e00a/` (2026-10-23)",
+            "claim": "Dispach native scores 125/125 on four of the thirteen models compared with other harnesses (Claude Sonnet 5.5, Claude Haiku 5.5, Gemini 4 Hydrogen, DeepSeek V4 Pro), and 99% or more on seven of twenty-six models",
+            "evidence": "`evals/harness/summary.json`, `evals/harness/runs/sweep-5a2dabf/` (2026-11-28)",
             "scope": "25 multi-turn tasks × 5 repeats, tools executed, graded by final state",
-            "limitation": "One benchmark of our own design",
+            "limitation": "One benchmark of our own design; frontier models are near its ceiling",
             "status": "verified",
             "files": [
                 "evals/harness/summary.json"
@@ -13,10 +13,10 @@
         },
         {
             "section": "Harness head-to-head",
-            "claim": "Matches or beats Hermes 0.19.0 on 8 of 11 models, and costs the least of the three harnesses on 10 of 11 (on GPT-6.1 Sol Hermes is cheaper, $0.5262 against $0.5439)",
-            "evidence": "`evals/harness/summary.json`",
-            "scope": "Same tasks, isolation and pinned providers for all three harnesses",
-            "limitation": "Rival arms measured 2026-10-22/23, Dispach on 2026-10-23; the 95% intervals of every Dispach–Hermes pair overlap, gpt-oss-20b only just (70–84% against 82–93%)",
+            "claim": "Against Hermes 0.23.5, OpenClaw 2026.11.12, nanobot 0.4.2 and ZeroClaw 0.9.0 on 13 models, Dispach is ahead on 5 (Sonnet 5.5, Haiku 5.5, Gemini 4 Hydrogen, DeepSeek V4 Pro, Nemotron 3.5 Super), tied on 8 and behind on none, and its arm costs the least on 9",
+            "evidence": "`evals/harness/summary.json`, `evals/harness/runs/sweep-042e8db/` (rivals 2026-11-29/30)",
+            "scope": "Same tasks, isolation and pinned providers for every harness; \"ahead\" means Dispach's 95% interval low is above every rival's high, anything closer is a tie",
+            "limitation": "A rival's point estimate is above Dispach's on four ties: GPT-6.2 Sol (Hermes 115 and ZeroClaw 111 vs 110), gpt-oss-120b (nanobot 105 vs 102), gpt-oss-20b (ZeroClaw 107 vs 101), qwen3.5-9b (ZeroClaw 97 vs 96). Cheaper rival arms: ZeroClaw on Haiku 5.5, gpt-oss-120b and gpt-oss-20b, Hermes on GPT-6.2 Sol",
             "status": "verified",
             "files": [
                 "evals/harness/summary.json"
@@ -24,21 +24,21 @@
         },
         {
             "section": "Harness head-to-head",
-            "claim": "OpenClaw 2026.10.5 scores lowest on every model, 11–60 runs behind",
+            "claim": "Rival arms that could not be measured, or were stopped, are shown with their reason rather than scored 0%: nanobot on Haiku 5.5 and GPT-6.2 Sol, OpenClaw on GPT-6.2 Sol, and nanobot on qwen3.5-9b, stopped after 24 runs when its long-file loops cost $1.58 and $2.14 a run",
+            "evidence": "`scripts/bench/summary.ts` (`UNMEASURED`), `evals/harness/runs/sweep-042e8db/nanobot.qwen3.5-9b.stopped-looping.jsonl`",
+            "scope": "As above",
+            "limitation": "OpenClaw's 29/125 on qwen3.5-9b includes 80 runs that ended in its own integrity-gate error; the table footnotes it",
+            "status": "verified",
+            "files": [
+                "scripts/bench/summary.ts"
+            ]
+        },
+        {
+            "section": "Harness head-to-head",
+            "claim": "The small open models no longer favour Hermes: on gpt-oss-20b and qwen3.5-9b Dispach scores 101 and 96 of 125 against Hermes's 71 and 70, and ties the best rival, ZeroClaw (107 and 97)",
             "evidence": "`evals/harness/summary.json`",
             "scope": "As above",
-            "limitation": "Each harness on its own documented defaults",
-            "status": "verified",
-            "files": [
-                "evals/harness/summary.json"
-            ]
-        },
-        {
-            "section": "Harness head-to-head",
-            "claim": "Hermes leads on the small open models: qwen3.5-9b 112 vs 104, gpt-oss-20b 111 vs 97",
-            "evidence": "`evals/harness/summary.json`",
-            "scope": "As above",
-            "limitation": "The qwen3.5-9b intervals overlap widely; the gpt-oss-20b ones only just",
+            "limitation": "Ties, not wins: the ZeroClaw intervals overlap Dispach's on both models (73–87% vs 78–91%, 69–83% vs 70–84%)",
             "status": "verified",
             "files": [
                 "evals/harness/summary.json"
@@ -390,6 +390,13 @@
     ],
     "evals": [
         {
+            "name": "bedrock-cache",
+            "title": "Bedrock: the history cache marks, and the Nova rule that keeps them legal",
+            "results": [
+                "results.json"
+            ]
+        },
+        {
             "name": "boot",
             "title": "Boot: process start to `runtime.ready`",
             "results": [
@@ -400,6 +407,13 @@
         {
             "name": "budget",
             "title": "The estimator's bias, and the weight that corrects it",
+            "results": [
+                "results.json"
+            ]
+        },
+        {
+            "name": "groups",
+            "title": "Tool groups, measured: fewer tokens per call, not per task, on a small catalogue",
             "results": [
                 "results.json"
             ]
@@ -419,10 +433,19 @@
                 "runs/h2h-309fdf8/results.json",
                 "runs/h2h-cachefix/results.json",
                 "runs/iterate-190d093/results.json",
+                "runs/sweep-042e8db/results.json",
                 "runs/sweep-4f3e00a/results.json",
-                "runs/sweep-552660a/results.json"
+                "runs/sweep-552660a/results.json",
+                "runs/sweep-5a2dabf/results.json"
             ],
-            "measuredAt": "2026-11-25T16:04:20.931Z"
+            "measuredAt": "2026-11-29T09:23:55.518Z"
+        },
+        {
+            "name": "history-cache",
+            "title": "History cache marks: does the next turn read the conversation from the cache?",
+            "results": [
+                "results.json"
+            ]
         },
         {
             "name": "memory",

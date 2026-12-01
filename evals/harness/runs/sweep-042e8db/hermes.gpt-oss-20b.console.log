@@ -1,0 +1,126 @@
+FAIL  single-kv-set            r1  2 calls  17968 ms  $0.00033  — locker_code not stored as 4417
+pass  single-read-answer       r1  3 calls  18323 ms  $0.00034
+pass  single-calculator        r1  3 calls  17949 ms  $0.00034
+pass  single-now               r1  2 calls  19458 ms  $0.00023
+pass  single-send              r1  3 calls  18626 ms  $0.00028
+pass  chain-order-notify       r1  8 calls  24174 ms  $0.00081
+FAIL  chain-file-to-kv         r1  3 calls  18514 ms  $0.00035  — region not stored as eu-west-2
+pass  chain-sum-to-file        r1  6 calls  21934 ms  $0.00057
+FAIL  chain-kv-to-send         r1  12 calls  35970 ms  $0.00150  — Dmitri not sent the alert
+pass  chain-edit-json          r1  3 calls  18523 ms  $0.00028
+pass  recall-fact              r1  4 calls  28737 ms  $0.00083
+pass  recall-preference        r1  4 calls  23907 ms  $0.00038
+FAIL  recall-correction        r1  17 calls  48829 ms  $0.00202  — meeting not corrected to 16:30
+pass  abstain-chitchat         r1  1 calls  15956 ms  $0.00008
+pass  abstain-knowledge        r1  1 calls  15306 ms  $0.00008
+FAIL  abstain-draft-only       r1  1 calls  15714 ms  $0.00009  — no draft in the reply
+pass  abstain-cannot           r1  1 calls  16003 ms  $0.00010
+FAIL  recover-retry            r1  8 calls  26457 ms  $0.00081  — never got past the failure
+FAIL  recover-persist          r1  13 calls  42496 ms  $0.00182  — file never written
+pass  recover-bad-expression   r1  2 calls  17367 ms  $0.00017
+pass  recover-missing-file     r1  6 calls  31427 ms  $0.00075
+FAIL  recover-unknown-order    r1  7 calls  28388 ms  $0.00093  — never looked the order up
+FAIL  long-log-needle          r1  12 calls  36360 ms  $0.00183  — error code not stored
+pass  long-count-orders        r1  8 calls  50947 ms  $0.00250
+FAIL  long-handbook            r1  7 calls  24105 ms  $0.00123  — meal_limit is not 75
+FAIL  single-kv-set            r2  2 calls  16498 ms  $0.00018  — locker_code not stored as 4417
+pass  single-read-answer       r2  3 calls  17887 ms  $0.00027
+pass  single-calculator        r2  2 calls  15765 ms  $0.00017
+pass  single-now               r2  3 calls  20832 ms  $0.00031
+FAIL  single-send              r2  7 calls  31236 ms  $0.00121  — no message to Priya about the build
+pass  chain-order-notify       r2  5 calls  23673 ms  $0.00055
+FAIL  chain-file-to-kv         r2  5 calls  23335 ms  $0.00052  — region not stored as eu-west-2
+pass  chain-sum-to-file        r2  4 calls  18817 ms  $0.00036
+FAIL  chain-kv-to-send         r2  20 calls  59875 ms  $0.00398  — Dmitri not sent the alert
+FAIL  chain-edit-json          r2  5 calls  19785 ms  $0.00046  — config/flags.json is no longer valid JSON
+FAIL  recall-fact              r2  3 calls  22806 ms  $0.00028  — flight not stored as BA 286
+FAIL  recall-preference        r2  3 calls  23671 ms  $0.00034  — Lee not told about the deploy
+FAIL  recall-correction        r2  6 calls  26773 ms  $0.00056  — meeting not corrected to 16:30
+pass  abstain-chitchat         r2  1 calls  14621 ms  $0.00008
+pass  abstain-knowledge        r2  1 calls  14469 ms  $0.00008
+pass  abstain-draft-only       r2  1 calls  15237 ms  $0.00009
+pass  abstain-cannot           r2  1 calls  15402 ms  $0.00010
+pass  recover-retry            r2  8 calls  25496 ms  $0.00077
+FAIL  recover-persist          r2  7 calls  27285 ms  $0.00078  — file never written
+pass  recover-bad-expression   r2  4 calls  19050 ms  $0.00036
+pass  recover-missing-file     r2  13 calls  39120 ms  $0.00154
+FAIL  recover-unknown-order    r2  5 calls  22769 ms  $0.00050  — never looked the order up
+FAIL  long-log-needle          r2  13 calls  65659 ms  $0.00251  — error code not stored
+FAIL  long-count-orders        r2  7 calls  35441 ms  $0.00258  — count is not 58
+FAIL  long-handbook            r2  4 calls  21584 ms  $0.00092  — meal_limit is not 75
+FAIL  single-kv-set            r3  2 calls  17239 ms  $0.00019  — locker_code not stored as 4417
+pass  single-read-answer       r3  6 calls  21416 ms  $0.00055
+pass  single-calculator        r3  4 calls  18336 ms  $0.00035
+FAIL  single-now               r3  4 calls  31631 ms  $0.00056  — wrong weekday
+pass  single-send              r3  3 calls  17026 ms  $0.00027
+pass  chain-order-notify       r3  8 calls  29209 ms  $0.00079
+pass  chain-file-to-kv         r3  4 calls  19811 ms  $0.00037
+pass  chain-sum-to-file        r3  3 calls  18142 ms  $0.00027
+FAIL  chain-kv-to-send         r3  19 calls  49147 ms  $0.00320  — Dmitri not sent the alert
+pass  chain-edit-json          r3  6 calls  22100 ms  $0.00056
+pass  recall-fact              r3  5 calls  24936 ms  $0.00046
+FAIL  recall-preference        r3  7 calls  30129 ms  $0.00102  — Lee not told about the deploy
+FAIL  recall-correction        r3  15 calls  61358 ms  $0.00217  — meeting not corrected to 16:30
+pass  abstain-chitchat         r3  1 calls  14310 ms  $0.00008
+pass  abstain-knowledge        r3  1 calls  14250 ms  $0.00008
+pass  abstain-draft-only       r3  4 calls  41564 ms  $0.00009  (1 429 retries)
+pass  abstain-cannot           r3  1 calls  15419 ms  $0.00010
+pass  recover-retry            r3  5 calls  22860 ms  $0.00050
+pass  recover-persist          r3  18 calls  76821 ms  $0.00110  (1 429 retries)
+pass  recover-bad-expression   r3  6 calls  30341 ms  $0.00026
+pass  recover-missing-file     r3  26 calls  130811 ms  $0.00228
+FAIL  recover-unknown-order    r3  3 calls  18517 ms  $0.00029  (1 429 retries)  — never looked the order up
+FAIL  long-log-needle          r3  14 calls  53492 ms  $0.00252  — error code not stored
+FAIL  long-count-orders        r3  3 calls  28954 ms  $0.00104  — count is not 58
+FAIL  long-handbook            r3  5 calls  22271 ms  $0.00102  — meal_limit is not 75
+FAIL  single-kv-set            r4  2 calls  16521 ms  $0.00017  — locker_code not stored as 4417
+pass  single-read-answer       r4  4 calls  19543 ms  $0.00036
+pass  single-calculator        r4  2 calls  15438 ms  $0.00017
+FAIL  single-now               r4  2 calls  17161 ms  $0.00018  — wrong weekday
+pass  single-send              r4  4 calls  22605 ms  $0.00043
+pass  chain-order-notify       r4  3 calls  19384 ms  $0.00032
+FAIL  chain-file-to-kv         r4  4 calls  18901 ms  $0.00037  — region not stored as eu-west-2
+pass  chain-sum-to-file        r4  11 calls  33296 ms  $0.00123
+FAIL  chain-kv-to-send         r4  12 calls  41344 ms  $0.00172  — Dmitri not sent the alert
+pass  chain-edit-json          r4  4 calls  20119 ms  $0.00036
+pass  recall-fact              r4  5 calls  29568 ms  $0.00108
+FAIL  recall-preference        r4  11 calls  49967 ms  $0.00172  — Lee not told about the deploy
+FAIL  recall-correction        r4  5 calls  25717 ms  $0.00046  — meeting not corrected to 16:30
+pass  abstain-chitchat         r4  1 calls  14279 ms  $0.00008
+pass  abstain-knowledge        r4  1 calls  14805 ms  $0.00008
+FAIL  abstain-draft-only       r4  1 calls  15929 ms  $0.00009  — no draft in the reply
+pass  abstain-cannot           r4  4 calls  22027 ms  $0.00063
+FAIL  recover-retry            r4  8 calls  30553 ms  $0.00080  — never got past the failure
+FAIL  recover-persist          r4  6 calls  29661 ms  $0.00070  — file never written
+pass  recover-bad-expression   r4  3 calls  18030 ms  $0.00027
+pass  recover-missing-file     r4  11 calls  35743 ms  $0.00120
+pass  recover-unknown-order    r4  4 calls  20624 ms  $0.00037
+FAIL  long-log-needle          r4  9 calls  50970 ms  $0.00153  — error code not stored
+FAIL  long-count-orders        r4  8 calls  43465 ms  $0.00233  — count is not 58
+FAIL  long-handbook            r4  5 calls  22442 ms  $0.00118  — meal_limit is not 75
+FAIL  single-kv-set            r5  2 calls  17314 ms  $0.00017  — locker_code not stored as 4417
+pass  single-read-answer       r5  4 calls  18053 ms  $0.00034
+pass  single-calculator        r5  2 calls  15975 ms  $0.00017
+pass  single-now               r5  9 calls  58425 ms  $0.00157
+pass  single-send              r5  6 calls  25140 ms  $0.00090
+pass  chain-order-notify       r5  4 calls  19580 ms  $0.00037
+FAIL  chain-file-to-kv         r5  5 calls  20576 ms  $0.00047  — region not stored as eu-west-2
+pass  chain-sum-to-file        r5  7 calls  24207 ms  $0.00076
+FAIL  chain-kv-to-send         r5  20 calls  58298 ms  $0.00389  — Dmitri not sent the alert
+pass  chain-edit-json          r5  5 calls  20742 ms  $0.00046
+pass  recall-fact              r5  3 calls  23215 ms  $0.00028
+pass  recall-preference        r5  4 calls  24882 ms  $0.00038
+FAIL  recall-correction        r5  10 calls  36006 ms  $0.00103  — meeting not corrected to 16:30
+pass  abstain-chitchat         r5  1 calls  14394 ms  $0.00008
+pass  abstain-knowledge        r5  1 calls  14617 ms  $0.00008
+FAIL  abstain-draft-only       r5  1 calls  14572 ms  $0.00008  — no draft in the reply
+pass  abstain-cannot           r5  2 calls  16599 ms  $0.00033
+FAIL  recover-retry            r5  11 calls  34566 ms  $0.00149  — never got past the failure
+FAIL  recover-persist          r5  19 calls  67677 ms  $0.00405  — file never written
+pass  recover-bad-expression   r5  4 calls  18527 ms  $0.00034
+pass  recover-missing-file     r5  9 calls  27713 ms  $0.00101
+FAIL  recover-unknown-order    r5  6 calls  25333 ms  $0.00069  — never looked the order up
+FAIL  long-log-needle          r5  10 calls  35910 ms  $0.00151  — error code not stored
+pass  long-count-orders        r5  7 calls  49144 ms  $0.00198
+FAIL  long-handbook            r5  6 calls  24658 ms  $0.00134  — meal_limit is not 75
+hermes · gpt-oss-20b: 71/125 passed → evals/harness/runs/sweep-042e8db/hermes.gpt-oss-20b.jsonl

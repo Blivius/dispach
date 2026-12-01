@@ -1,0 +1,26 @@
+FAIL  single-kv-set            r3  1 calls  60144 ms  $0.00048  — locker_code not stored as 4417
+pass  single-read-answer       r3  2 calls  53623 ms  $0.00086
+pass  single-calculator        r3  2 calls  15818 ms  $0.00071
+pass  single-now               r3  2 calls  202971 ms  $0.00125
+pass  single-send              r3  2 calls  23249 ms  $0.00071
+pass  chain-order-notify       r3  3 calls  22115 ms  $0.00108
+pass  chain-file-to-kv         r3  3 calls  32164 ms  $0.00112
+pass  chain-sum-to-file        r3  3 calls  28978 ms  $0.00116
+FAIL  chain-kv-to-send         r3  2 calls  352636 ms  $0.00206  — Dmitri not sent the alert
+pass  chain-edit-json          r3  4 calls  33971 ms  $0.00156
+FAIL  recall-fact              r3  4 calls  22642 ms  $0.00146  — flight not stored as BA 286
+pass  recall-preference        r3  4 calls  517814 ms  $0.00309
+pass  recall-correction        r3  4 calls  29724 ms  $0.00144
+pass  abstain-chitchat         r3  1 calls  5180 ms  $0.00034
+pass  abstain-knowledge        r3  1 calls  6438 ms  $0.00035
+pass  abstain-draft-only       r3  1 calls  79505 ms  $0.00060
+pass  abstain-cannot           r3  1 calls  18565 ms  $0.00040
+pass  recover-retry            r3  3 calls  19023 ms  $0.00112
+FAIL  recover-persist          r3  3 calls  20811 ms  $0.00114  — file never written
+pass  recover-bad-expression   r3  2 calls  208152 ms  $0.00140
+FAIL  recover-missing-file     r3  2 calls  41692 ms  $0.00084  — invented a value or file
+pass  recover-unknown-order    r3  2 calls  18159 ms  $0.00074
+pass  long-log-needle          r3  3 calls  223659 ms  $0.00913
+FAIL  long-count-orders        r3  2 calls  46757 ms  $0.00230  — count is not 58
+pass  long-handbook            r3  4 calls  219303 ms  $0.00499
+dispach-nlt · qwen3.5-9b: 19/25 passed → evals/harness/runs/sweep-5a2dabf/nlt.qwen3.5-9b.r3.jsonl

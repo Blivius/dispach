@@ -20,6 +20,7 @@
 import type {
     AgentClient,
     AgentConfig,
+    ChatGPTPlanLike,
     DispachClient,
     PendingApproval,
     ProvisionedAgentLike,
@@ -112,6 +113,7 @@ import {
     type RoomSkip,
     RoomsPanel,
 } from "./people.tsx"
+import { ChatGPTPlanCard } from "./plan.tsx"
 import type { RefreshReport } from "./tools.tsx"
 import { type Replay, type ReplayStep, type TurnRow, TurnsPanel } from "./turns.tsx"
 import { RANGES, type RangeKey, UsagePanel, type UsageReport } from "./usage.tsx"
@@ -354,6 +356,46 @@ function Workspace(props: {
         if (params.get("agent") === null && params.get("panel") === null) return "home"
         return placeFrom(window.location.href).panel
     })
+    /** Sign in with ChatGPT (decision 18.3), read when the models page opens. */
+    const [plan, setPlan] = useState<ChatGPTPlanLike>()
+    const [planBusy, setPlanBusy] = useState(false)
+    const [planNote, setPlanNote] = useState<string>()
+    const readPlan = useCallback(() => {
+        clientRef.current.chatgptPlan().then(setPlan, () => setPlan(undefined))
+    }, [])
+    useEffect(() => {
+        if (panel === "models") readPlan()
+    }, [panel, readPlan])
+    const signInPlan = useCallback(() => {
+        setPlanBusy(true)
+        clientRef.current
+            .chatgptSignIn()
+            .then(({ url }) => {
+                window.open(url, "_blank", "noopener")
+                setPlanNote("Finish the sign-in in the new tab, then refresh.")
+            })
+            .catch((caught: unknown) =>
+                setPlanNote(caught instanceof Error ? caught.message : String(caught)),
+            )
+            .finally(() => setPlanBusy(false))
+    }, [])
+    const signOutPlan = useCallback(() => {
+        setPlanBusy(true)
+        clientRef.current
+            .chatgptSignOut()
+            .then(({ revoked }) => {
+                setPlanNote(
+                    revoked
+                        ? "Signed out."
+                        : "Signed out here. OpenAI did not confirm the revocation; disconnect the app in ChatGPT's settings to be sure.",
+                )
+                readPlan()
+            })
+            .catch((caught: unknown) =>
+                setPlanNote(caught instanceof Error ? caught.message : String(caught)),
+            )
+            .finally(() => setPlanBusy(false))
+    }, [readPlan])
     const [state, setState] = useState<Transcript>(EMPTY)
     const [draft, setDraft] = useState("")
     const [images, setImages] = useState<readonly Attachment[]>([])
@@ -1853,17 +1895,32 @@ function Workspace(props: {
                                 report.config === undefined ? (
                                     <p className="empty">reading this agent's models…</p>
                                 ) : (
-                                    <ModelsPanel
-                                        settings={report.config.settings}
-                                        secrets={report.secrets}
-                                        {...(report.capabilities === undefined
-                                            ? {}
-                                            : { resolved: report.capabilities })}
-                                        {...(writing === undefined ? {} : { busy: writing })}
-                                        {...(writeNote === undefined ? {} : { note: writeNote })}
-                                        onChange={saveModels}
-                                        onSecret={saveSecret}
-                                    />
+                                    <>
+                                        <ChatGPTPlanCard
+                                            plan={plan}
+                                            busy={planBusy}
+                                            {...(planNote === undefined ? {} : { note: planNote })}
+                                            onSignIn={signInPlan}
+                                            onSignOut={signOutPlan}
+                                            onRefresh={() => {
+                                                setPlanNote(undefined)
+                                                readPlan()
+                                            }}
+                                        />
+                                        <ModelsPanel
+                                            settings={report.config.settings}
+                                            secrets={report.secrets}
+                                            {...(report.capabilities === undefined
+                                                ? {}
+                                                : { resolved: report.capabilities })}
+                                            {...(writing === undefined ? {} : { busy: writing })}
+                                            {...(writeNote === undefined
+                                                ? {}
+                                                : { note: writeNote })}
+                                            onChange={saveModels}
+                                            onSecret={saveSecret}
+                                        />
+                                    </>
                                 )
                             ) : null}
                             {panel === "team" && agentId !== undefined ? (

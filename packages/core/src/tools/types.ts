@@ -229,6 +229,12 @@ export interface ToolContext {
      */
     readonly pinTools?: (slugs: readonly string[]) => Promise<readonly string[]>
     /**
+     * Load a withheld tool group for the rest of this turn (decision 18.2), returning the slugs now
+     * in the catalogue. Resolved by the turn, which owns the catalogue it changes; absent where no
+     * turn withheld one, and `tools_load` refuses rather than reporting a load that did not happen.
+     */
+    readonly loadToolGroup?: (name: string) => Promise<readonly string[]>
+    /**
      * Absolute path of the archive directory eviction writes to — `memory.dir`, resolved.
      *
      * Absent means the runtime has no memory configured, and `memory_write` then appends without
@@ -359,8 +365,8 @@ export interface ToolProvider {
     readonly id: string
     /**
      * Resolve slugs to tools. Return one entry per slug understood, in any order, and **omit**
-     * the rest — the registry diffs what came back against what was asked for and fails loudly on
-     * the difference. A provider must never substitute a near match of its own.
+     * the rest, and never throw for one: the registry diffs what came back against what was asked for,
+     * warns on a slug no provider resolved, and leaves that tool out. A provider must never substitute a near match of its own.
      *
      * One slug may resolve to several tools (a toolkit name expanding to its members). The
      * registry's budget applies to the result, not to the request.
@@ -517,7 +523,10 @@ export interface ToolProviderContext {
     readonly dir: string
     /** The manifest's env, layered over the ambient one. Holds values; the manifest holds names. */
     readonly env: Readonly<Record<string, string | undefined>>
-    /** `tools.providerConfig`, verbatim. */
+    /**
+     * This provider's `tools.providers.<id>` block, verbatim. Under the deprecated scalar
+     * `tools.provider` it is `tools.providerConfig`.
+     */
     readonly config: Readonly<Record<string, unknown>>
     readonly agentId: string
     /**

@@ -23,8 +23,11 @@ import {
     type AgentStateRecord,
     type AnyEvent,
     agentOf,
+    beginPlanSignIn,
     bundleSections,
+    CHATGPT_AUTH,
     type ConversationRecord,
+    completePlanSignIn,
     deliverScheduleResult,
     type ErrorDetail,
     EVENT_TYPES,
@@ -53,6 +56,7 @@ import {
     newWebhookSecret,
     nextCron,
     PERSON_SETTABLE_PATHS,
+    type PendingPlanSignIn,
     type PluginCaller,
     parseSchedule,
     parseSettingValue,
@@ -62,6 +66,7 @@ import {
     prepareScheduleWrite,
     type Runtime,
     readImages,
+    readPlanFile,
     type ScheduleRecord,
     SENDER_KINDS,
     SETTINGS,
@@ -69,6 +74,7 @@ import {
     scheduleSendOptions,
     scheduleSessionKey,
     settingByPath,
+    signOutPlan,
     type TurnRecord,
     type TurnSender,
     USAGE_GROUPS,
@@ -99,6 +105,7 @@ import {
     scopeFilter,
     senderFor,
     sessionFor,
+    widerThanCaller,
 } from "./principal.ts"
 import { claimSpent, fail, forbidden } from "./respond.ts"
 import { Router } from "./router.ts"
@@ -266,6 +273,12 @@ export interface HandlerOptions {
      */
     readonly provision?: Provisioner
     /**
+     * The sign-in file for Sign in with ChatGPT (decision 18.3), injected by the CLI. The routes under
+     * `/v1/auth/chatgpt` answer only on a loopback bind: OpenAI's direct flow is for locally hosted
+     * apps, and a plan belongs to the person at this machine. Absent answers `501`.
+     */
+    readonly chatgptPlan?: PlanSignInOption
+    /**
      * What the CLI injects for the channel actions. Absent answers `501`.
      *
      * Injected for the same reason `provision` is: these write the manifest and the `.env` beside
@@ -354,6 +367,12 @@ export interface AgentRemover {
         | { readonly ok: false; readonly error: ErrorDetail; readonly status: 404 | 409 }
     /** Delete the directory. Called last, after the agent is gone and its rows are purged. */
     deleteDir(dir: string): Promise<void>
+}
+
+/** What the CLI injects for Sign in with ChatGPT. See `HandlerOptions.chatgptPlan`. */
+export interface PlanSignInOption {
+    /** The sign-in file, `~/<stateDir>/credentials/chatgpt.json`. */
+    readonly path: string
 }
 
 /** What the CLI injects for `POST /v1/agents`. See `HandlerOptions.provision`. */
@@ -1580,6 +1599,126 @@ export function createHandler(options: HandlerOptions): ServerHandler {
      * then the refusal names the two ways to do it instead, because "not supported" with no
      * alternative is where somebody starts looking for a way round the gate.
      */
+    // ─── Sign in with ChatGPT (decision 18.3) ─────────────────────────────────────────────
+
+    /** One sign-in in progress per process: the browser comes back to `/auth/callback` with its state. */
+    let pendingPlan: PendingPlanSignIn | undefined
+    /** The sign-in file's path, or the refusal that answers instead. */
+    const planPath = (): string | Response => {
+        if (options.chatgptPlan === undefined)
+            return fail(
+                {
+                    code: "chatgpt_plan_not_supported",
+                    message: "This server does not offer Sign in with ChatGPT.",
+                    hint: "It is offered by `serve` from the CLI, where the sign-in file lives. Sign in from a terminal with `auth chatgpt login`.",
+                },
+                501,
+            )
+        if (!provisioningIsLocal())
+            return fail(
+                {
+                    code: "chatgpt_plan_not_local",
+                    message: "Sign in with ChatGPT is offered only on a server bound to loopback.",
+                    hint: "A ChatGPT plan pays for one person's own turns on their own machine (OpenAI's direct flow is for locally hosted apps). Give a shared or public server's agents an API key instead.",
+                },
+                403,
+            )
+        return options.chatgptPlan.path
+    }
+    const planAccounts = (path: string) => {
+        const file = readPlanFile(path)
+        return Object.values(file?.accounts ?? {}).map((account) => ({
+            account: account.email ?? account.sub,
+            active: account.sub === file?.active,
+            plan: account.scopes.includes(CHATGPT_AUTH.planScope),
+            signedInAt: account.signedInAt,
+        }))
+    }
+
+    router.add(
+        "GET",
+        "/v1/auth/chatgpt",
+        () => {
+            const path = options.chatgptPlan?.path
+            const available = path !== undefined && provisioningIsLocal()
+            return json({
+                available,
+                accounts: available && path !== undefined ? planAccounts(path) : [],
+                manageUrl: CHATGPT_AUTH.usageUrl,
+            })
+        },
+        { capability: "admin" },
+    )
+
+    router.add(
+        "POST",
+        "/v1/auth/chatgpt/login",
+        (context) => {
+            const path = planPath()
+            if (typeof path !== "string") return path
+            // The port the browser reached this server on. On a loopback bind the origin policy has
+            // already refused any `Host` that is not this machine, so the header names this socket.
+            const redirect = `http://127.0.0.1:${context.url.port}${CHATGPT_AUTH.callbackPath}`
+            pendingPlan = beginPlanSignIn(path, redirect)
+            return json({ url: pendingPlan.url })
+        },
+        { capability: "admin" },
+    )
+
+    /**
+     * Where OpenAI sends the browser back. Open, because a redirect carries no credential; safe,
+     * because it completes only the sign-in an admin started here, matched on its unguessable state.
+     */
+    // A literal, not `CHATGPT_AUTH.callbackPath`, so the spec guards' source scan sees the route.
+    router.add(
+        "GET",
+        "/auth/callback",
+        async (context) => {
+            const page = (title: string, body: string, status = 200) =>
+                new Response(
+                    `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font-family:system-ui;padding:3rem"><h1>${title}</h1><p>${body}</p><p><a href="/">Back to the console</a></p></body>`,
+                    { status, headers: { "content-type": "text/html; charset=utf-8" } },
+                )
+            const pending = pendingPlan
+            if (options.chatgptPlan === undefined || pending === undefined)
+                return page("No sign-in in progress", "Start it again from the console.", 400)
+            pendingPlan = undefined
+            try {
+                const account = await completePlanSignIn(
+                    options.chatgptPlan.path,
+                    pending,
+                    context.url.searchParams,
+                )
+                return page(
+                    "You're using your ChatGPT plan",
+                    `Signed in as ${escapeHtml(account.email ?? account.sub)}. Eligible requests from your own turns on this machine use your ChatGPT plan. <a href="${CHATGPT_AUTH.usageUrl}">Manage usage</a>.`,
+                )
+            } catch (error) {
+                return page(
+                    "Sign-in not completed",
+                    escapeHtml(error instanceof Error ? error.message : String(error)),
+                    400,
+                )
+            }
+        },
+        { capability: "open" },
+    )
+
+    router.add(
+        "POST",
+        "/v1/auth/chatgpt/logout",
+        async () => {
+            const path = planPath()
+            if (typeof path !== "string") return path
+            const file = readPlanFile(path)
+            const sub = file?.active ?? Object.keys(file?.accounts ?? {})[0]
+            if (sub === undefined) return json({ signedOut: false, revoked: false })
+            const revoked = await signOutPlan(path, sub)
+            return json({ signedOut: true, revoked: revoked === true })
+        },
+        { capability: "admin" },
+    )
+
     router.add(
         "POST",
         "/v1/agents",
@@ -2575,6 +2714,14 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                               : { participant: scope.participant }),
                       }
 
+            // A scoped caller mints nothing wider than itself, or narrowing an `admin` key narrows
+            // nothing: it would mint the unscoped key it was denied (`widerThanCaller`).
+            const wider = widerThanCaller(context.principal, {
+                ...(stored === undefined ? {} : { scope: stored }),
+                ...(expiresAt === undefined ? {} : { expiresAt }),
+            })
+            if (wider !== undefined) return fail(wider, 403)
+
             const secret = newKeySecret()
             const record = await runtime.store.operatorKeys.issue({
                 keyId: newKeyId(now()),
@@ -2603,8 +2750,11 @@ export function createHandler(options: HandlerOptions): ServerHandler {
     router.add(
         "GET",
         "/v1/keys",
-        async () => {
-            const keys = await runtime.store.operatorKeys.list()
+        async (context) => {
+            // A listing filters rather than refuses: a scoped caller sees the keys it could have minted.
+            const keys = (await runtime.store.operatorKeys.list()).filter(
+                (key) => widerThanCaller(context.principal, key) === undefined,
+            )
             return json({
                 keys,
                 /**
@@ -2639,10 +2789,16 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         "/v1/keys/:keyId",
         async (context) => {
             const keyId = context.params.keyId ?? ""
-            const record = await runtime.store.operatorKeys.revoke(
-                keyId,
-                new Date(now()).toISOString(),
+            // A key outside the caller's scope answers as one that does not exist, so a narrowed
+            // `admin` key cannot revoke the operator's credentials or learn which ids are real.
+            const target = (await runtime.store.operatorKeys.list()).find(
+                (key) => key.keyId === keyId,
             )
+            const outside =
+                target !== undefined && widerThanCaller(context.principal, target) !== undefined
+            const record = outside
+                ? undefined
+                : await runtime.store.operatorKeys.revoke(keyId, new Date(now()).toISOString())
             if (record === undefined)
                 // Its own hint, because the default one talks about session keys and channel segments —
                 // true of the 404 this server returns most often and about nothing here. Found by
@@ -5074,6 +5230,13 @@ function isOpenPath(pathname: string): boolean {
         pathname === "/v1/ready" ||
         pathname.startsWith("/v1/channels/") ||
         /**
+         * OpenAI's return from Sign in with ChatGPT (decision 18.3). A redirect carries no header, so
+         * a gated callback is one no browser can complete. Not a relaxation: it completes only the
+         * sign-in an admin started on this server, matched on that attempt's unguessable `state`, and
+         * the server it lands on is loopback-only.
+         */
+        pathname === CHATGPT_AUTH.callbackPath ||
+        /**
          * The UI shell and its two assets.
          *
          * Not a relaxation: a page load has no header to carry a bearer in, so a credential-gated
@@ -5281,8 +5444,12 @@ function usageQuery(
         }
     }
     const range: { from?: string; to?: string } = {}
-    for (const name of ["from", "to"] as const) {
-        const raw = url.searchParams.get(name)
+    // Each read spelled out, so `spec.test.ts` can see which parameters this route declares.
+    const bounds = [
+        ["from", url.searchParams.get("from")],
+        ["to", url.searchParams.get("to")],
+    ] as const
+    for (const [name, raw] of bounds) {
         if (raw === null) continue
         const time = Date.parse(raw)
         if (Number.isNaN(time)) {
@@ -6025,4 +6192,8 @@ async function agentFiles(
     }
     await walk(root)
     return found
+}
+
+function escapeHtml(text: string): string {
+    return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 }

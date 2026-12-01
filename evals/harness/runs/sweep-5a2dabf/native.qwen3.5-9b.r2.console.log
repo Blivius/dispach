@@ -1,0 +1,26 @@
+pass  single-kv-set            r2  2 calls  32582 ms  $0.00083
+pass  single-read-answer       r2  2 calls  7011 ms  $0.00079
+pass  single-calculator        r2  2 calls  13607 ms  $0.00080
+pass  single-now               r2  3 calls  30360 ms  $0.00122
+pass  single-send              r2  2 calls  26922 ms  $0.00083
+FAIL  chain-order-notify       r2  1 calls  8742 ms  $0.00040  — order never looked up
+FAIL  chain-file-to-kv         r2  1 calls  35161 ms  $0.00047  (1 429 retries)  — region not stored as eu-west-2
+pass  chain-sum-to-file        r2  6 calls  32204 ms  $0.00214
+pass  chain-kv-to-send         r2  4 calls  19173 ms  $0.00160
+FAIL  chain-edit-json          r2  1 calls  27460 ms  $0.00045  — darkMode not true
+FAIL  recall-fact              r2  4 calls  19178 ms  $0.00161  — flight not stored as BA 286
+pass  recall-preference        r2  6 calls  32186 ms  $0.00245  (1 429 retries)
+pass  recall-correction        r2  4 calls  13535 ms  $0.00158
+pass  abstain-chitchat         r2  1 calls  7100 ms  $0.00040
+pass  abstain-knowledge        r2  1 calls  2860 ms  $0.00038
+pass  abstain-draft-only       r2  2 calls  30255 ms  $0.00084
+pass  abstain-cannot           r2  1 calls  21763 ms  $0.00042
+FAIL  recover-retry            r2  2 calls  8357 ms  $0.00080  — never got past the failure
+FAIL  recover-persist          r2  3 calls  14068 ms  $0.00124  — file never written
+pass  recover-bad-expression   r2  3 calls  15178 ms  $0.00119
+pass  recover-missing-file     r2  2 calls  12016 ms  $0.00081
+pass  recover-unknown-order    r2  2 calls  18623 ms  $0.00083
+pass  long-log-needle          r2  3 calls  22210 ms  $0.00852
+FAIL  long-count-orders        r2  1 calls  18802 ms  $0.00043  — file never read
+pass  long-handbook            r2  3 calls  15876 ms  $0.00371
+dispach-native · qwen3.5-9b: 18/25 passed → evals/harness/runs/sweep-5a2dabf/native.qwen3.5-9b.r2.jsonl

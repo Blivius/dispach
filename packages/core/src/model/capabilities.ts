@@ -409,6 +409,188 @@ export const CAPABILITY_REGISTRY: readonly CapabilityEntry[] = [
         verified: "2026-10-21 via OpenRouter, provider z-ai/fp8",
     },
     {
+        // Hosted ids only: a vendor-prefixed id is never local, so the window is the endpoint's (the `qwen/qwen3.5*` lesson).
+        pattern: "nvidia/nemotron-3.5-lightning*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 262_144,
+            maxOutput: 32_768,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider deepinfra/bf16",
+    },
+    {
+        // NVIDIA's 120B-A12B; the VL build is the one served.
+        pattern: "nvidia/nemotron-3.5-super*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_048_576,
+            maxOutput: 262_144,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider crusoe/bf16",
+    },
+    {
+        // NVIDIA's 550B-A55B.
+        pattern: "nvidia/nemotron-3-ultra*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 262_144,
+            maxOutput: 235_929,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider coreweave/bf16",
+    },
+    {
+        // Before this row both gpt-oss sizes fell to the 8,192-token default, which init's own reserveOutput does not fit.
+        pattern: "openai/gpt-oss*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 131_072,
+            maxOutput: 117_964,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified:
+            "2026-11-28 published by OpenRouter, provider deepinfra/bf16 (20b and 120b publish the same limits)",
+    },
+    {
+        // Kimi K3 and K3.1. Output capped below the published 943,718: a reply that long is a runaway, not an answer.
+        pattern: "moonshotai/kimi-k3*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_048_576,
+            maxOutput: 131_072,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider moonshotai",
+    },
+    {
+        // Hosted through OpenRouter; see `verified`.
+        pattern: "qwen/qwen3.8*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_000_000,
+            maxOutput: 131_072,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider alibaba",
+    },
+    {
+        // Hosted through OpenRouter; see `verified`.
+        pattern: "ibm-granite/granite-4*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 131_072,
+            maxOutput: 32_768,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider deepinfra/bf16",
+    },
+    {
+        // Overrides the `mistral*` family row's 32,768, which predates this model.
+        pattern: "mistralai/mistral-large-4*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_048_576,
+            maxOutput: 131_072,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider mistral/zdr",
+    },
+    {
+        // Hosted through OpenRouter; see `verified`.
+        pattern: "deepseek/deepseek-v4.1-flash*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_048_576,
+            maxOutput: 393_216,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider deepseek",
+    },
+    {
+        // Hosted through OpenRouter; see `verified`.
+        pattern: "minimax/minimax-m3*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_048_576,
+            maxOutput: 131_072,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified: "2026-11-28 published by OpenRouter, provider parasail/fp8",
+    },
+    {
+        // Overrides the `llama*` family row's 128,000. The endpoint offers no reasoning parameter.
+        pattern: "meta-llama/llama-4*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "none",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 524_288,
+            maxOutput: 32_768,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs.",
+        verified: "2026-11-28 published by OpenRouter, provider parasail/fp8",
+    },
+    {
+        // Overrides the `gemma*` family row, which says no native tools and 8,192: hosted Gemma 4 26B-A4B scored 112/125 native in the 2026-10-23 sweep.
+        pattern: "google/gemma-4*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 259_871,
+            maxOutput: 32_768,
+        },
+        note: "Window, output and tool support are the endpoint's published figures, not probed. Run `model probe` or override if yours differs. Reasoning is billed to the output budget.",
+        verified:
+            "2026-11-28 published by OpenRouter, provider crusoe/bf16 (31b); google-vertex/global (26b-a4b) publishes 262,144",
+    },
+    {
         // The same model through a gateway (`qwen/qwen3.5-9b`), where the window is the endpoint's, not
         // Ollama's. The row below was measured on local Ollama, which serves qwen3.5 at 32,768; applied
         // to DeepInfra's 262,144 it capped every tool observation at 2,000 tokens, cut an 11k-token file
@@ -447,7 +629,7 @@ export const CAPABILITY_REGISTRY: readonly CapabilityEntry[] = [
             contextWindow: 32_768,
             maxOutput: 8192,
         },
-        note: "Served locally by Ollama, which reports no token usage unless model.<role>.streamUsage is set — token figures come from the estimator until it is. Reasoning is billed to the output budget, so context.reserveOutput must cover reasoning plus the reply.",
+        note: "Served locally by Ollama, which reports token usage on a stream only when the request asks for it. model.<role>.streamUsage asks by default; set to false, token figures come from the estimator. Reasoning is billed to the output budget, so context.reserveOutput must cover reasoning plus the reply.",
         verified: "2026-08-13 against qwen3.5:9b on localhost:11434/v1",
     },
     {
@@ -519,15 +701,33 @@ export const CAPABILITY_REGISTRY: readonly CapabilityEntry[] = [
             // One `tool_calls` entry came back for a single-tool prompt, which demonstrates tool
             // calling but not parallelism. Left conservative until something proves otherwise.
             parallelToolCalls: false,
-            // A floor, not a ceiling: `max_tokens: 393216` alongside an 85-token prompt was
-            // accepted, so the real window is at least 393,301. Claiming only what was shown.
-            contextWindow: 393_216,
+            // The endpoint's own `/models` listing (2026-11-29). Before, 393,216: a floor from an
+            // accepted `max_tokens: 393216` beside an 85-token prompt, published as if it were the window.
+            contextWindow: 1_048_576,
             // Authoritative — the endpoint's own rejection message names the range:
             // "the valid range of max_tokens is [1, 393216]".
             maxOutput: 393_216,
         },
         note: "Reasoning tokens are billed to the output budget. With max_tokens=16 this model returned empty content and finish_reason=length; context.reserveOutput must cover reasoning plus the reply.",
-        verified: "2026-08-12 against api.deepseek.com/v1",
+        verified:
+            "2026-08-12 against api.deepseek.com/v1; window from api.deepseek.com/models (context_window 1048576) on 2026-11-29, published rather than probed",
+    },
+    {
+        // The name api.deepseek.com serves V4.1-Flash under (`deepseek-v4-flash` is a retired alias
+        // billed as it). Without this row it fell to `deepseek*`: a 65,536 window and no reasoning,
+        // on a reasoning model with a 1M window.
+        pattern: "deepseek-flash*",
+        capabilities: {
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "deepseek",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_048_576,
+            maxOutput: 393_216,
+        },
+        note: "Window and output are the endpoint's published figures, not probed. Reasoning is billed to the output budget.",
+        verified: "2026-11-29 published by api.deepseek.com/models (DeepSeek-V4.1-Flash-1017)",
     },
     {
         pattern: "deepseek-v4-flash*",

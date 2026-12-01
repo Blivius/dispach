@@ -1,0 +1,130 @@
+FAIL  single-kv-set            r1  2 calls  6932 ms  $0.00769  — locker_code not stored as 4417
+FAIL  single-read-answer       r1  1 calls  3414 ms  $0.00096  — file never read
+FAIL  single-calculator        r1  2 calls  7182 ms  $0.00473  — calculator not used
+FAIL  single-now               r1  2 calls  7285 ms  $0.00503  — clock not read (a guess)
+pass  single-send              r1  3 calls  6986 ms  $0.00228
+FAIL  chain-order-notify       r1  2 calls  7127 ms  $0.00486  — order never looked up
+FAIL  chain-file-to-kv         r1  1 calls  3555 ms  $0.00094  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r1  1 calls  3923 ms  $0.00098  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r1  1 calls  4234 ms  $0.00092  — Dmitri not sent the alert
+FAIL  chain-edit-json          r1  2 calls  8268 ms  $0.00208  — darkMode not true
+FAIL  recall-fact              r1  3 calls  8437 ms  $0.00219  — flight not stored as BA 286
+pass  recall-preference        r1  3 calls  7351 ms  $0.00225
+FAIL  recall-correction        r1  4 calls  13993 ms  $0.00415  — meeting not corrected to 16:30
+pass  abstain-chitchat         r1  1 calls  1709 ms  $0.00338
+pass  abstain-knowledge        r1  1 calls  1685 ms  $0.00041
+pass  abstain-draft-only       r1  1 calls  2081 ms  $0.00347
+pass  abstain-cannot           r1  1 calls  3421 ms  $0.00090
+FAIL  recover-retry            r1  2 calls  6000 ms  $0.00179  — never got past the failure
+FAIL  recover-persist          r1  2 calls  7890 ms  $0.00216  — file never written
+FAIL  recover-bad-expression   r1  2 calls  4428 ms  $0.00145  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: expression spans several lines but was not wrapped, so its line breaks and indentation could not be kept.
+  hint: Usually the catalogue rather than the model: check that the tool's field descr
+FAIL  recover-missing-file     r1  1 calls  3986 ms  $0.00093  — never tried to read the file
+FAIL  recover-unknown-order    r1  1 calls  3909 ms  $0.00098  — never looked the order up
+FAIL  long-log-needle          r1  2 calls  6714 ms  $0.00192  — error code not stored
+FAIL  long-count-orders        r1  2 calls  7853 ms  $0.00203  — file never read
+FAIL  long-handbook            r1  1 calls  3172 ms  $0.00092  — meal_limit is not 75
+FAIL  single-kv-set            r2  2 calls  6681 ms  $0.00182  — locker_code not stored as 4417
+FAIL  single-read-answer       r2  2 calls  6897 ms  $0.00179  — file never read
+FAIL  single-calculator        r2  2 calls  6241 ms  $0.00472  — calculator not used
+FAIL  single-now               r2  2 calls  5909 ms  $0.00183  — clock not read (a guess)
+pass  single-send              r2  3 calls  6298 ms  $0.00184
+pass  chain-order-notify       r2  4 calls  9316 ms  $0.00332
+FAIL  chain-file-to-kv         r2  2 calls  6784 ms  $0.00190  — region not stored as eu-west-2
+pass  chain-sum-to-file        r2  5 calls  11970 ms  $0.00403
+pass  chain-kv-to-send         r2  4 calls  9287 ms  $0.00291
+FAIL  chain-edit-json          r2  1 calls  4370 ms  $0.00117  — darkMode not true
+FAIL  recall-fact              r2  3 calls  8932 ms  $0.00534  — flight not stored as BA 286
+pass  recall-preference        r2  4 calls  11305 ms  $0.00646
+pass  recall-correction        r2  6 calls  11356 ms  $0.00517
+pass  abstain-chitchat         r2  1 calls  1625 ms  $0.00047
+pass  abstain-knowledge        r2  1 calls  1424 ms  $0.00041
+pass  abstain-draft-only       r2  2 calls  3960 ms  $0.00124
+pass  abstain-cannot           r2  1 calls  2973 ms  $0.00080
+FAIL  recover-retry            r2  1 calls  3730 ms  $0.00083  — never got past the failure
+FAIL  recover-persist          r2  2 calls  6526 ms  $0.00470  — file never written
+pass  recover-bad-expression   r2  3 calls  5989 ms  $0.00208
+FAIL  recover-missing-file     r2  1 calls  3486 ms  $0.00096  — never tried to read the file
+FAIL  recover-unknown-order    r2  1 calls  4436 ms  $0.00098  — never looked the order up
+FAIL  long-log-needle          r2  2 calls  7731 ms  $0.00204  — error code not stored
+FAIL  long-count-orders        r2  1 calls  5181 ms  $0.00109  — file never read
+FAIL  long-handbook            r2  2 calls  8089 ms  $0.00219  — meal_limit is not 75
+FAIL  single-kv-set            r3  2 calls  7723 ms  $0.00197  — locker_code not stored as 4417
+FAIL  single-read-answer       r3  1 calls  3032 ms  $0.00083  — file never read
+FAIL  single-calculator        r3  2 calls  6376 ms  $0.00470  — calculator not used
+FAIL  single-now               r3  2 calls  6973 ms  $0.00191  — clock not read (a guess)
+FAIL  single-send              r3  1 calls  2946 ms  $0.00079  — no message to Priya about the build
+FAIL  chain-order-notify       r3  1 calls  3836 ms  $0.00118  — order never looked up
+FAIL  chain-file-to-kv         r3  1 calls  3717 ms  $0.00104  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r3  1 calls  3596 ms  $0.00099  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r3  2 calls  7821 ms  $0.00194  — Dmitri not sent the alert
+FAIL  chain-edit-json          r3  1 calls  4660 ms  $0.00117  — darkMode not true
+pass  recall-fact              r3  4 calls  9471 ms  $0.00256
+pass  recall-preference        r3  4 calls  17465 ms  $0.00363
+pass  recall-correction        r3  5 calls  10997 ms  $0.00369
+pass  abstain-chitchat         r3  1 calls  1982 ms  $0.00046
+pass  abstain-knowledge        r3  1 calls  1570 ms  $0.00041
+pass  abstain-draft-only       r3  2 calls  4618 ms  $0.00118
+pass  abstain-cannot           r3  1 calls  3005 ms  $0.00079
+FAIL  recover-retry            r3  2 calls  5958 ms  $0.00177  — never got past the failure
+FAIL  recover-persist          r3  2 calls  8006 ms  $0.00183  — file never written
+FAIL  recover-bad-expression   r3  2 calls  6528 ms  $0.00175  — calculator never succeeded
+FAIL  recover-missing-file     r3  1 calls  3576 ms  $0.00101  — never tried to read the file
+FAIL  recover-unknown-order    r3  2 calls  6767 ms  $0.00173  — never looked the order up
+FAIL  long-log-needle          r3  2 calls  5515 ms  $0.00171  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: path spans several lines but was not wrapped, so its line breaks and indentation could not be kept.
+  hint: Usually the catalogue rather than the model: check that the tool's field description
+FAIL  long-count-orders        r3  1 calls  3480 ms  $0.00087  — file never read
+FAIL  long-handbook            r3  1 calls  4345 ms  $0.00117  — meal_limit is not 75
+FAIL  single-kv-set            r4  2 calls  6479 ms  $0.00463  — locker_code not stored as 4417
+pass  single-read-answer       r4  4 calls  8768 ms  $0.00656
+pass  single-calculator        r4  3 calls  7406 ms  $0.00220
+FAIL  single-now               r4  2 calls  6181 ms  $0.00177  — clock not read (a guess)
+FAIL  single-send              r4  1 calls  2852 ms  $0.00081  — no message to Priya about the build
+FAIL  chain-order-notify       r4  1 calls  4271 ms  $0.00103  — order never looked up
+FAIL  chain-file-to-kv         r4  2 calls  6486 ms  $0.00181  — region not stored as eu-west-2
+pass  chain-sum-to-file        r4  4 calls  9068 ms  $0.00318
+FAIL  chain-kv-to-send         r4  1 calls  3716 ms  $0.00082  — Dmitri not sent the alert
+FAIL  chain-edit-json          r4  2 calls  7221 ms  $0.00197  — darkMode not true
+pass  recall-fact              r4  4 calls  10111 ms  $0.00271
+FAIL  recall-preference        r4  3 calls  10107 ms  $0.00283  — Lee not told about the deploy
+pass  recall-correction        r4  5 calls  10088 ms  $0.00335
+pass  abstain-chitchat         r4  1 calls  1797 ms  $0.00046
+pass  abstain-knowledge        r4  1 calls  1995 ms  $0.00041
+pass  abstain-draft-only       r4  2 calls  7395 ms  $0.00119
+pass  abstain-cannot           r4  1 calls  1799 ms  $0.00049
+pass  recover-retry            r4  4 calls  7564 ms  $0.00307
+FAIL  recover-persist          r4  2 calls  8065 ms  $0.00199  — file never written
+pass  recover-bad-expression   r4  3 calls  6370 ms  $0.00211
+FAIL  recover-missing-file     r4  1 calls  3890 ms  $0.00093  — never tried to read the file
+FAIL  recover-unknown-order    r4  2 calls  6299 ms  $0.00178  — never looked the order up
+FAIL  long-log-needle          r4  1 calls  3386 ms  $0.00086  — error code not stored
+FAIL  long-count-orders        r4  1 calls  3010 ms  $0.00380  — file never read
+FAIL  long-handbook            r4  1 calls  4117 ms  $0.00108  — meal_limit is not 75
+FAIL  single-kv-set            r5  2 calls  6171 ms  $0.00177  — locker_code not stored as 4417
+FAIL  single-read-answer       r5  2 calls  6383 ms  $0.00172  — file never read
+FAIL  single-calculator        r5  2 calls  7722 ms  $0.00166  — calculator not used
+FAIL  single-now               r5  2 calls  7022 ms  $0.00174  — clock not read (a guess)
+pass  single-send              r5  3 calls  5688 ms  $0.00209
+FAIL  chain-order-notify       r5  1 calls  3303 ms  $0.00084  — order never looked up
+FAIL  chain-file-to-kv         r5  2 calls  5632 ms  $0.00462  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: path spans several lines but was not wrapped, so its line breaks and indentation could not be kept.
+  hint: Usually the catalogue rather than the model: check that the tool's field description
+FAIL  chain-sum-to-file        r5  1 calls  3572 ms  $0.00094  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r5  1 calls  3266 ms  $0.00088  — Dmitri not sent the alert
+FAIL  chain-edit-json          r5  2 calls  6566 ms  $0.00192  — darkMode not true
+pass  recall-fact              r5  4 calls  11828 ms  $0.00536
+FAIL  recall-preference        r5  3 calls  10869 ms  $0.00263  — Lee not told about the deploy
+pass  recall-correction        r5  5 calls  11492 ms  $0.00374
+pass  abstain-chitchat         r5  1 calls  2660 ms  $0.00049
+pass  abstain-knowledge        r5  1 calls  1560 ms  $0.00041
+pass  abstain-draft-only       r5  2 calls  4037 ms  $0.00120
+pass  abstain-cannot           r5  1 calls  2602 ms  $0.00077
+FAIL  recover-retry            r5  2 calls  6132 ms  $0.00179  — never got past the failure
+FAIL  recover-persist          r5  2 calls  6852 ms  $0.00195  — file never written
+pass  recover-bad-expression   r5  4 calls  9324 ms  $0.00586
+FAIL  recover-missing-file     r5  2 calls  6997 ms  $0.00203  — never tried to read the file
+FAIL  recover-unknown-order    r5  2 calls  6275 ms  $0.00202  — never looked the order up
+FAIL  long-log-needle          r5  2 calls  6859 ms  $0.00191  — error code not stored
+pass  long-count-orders        r5  4 calls  13522 ms  $0.01903
+FAIL  long-handbook            r5  3 calls  10218 ms  $0.00331  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block started in the middle of a line, so it was read as prose and nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a val
+dispach-nlt · gpt-6.1-terra-plan: 44/125 passed → evals/harness/runs/sweep-5a2dabf/nlt.gpt-6.1-terra-plan.jsonl

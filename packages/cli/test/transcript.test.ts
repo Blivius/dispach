@@ -208,6 +208,23 @@ describe("failure", () => {
         expect(state.items[0]?.text).toContain("1200")
     })
 
+    test("a fallback is visible — the status bar still names the configured model", () => {
+        const state = run([
+            START,
+            {
+                kind: "event",
+                event: ev("model.fallback", {
+                    from: "claude-haiku-5-5",
+                    to: "deepseek-v4-pro",
+                    reason: "model_out_of_credit",
+                }),
+            },
+        ])
+        expect(state.items[0]?.role).toBe("note")
+        expect(state.items[0]?.text).toContain("deepseek-v4-pro")
+        expect(state.items[0]?.text).toContain("model_out_of_credit")
+    })
+
     test("a warning is a note, not an error", () => {
         const state = run([
             {

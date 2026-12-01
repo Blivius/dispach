@@ -3,30 +3,39 @@
 # Benchmarks
 
 Dispach is measured on 25 multi-turn agent tasks, 5 times each, against the
-same tools and pinned model providers as two other open-source harnesses. Each task is graded on the tools'
+same tools and pinned model providers as 4 other open-source harnesses. Each task is graded on the tools'
 final state, never on the reply's wording. Every run is committed, with its replies, under
 [`evals/harness/`](https://github.com/blivius/dispach/tree/main/evals/harness).
 
 ## Against other harnesses
 
-Tasks passed out of 125, and what the 125 runs cost
-on OpenRouter. Dispach uses native tool calls. Dispach was measured at `4f3e00a`;
-Hermes 0.19.0 on 2026-10-22 to 2026-10-23 and OpenClaw 2026.10.5 on
-2026-10-22 to 2026-10-23, with the same tasks, isolation and providers.
+Tasks passed out of 125, and what the 125 runs cost:
+OpenRouter's billed figure on its routes, and list price where a model is reached on its vendor's own API
+(Claude, DeepSeek) or on the ChatGPT plan (GPT-6.2 Sol). Every harness reaches a model by the same route.
+Dispach uses native tool calls and was measured at `5a2dabf` and `042e8db`;
+Hermes 0.23.5 on 2026-11-29, OpenClaw 2026.11.12 on 2026-11-29 to 2026-11-30, nanobot 0.4.2 on 2026-11-29 to 2026-11-30 and ZeroClaw 0.9.0 on 2026-11-29 to 2026-11-30, with the same tasks, isolation and providers.
 
-| Model | Dispach | Hermes 0.19.0 | OpenClaw 2026.10.5 |
-| --- | --- | --- | --- |
-| Claude Opus 5.5 | 125/125 (100%) · $2.05 | 119/125 (95%) · $2.24 | 105/125 (84%) · $7.10 |
-| Claude Sonnet 5.5 | 125/125 (100%) · $0.80 | 120/125 (96%) · $1.76 | 105/125 (84%) · $4.21 |
-| Claude Haiku 5.5 | 124/125 (99%) · $0.06 | 120/125 (96%) · $0.07 | 102/125 (82%) · $0.21 |
-| GPT-6.1 Sol | 125/125 (100%) · $0.54 | 120/125 (96%) · $0.53 | 95/125 (76%) · $1.73 |
-| Gemini 4 Argon | 119/125 (95%) · $2.29 | 123/125 (98%) · $2.79 | 108/125 (86%) · $5.47 |
-| GLM 5.3 | 125/125 (100%) · $0.80 | 123/125 (98%) · $1.18 | 98/125 (78%) · $4.86 |
-| DeepSeek V4 Pro | 125/125 (100%) · $0.31 | 120/125 (96%) · $0.50 | 96/125 (77%) · $2.83 |
-| Kimi K3 | 115/125 (92%) · $2.24 | 115/125 (92%) · $2.36 | 98/125 (78%) · $10.27 |
-| Gemma 4 26B-A4B | 112/125 (90%) · $0.24 | 108/125 (86%) · $0.41 | 91/125 (73%) · $2.95 |
-| qwen3.5-9b | 104/125 (83%) · $0.18 | 112/125 (90%) · $0.42 | 60/125 (48%) · $0.78 |
-| gpt-oss-20b | 97/125 (78%) · $0.05 | 111/125 (89%) · $0.10 | 51/125 (41%) · $0.12 |
+| Model | Dispach | Hermes 0.23.5 | OpenClaw 2026.11.12 | nanobot 0.4.2 | ZeroClaw 0.9.0 |
+| --- | --- | --- | --- | --- | --- |
+| Claude Opus 5.5 | 122/125 (98%) · $1.84 | 113/125 (90%) · $4.13 | 109/125 (87%) · $3.38 | 110/125 (88%) · $4.35 | 115/125 (92%) · $2.60 |
+| Claude Sonnet 5.5 | 125/125 (100%) · $0.77 | 115/125 (92%) · $2.07 | 110/125 (88%) · $1.72 | 109/125 (87%) · $2.00 | 110/125 (88%) · $1.34 |
+| Claude Haiku 5.5 | 125/125 (100%) · $0.09 | 115/125 (92%) · $0.14 | 101/125 (81%) · $0.12 | not supported¹ | 105/125 (84%) · $0.08 |
+| GPT-6.2 Sol | 110/125 (88%) · $2.29 | 115/125 (92%) · $1.73 | can't be recorded¹ | can't be recorded¹ | 111/125 (89%) · $2.48 |
+| Gemini 4 Hydrogen | 125/125 (100%) · $2.06 | 117/125 (94%) · $2.82 | 110/125 (88%) · $4.87 | 110/125 (88%) · $2.34 | 108/125 (86%) · $2.28 |
+| GLM 5.3 | 123/125 (98%) · $0.91 | 113/125 (90%) · $2.64 | 104/125 (83%) · $4.24 | 107/125 (86%) · $2.70 | 110/125 (88%) · $1.43 |
+| DeepSeek V4 Pro | 125/125 (100%) · $0.59 | 108/125 (86%) · $1.54 | 104/125 (83%) · $1.69 | 108/125 (86%) · $1.94 | 109/125 (87%) · $1.02 |
+| Kimi K3.1 Pro | 124/125 (99%) · $1.50 | 117/125 (94%) · $2.38 | 105/125 (84%) · $4.45 | 110/125 (88%) · $2.36 | 110/125 (88%) · $2.21 |
+| Nemotron 3.5 Super | 123/125 (98%) · $0.19 | 89/125 (71%) · $0.42 | 104/125 (83%) · $1.32 | 109/125 (87%) · $1.48 | 101/125 (81%) · $0.57 |
+| Qwen 3.8 27B | 122/125 (98%) · $0.54 | 115/125 (92%) · $1.75 | 107/125 (86%) · $2.36 | 108/125 (86%) · $1.70 | 110/125 (88%) · $1.32 |
+| gpt-oss-120b | 102/125 (82%) · $0.05 | 92/125 (74%) · $0.13 | 99/125 (79%) · $0.22 | 105/125 (84%) · $0.11 | 98/125 (78%) · $0.04 |
+| gpt-oss-20b | 101/125 (81%) · $0.03 | 71/125 (57%) · $0.10 | 77/125 (62%) · $0.08 | 100/125 (80%) · $0.11 | 107/125 (86%) · $0.03 |
+| qwen3.5-9b | 96/125 (77%) · $0.18 | 70/125 (56%) · $1.23 | 29/125 (23%) · $0.59² | stopped¹ | 97/125 (78%) · $0.27 |
+
+- ¹ nanobot on Claude Haiku 5.5: nanobot 0.4.2 sends `temperature`, which Claude Haiku 5.5 refuses. Fixed on its main branch, not yet released.
+- ¹ OpenClaw on GPT-6.2 Sol: OpenClaw sends a ChatGPT sign-in only to `https://chatgpt.com`, and by default hands those turns to the Codex app-server rather than its own loop.
+- ¹ nanobot on GPT-6.2 Sol: nanobot sends a ChatGPT sign-in only to a hard-coded `https://chatgpt.com` address, so its calls cannot pass through the recording proxy.
+- ¹ nanobot on qwen3.5-9b: stopped after 24 of 125 runs: on the long-file tasks it made 149 and 210 model calls, $1.58 and $2.14 a run, and failed both, so the full arm would have cost over $30. The 24 runs are in `nanobot.qwen3.5-9b.stopped-looping.jsonl`.
+- ² OpenClaw on qwen3.5-9b: 80 of the 125 runs ended in OpenClaw's own error (`agent database integrity gate … reason=file-mismatch`) after 2 to 17 model calls, and an errored run scores 0. The same error ends 0 to 16 of its 125 runs on every other model.
 
 With 125 runs an arm, a gap of a few runs is noise: the 95% intervals are in
 [`evals/harness/summary.json`](https://github.com/blivius/dispach/blob/main/evals/harness/summary.json).
@@ -39,30 +48,92 @@ on every trial (pass^k): what a user who repeats a task cares about, beside the 
 
 | Model | Native | Native all 5 | NLT | NLT all 5 |
 | --- | --- | --- | --- | --- |
-| Claude Opus 5.5 | 125/125 (100%) | 25/25 | 125/125 (100%) | 25/25 |
-| Claude Sonnet 5.5 | 125/125 (100%) | 25/25 | 124/125 (99%) | 24/25 |
-| Claude Haiku 5.5 | 124/125 (99%) | 24/25 | 124/125 (99%) | 24/25 |
-| GPT-6.1 Sol | 125/125 (100%) | 25/25 | 125/125 (100%) | 25/25 |
-| GPT-6 Luna | 114/125 (91%) | 20/25 | 85/125 (68%) | 9/25 |
-| Gemini 4 Argon | 119/125 (95%) | 23/25 | 118/125 (94%) | 22/25 |
-| Gemini 3.8 Flash | 125/125 (100%) | 25/25 | 119/125 (95%) | 22/25 |
-| Grok 4.7 | 124/125 (99%) | 24/25 | 62/125 (50%) | 4/25 |
-| GLM 5.3 | 125/125 (100%) | 25/25 | 119/125 (95%) | 20/25 |
+| Claude Opus 5.5 | 122/125 (98%) | 24/25 | 124/125 (99%) | 24/25 |
+| Claude Sonnet 5.5 | 125/125 (100%) | 25/25 | 125/125 (100%) | 25/25 |
+| Claude Haiku 5.5 | 125/125 (100%) | 25/25 | 123/125 (98%) | 23/25 |
+| GPT-6.2 Sol | 110/125 (88%) | 21/25 | 118/125 (94%) | 22/25 |
+| GPT-6.1 Terra | 122/125 (98%) | 23/25 | 124/125 (99%) | 24/25 |
+| GPT-6 Luna | 116/125 (93%) | 20/25 | 61/125 (49%) | 5/25 |
+| Gemini 4 Hydrogen | 125/125 (100%) | 25/25 | 123/125 (98%) | 23/25 |
+| Gemini 3.5 Flash-Lite | 103/125 (82%) | 17/25 | 98/125 (78%) | 16/25 |
+| GLM 5.3 | 123/125 (98%) | 23/25 | 119/125 (95%) | 20/25 |
 | DeepSeek V4 Pro | 125/125 (100%) | 25/25 | 124/125 (99%) | 24/25 |
-| Kimi K3 | 115/125 (92%) | 19/25 | 71/125 (57%) | 6/25 |
-| Gemma 4 26B-A4B | 112/125 (90%) | 18/25 | 75/125 (60%) | 10/25 |
-| qwen3.5-9b | 104/125 (83%) | 13/25 | paused at 45/52 | paused |
-| gpt-oss-20b | 97/125 (78%) | 12/25 | 89/125 (71%) | 11/25 |
+| DeepSeek V4.1 Flash | 125/125 (100%) | 25/25 | 123/125 (98%) | 23/25 |
+| Kimi K3.1 Pro | 124/125 (99%) | 24/25 | 112/125 (90%) | 15/25 |
+| Kimi K3 | 119/125 (95%) | 21/25 | 71/125 (57%) | 9/25 |
+| MiniMax M3.1 Flash | 118/125 (94%) | 21/25 | 110/125 (88%) | 15/25 |
+| Mistral Large 4 | 124/125 (99%) | 24/25 | 123/125 (98%) | 23/25 |
+| Llama 4 Maverick | 32/125 (26%) | 5/25 | 99/125 (79%) | 15/25 |
+| Nemotron 3 Ultra | 113/125 (90%) | 18/25 | 114/125 (91%) | 20/25 |
+| Nemotron 3.5 Super | 123/125 (98%) | 24/25 | 116/125 (93%) | 19/25 |
+| Nemotron 3.5 Lightning | 93/125 (74%) | 13/25 | 66/125 (53%) | 7/25 |
+| Qwen 3.8 27B | 122/125 (98%) | 22/25 | 122/125 (98%) | 22/25 |
+| Gemma 4 31B | 109/125 (87%) | 21/25 | 103/125 (82%) | 18/25 |
+| Gemma 4 26B-A4B | 114/125 (91%) | 20/25 | 94/125 (75%) | 13/25 |
+| Granite 4.2 8B | 103/125 (82%) | 17/25 | 103/125 (82%) | 16/25 |
+| gpt-oss-120b | 102/125 (82%) | 20/25 | 108/125 (86%) | 20/25 |
+| gpt-oss-20b | 101/125 (81%) | 12/25 | 95/125 (76%) | 10/25 |
+| qwen3.5-9b | 96/125 (77%) | 12/25 | 99/125 (79%) | 13/25 |
 
-## How it is run
+## How it is run, and how to check it
 
-- **Tasks:** single calls, chains, recall across turns, abstention, recovery from injected tool failures,
-  and long files ([`scripts/bench/tasks.ts`](https://github.com/blivius/dispach/blob/main/scripts/bench/tasks.ts)).
-- **Isolation:** every harness runs in its own container, its state restored before every attempt.
-- **Scoring:** a run that errors scores 0. A run the provider rate-limited is re-run, not scored.
-- **Limits:** one benchmark of our own design, each harness on its own defaults. Where Dispach loses,
-  and why, is written up in the
-  [benchmark README](https://github.com/blivius/dispach/blob/main/evals/harness/README.md).
+A benchmark written by the team it ranks first is worth what can be checked. Everything below can be.
+
+- **Same conditions for every harness.** One tool server with eight tools
+  ([`tools-server.ts`](https://github.com/blivius/dispach/blob/main/scripts/bench/tools-server.ts)). Each model pinned
+  to one provider with fallbacks off, reached through the same recording proxy by every harness.
+- **Each harness set up as its docs say.** A released version (in the table's header), configured with its own
+  `init` and settings, on its own defaults
+  ([`adapters.ts`](https://github.com/blivius/dispach/blob/main/scripts/bench/adapters.ts)).
+- **Isolation:** every harness, Dispach included, runs in its own container, its state restored before every attempt.
+- **Graded on the outcome.** A task passes on what the tools were left holding (a file written, a value
+  stored, a message sent), never on the reply's wording. Each task carries one trace that passes, which the
+  tests replay through the real grader, and an empty reply fails every task
+  ([`tasks.ts`](https://github.com/blivius/dispach/blob/main/scripts/bench/tasks.ts)).
+- **Tasks:** single calls, chains, recall across turns, abstention, recovery from injected tool failures, and long files.
+- **Repeats and noise.** Five trials of each task, 125 runs an arm, Wilson 95% intervals. Dispach counts as ahead on a
+  model only when the low end of its interval is above the high end of every rival's; anything closer is a tie.
+- **Scoring:** a run that errors scores 0 and stays in the denominator. A run the provider rate-limited is re-run, not
+  scored. An arm that could not be run, or was stopped, is shown with its reason, never as 0%.
+- **Everything is committed:** every run, with its reply, tokens and cost, under
+  [`evals/harness/runs/`](https://github.com/blivius/dispach/tree/main/evals/harness/runs).
+  A result that looks wrong can be
+  [disputed](https://github.com/blivius/dispach/issues/new?template=benchmark.yml), pointing at the row or the setup line.
+
+**What it does not show.** It is one benchmark of our own design, 25 tasks, each harness on its defaults; a rival
+tuned by its own authors may do better. Frontier models pass nearly every task, so where Dispach is near the
+ceiling the suite can show that it is not behind, not how far ahead it is. Where Dispach loses, and why, is in the
+[benchmark README](https://github.com/blivius/dispach/blob/main/evals/harness/README.md).
+
+## Why we benchmark this way, and what comes next
+
+**The question.** If you are putting an agent inside your product, the model is only part of it. The harness around
+the model decides what the model sees, how its tool calls are read, what happens when a tool fails and what gets
+resent every step. So with the model held fixed, a different harness passes a different share of the same tasks at
+a different cost. That is the one thing this page measures, and why every harness here gets the same model, through
+the same route, on the same tools.
+
+**The rules we hold to.**
+
+1. Compare harnesses, not models: one model per row, reached the same way by every harness.
+2. Rivals on their latest release, set up the way their own docs say. We do not tune them, and we do not tune Dispach
+   for the tasks: it runs what `init` writes.
+3. Grade what was done, not what was said.
+4. Publish every row, losses included. A cell we could not measure says why, and an arm we stopped stays in the files.
+5. Measure again when the loop changes, and move rivals to their new release when the table is refreshed.
+
+**What our own suite cannot show, and how we plan to close it.** None of this is run yet; it is the order we
+intend to do it in.
+
+- **Harder tasks.** Frontier models pass nearly everything here, so the suite cannot rank them. The next tasks
+  are longer and less forgiving.
+- **Someone else's benchmark.** A suite we wrote is easy to doubt. [Harness-Bench](https://arxiv.org/abs/2605.27922)
+  already scores OpenClaw, Hermes, nanobot and ZeroClaw, and [τ²-bench](https://github.com/sierra-research/tau2-bench)
+  measures an agent following a policy while it talks to a simulated customer, which is the job Dispach is built
+  for. We would add Dispach as one more row on their tasks and graders, and send the adapter upstream so its
+  authors can review it. Coding benchmarks such as Claw-SWE-Bench come after Dispach has a coding mode.
+- **Many agents on one machine.** A product with many users runs many agents. How many one container holds, and
+  how they behave under load, is a separate benchmark, run against a mock model so it costs nothing to repeat.
 
 ## Iterate tasks
 

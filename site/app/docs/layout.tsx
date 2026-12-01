@@ -1,27 +1,35 @@
-import { DocsLayout } from "fumadocs-ui/layouts/docs"
-import Link from "next/link"
+import { DocsLayout } from "fumadocs-ui/layouts/notebook"
 import { evidence } from "@/lib/evidence"
 import { baseOptions } from "@/lib/layout.shared"
+import { docsRoute } from "@/lib/shared"
 import { tree } from "@/lib/tree"
 
+/**
+ * The notebook layout: a full-width top bar holding the logo, the four sections as tabs, search,
+ * the site's own links and GitHub, with the section's sidebar below it. The sections are the tree's
+ * root folders, so the tabs come from the same SUMMARY.md files as the sidebar.
+ */
 export default function Layout({ children }: LayoutProps<"/docs">) {
+    const base = baseOptions()
     return (
         <DocsLayout
             tree={tree}
-            {...baseOptions()}
-            sidebar={{
-                banner: (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-fd-border bg-fd-card/70 px-3 py-2 text-xs text-fd-muted-foreground">
-                        <span className="flex min-w-0 items-center gap-2 truncate">
-                            <span className="font-mono text-fd-foreground">
-                                v{evidence.version}
-                            </span>
-                            <span className="border-l border-fd-border pl-2">Apache-2.0</span>
-                        </span>
-                        <Link href="/" className="shrink-0 text-term-accent hover:underline">
-                            Home
-                        </Link>
-                    </div>
+            {...base}
+            // The section tabs already lead to the docs and the reference.
+            links={base.links?.filter(
+                (link) =>
+                    !("url" in link) ||
+                    !link.url?.startsWith(docsRoute) ||
+                    link.text === "Benchmarks",
+            )}
+            tabMode="navbar"
+            nav={{
+                ...base.nav,
+                mode: "top",
+                children: (
+                    <span className="ms-2 hidden rounded-md border border-fd-border px-1.5 py-0.5 font-mono text-[11px] text-fd-muted-foreground md:inline">
+                        v{evidence.version}
+                    </span>
                 ),
             }}
         >

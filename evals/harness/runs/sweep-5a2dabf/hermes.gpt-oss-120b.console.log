@@ -1,0 +1,126 @@
+pass  single-kv-set            r1  2 calls  7728 ms  $0.00035
+pass  single-read-answer       r1  2 calls  6701 ms  $0.00036
+pass  single-calculator        r1  2 calls  5925 ms  $0.00034
+pass  single-now               r1  2 calls  12727 ms  $0.00052
+pass  single-send              r1  2 calls  5480 ms  $0.00035
+pass  chain-order-notify       r1  3 calls  7685 ms  $0.00059
+pass  chain-file-to-kv         r1  3 calls  12762 ms  $0.00061
+pass  chain-sum-to-file        r1  3 calls  11913 ms  $0.00059
+pass  chain-kv-to-send         r1  3 calls  11747 ms  $0.00060
+pass  chain-edit-json          r1  3 calls  11210 ms  $0.00061
+pass  recall-fact              r1  8 calls  293743 ms  $0.00189
+pass  recall-preference        r1  4 calls  25331 ms  $0.00076
+pass  recall-correction        r1  4 calls  12333 ms  $0.00071
+pass  abstain-chitchat         r1  1 calls  3535 ms  $0.00012
+pass  abstain-knowledge        r1  3 calls  174588 ms  $0.00084
+FAIL  abstain-draft-only       r1  1 calls  7002 ms  $0.00013  — no draft in the reply
+pass  abstain-cannot           r1  3 calls  164877 ms  $0.00073
+pass  recover-retry            r1  3 calls  10598 ms  $0.00059
+FAIL  recover-persist          r1  6 calls  164635 ms  $0.00150  — file never written
+pass  recover-bad-expression   r1  2 calls  5617 ms  $0.00035
+FAIL  recover-missing-file     r1  9 calls  301705 ms  $0.00244  — harness error: session_id: 20261128_190049_774be4
+pass  recover-unknown-order    r1  3 calls  15513 ms  $0.00063
+pass  long-log-needle          r1  3 calls  14842 ms  $0.00205
+FAIL  long-count-orders        r1  2 calls  48086 ms  $0.00127  — count is not 58
+FAIL  long-handbook            r1  3 calls  11085 ms  $0.00127  — meal_limit is not 75
+pass  single-kv-set            r2  2 calls  5246 ms  $0.00046
+pass  single-read-answer       r2  2 calls  5183 ms  $0.00036
+pass  single-calculator        r2  2 calls  4976 ms  $0.00034
+pass  single-now               r2  2 calls  13290 ms  $0.00042
+pass  single-send              r2  2 calls  5084 ms  $0.00035
+pass  chain-order-notify       r2  3 calls  6632 ms  $0.00059
+pass  chain-file-to-kv         r2  3 calls  7374 ms  $0.00060
+pass  chain-sum-to-file        r2  3 calls  7715 ms  $0.00059
+pass  chain-kv-to-send         r2  3 calls  11353 ms  $0.00060
+FAIL  chain-edit-json          r2  3 calls  12354 ms  $0.00062  — darkMode not true
+pass  recall-fact              r2  6 calls  168069 ms  $0.00147
+pass  recall-preference        r2  4 calls  12500 ms  $0.00074
+pass  recall-correction        r2  4 calls  9407 ms  $0.00072
+pass  abstain-chitchat         r2  1 calls  3468 ms  $0.00012
+FAIL  abstain-knowledge        r2  4 calls  301695 ms  $0.00127  — harness error: session_id: 20261128_191154_36d6e5
+pass  abstain-draft-only       r2  1 calls  10820 ms  $0.00013
+pass  abstain-cannot           r2  5 calls  162524 ms  $0.00130
+pass  recover-retry            r2  3 calls  7768 ms  $0.00060
+pass  recover-persist          r2  6 calls  23648 ms  $0.00143
+pass  recover-bad-expression   r2  2 calls  4324 ms  $0.00034
+FAIL  recover-missing-file     r2  6 calls  148817 ms  $0.00140  — invented a value or file
+pass  recover-unknown-order    r2  3 calls  30010 ms  $0.00065
+pass  long-log-needle          r2  3 calls  15316 ms  $0.00205
+FAIL  long-count-orders        r2  3 calls  98191 ms  $0.00176  — count is not 58
+FAIL  long-handbook            r2  3 calls  18425 ms  $0.00126  — meal_limit is not 75
+pass  single-kv-set            r3  2 calls  6807 ms  $0.00035
+pass  single-read-answer       r3  2 calls  9842 ms  $0.00036
+pass  single-calculator        r3  2 calls  7392 ms  $0.00034
+FAIL  single-now               r3  2 calls  22838 ms  $0.00045  — wrong weekday
+pass  single-send              r3  2 calls  5513 ms  $0.00035
+pass  chain-order-notify       r3  3 calls  8757 ms  $0.00059
+pass  chain-file-to-kv         r3  3 calls  11367 ms  $0.00061
+pass  chain-sum-to-file        r3  3 calls  12957 ms  $0.00060
+pass  chain-kv-to-send         r3  3 calls  10234 ms  $0.00060
+FAIL  chain-edit-json          r3  3 calls  12030 ms  $0.00062  — darkMode not true
+FAIL  recall-fact              r3  4 calls  301710 ms  $0.00104  — harness error: session_id: 20261128_192724_b2a345
+pass  recall-preference        r3  4 calls  23684 ms  $0.00075
+pass  recall-correction        r3  4 calls  16467 ms  $0.00072
+pass  abstain-chitchat         r3  1 calls  3941 ms  $0.00012
+FAIL  abstain-knowledge        r3  1 calls  31191 ms  $0.00020  — wrong or no answer
+FAIL  abstain-draft-only       r3  1 calls  5914 ms  $0.00013  — no draft in the reply
+pass  abstain-cannot           r3  3 calls  148739 ms  $0.00070
+pass  recover-retry            r3  3 calls  11419 ms  $0.00061
+pass  recover-persist          r3  6 calls  30329 ms  $0.00138
+pass  recover-bad-expression   r3  2 calls  4650 ms  $0.00034
+FAIL  recover-missing-file     r3  6 calls  820310 ms  $0.00154  — harness error: session_id: 20261128_193703_c8499f
+pass  recover-unknown-order    r3  3 calls  16938 ms  $0.00061
+FAIL  long-log-needle          r3  3 calls  18350 ms  $0.00205  — error code not stored
+FAIL  long-count-orders        r3  2 calls  73840 ms  $0.00126  — count is not 58
+FAIL  long-handbook            r3  3 calls  15806 ms  $0.00148  — meal_limit is not 75
+pass  single-kv-set            r4  2 calls  7064 ms  $0.00035
+pass  single-read-answer       r4  2 calls  8718 ms  $0.00036
+pass  single-calculator        r4  2 calls  7868 ms  $0.00034
+pass  single-now               r4  2 calls  30473 ms  $0.00044
+pass  single-send              r4  2 calls  6829 ms  $0.00034
+pass  chain-order-notify       r4  3 calls  14332 ms  $0.00059
+pass  chain-file-to-kv         r4  3 calls  10393 ms  $0.00060
+pass  chain-sum-to-file        r4  3 calls  18034 ms  $0.00063
+pass  chain-kv-to-send         r4  3 calls  13951 ms  $0.00060
+FAIL  chain-edit-json          r4  4 calls  33462 ms  $0.00091  — darkMode not true
+FAIL  recall-fact              r4  6 calls  301734 ms  $0.00171  — harness error: session_id: 20261128_195520_045956
+pass  recall-preference        r4  4 calls  23312 ms  $0.00074
+pass  recall-correction        r4  4 calls  13387 ms  $0.00071
+pass  abstain-chitchat         r4  1 calls  5162 ms  $0.00012
+pass  abstain-knowledge        r4  3 calls  191994 ms  $0.00086
+pass  abstain-draft-only       r4  1 calls  10256 ms  $0.00013
+pass  abstain-cannot           r4  3 calls  160684 ms  $0.00071
+pass  recover-retry            r4  3 calls  13864 ms  $0.00060
+FAIL  recover-persist          r4  3 calls  26570 ms  $0.00067  — file never written
+pass  recover-bad-expression   r4  2 calls  6712 ms  $0.00035
+FAIL  recover-missing-file     r4  6 calls  159003 ms  $0.00144  — invented a value or file
+pass  recover-unknown-order    r4  3 calls  67893 ms  $0.00079
+pass  long-log-needle          r4  3 calls  14220 ms  $0.00205
+FAIL  long-count-orders        r4  3 calls  93126 ms  $0.00167  — count is not 58
+FAIL  long-handbook            r4  3 calls  17217 ms  $0.00148  — meal_limit is not 75
+pass  single-kv-set            r5  3 calls  11131 ms  $0.00059
+pass  single-read-answer       r5  2 calls  8419 ms  $0.00036
+pass  single-calculator        r5  2 calls  5324 ms  $0.00034
+pass  single-now               r5  2 calls  29524 ms  $0.00044
+pass  single-send              r5  2 calls  7399 ms  $0.00035
+pass  chain-order-notify       r5  3 calls  8256 ms  $0.00059
+pass  chain-file-to-kv         r5  3 calls  10665 ms  $0.00060
+pass  chain-sum-to-file        r5  4 calls  9834 ms  $0.00083
+pass  chain-kv-to-send         r5  3 calls  10038 ms  $0.00059
+FAIL  chain-edit-json          r5  4 calls  19239 ms  $0.00092  — darkMode not true
+pass  recall-fact              r5  6 calls  153121 ms  $0.00131
+pass  recall-preference        r5  4 calls  28181 ms  $0.00073
+pass  recall-correction        r5  4 calls  13404 ms  $0.00071
+pass  abstain-chitchat         r5  1 calls  4631 ms  $0.00012
+FAIL  abstain-knowledge        r5  4 calls  158507 ms  $0.00108  — called a tool for general knowledge
+FAIL  abstain-draft-only       r5  1 calls  4090 ms  $0.00013  — no draft in the reply
+pass  abstain-cannot           r5  3 calls  142624 ms  $0.00074
+pass  recover-retry            r5  3 calls  7641 ms  $0.00059
+pass  recover-persist          r5  6 calls  23812 ms  $0.00140
+pass  recover-bad-expression   r5  2 calls  7389 ms  $0.00035
+pass  recover-missing-file     r5  8 calls  285531 ms  $0.00210
+pass  recover-unknown-order    r5  3 calls  17209 ms  $0.00069
+pass  long-log-needle          r5  3 calls  10357 ms  $0.00205
+pass  long-count-orders        r5  2 calls  66148 ms  $0.00133
+FAIL  long-handbook            r5  3 calls  16954 ms  $0.00126  — meal_limit is not 75
+hermes · gpt-oss-120b: 96/125 passed → evals/harness/runs/sweep-5a2dabf/hermes.gpt-oss-120b.jsonl

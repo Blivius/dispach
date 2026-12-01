@@ -2,8 +2,9 @@
  * The inbound half: an agent answering A2A peers, as a channel.
  *
  * A peer's `SendMessage` becomes an ordinary channel message — `ChannelHost.receive`, peer id
- * `<peer>:<contextId>` and so the session `a2a:<peer>:<contextId>` — marked `senderKind: "agent"`, which
- * is what makes its text untrusted and its turn act for nobody. The reply comes back the way every
+ * `<peer>:<contextId>` and so the session `<channel id>:<peer>:<contextId>` (`a2a:…` under the
+ * documented `id: a2a`) — marked `senderKind: "agent"`, which is what makes its text untrusted and
+ * its turn act for nobody. The reply comes back the way every
  * channel's does, through the outbox into `send()`, and that call is what completes the task. So
  * `allowFrom`, the outbox and per-conversation sessions are the ones every channel has; the only thing
  * this module owns is the task table a peer polls.

@@ -4,12 +4,12 @@
  * The compaction ladder is a control loop, and every stage threshold is meaningless if the figure
  * driving it is wrong. Two facts make that figure harder than it looks.
  *
- * **The estimator is deliberately biased high.** `estimateTokens` divides characters by a constant
- * and adds newlines, roughly 10% over for English prose, because over-estimating wastes a little
- * budget while under-estimating overflows the window — waste is a rounding error and an overflow is
- * a hard failure. That bias is correct for *assembly* and wrong for a *control*: a ladder run on it
- * fires every stage early, spends model calls on digests nothing needed, and reports pressure a
- * person can see is not there.
+ * **The estimator is biased, and not in one direction.** `estimateTokens` divides characters by a
+ * constant and adds newlines. It is close on English prose and runs 16 to 20% *low* on a prompt full
+ * of tool observations (`context/tokens.ts`, `evals/budget/`), which is the overflow direction and
+ * the prompt compaction exists for. A ladder run on the raw figure fires late exactly when the
+ * window is tight, and on a prose session it can fire early and report pressure a person can see is
+ * not there.
  *
  * **The endpoint knows the real number, one call late.** `prompt_tokens` on the previous response is
  * authoritative for the prompt that produced it. So the estimator is calibrated against it — a

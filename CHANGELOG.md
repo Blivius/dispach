@@ -2,7 +2,44 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Sign in with ChatGPT: `auth chatgpt login` signs in through the browser, and a role with `api: openai-responses` and `options: { auth: chatgpt }` then spends your ChatGPT plan instead of an API key. Only your own turns, and only on this machine (`run`, or `serve` bound to loopback); anything else, or a plan at its limit, moves to the role's fallbacks. The console's models page has a Continue with ChatGPT button. `openai-responses` also takes an ordinary OpenAI key.
+- Registry rows for hosted Nemotron 3.5 Lightning and Super, Nemotron 3 Ultra, gpt-oss, Kimi K3, Qwen 3.8, Granite 4, Mistral Large 4, DeepSeek V4.1 Flash, MiniMax M3, Llama 4 and Gemma 4. Before, each fell to the 8,192-token default, which `init`'s own reserve does not fit.
+- `tools.groups`: pinned tools kept out of the request until a conversation needs them. A group loads when the person's message mentions one of its keywords and stays loaded for the session; `tools_load` loads one the keywords missed, from the next step of the same turn, and a reply that says it has nothing, without having looked, while a set is unloaded is nudged once to load it and look. Schedules, subagents, handoffs, peer asks and a turn with an explicit allowlist get every tool.
+- `file_write` takes `append: true`, which adds to the end of a file instead of replacing it. A file too long for one reply is written in parts; before, a write cut off by the output limit was told to split the work and had no way to add the second part.
+- WhatsApp groups. List a group's JID in the channel's `groups` and the agent answers there when someone @mentions it or replies to one of its messages; `allowFrom` still applies to the member. A group turn reads shared memory only and cannot write private notes, keeps the group as one session under any `sessions.scope`, and tells the model who spoke. Mentioning the agent in an unlisted group reports `whatsapp_group_not_allowed` with the line to add.
+- The manifest schema describes every `agent.yaml` field, and the manifest field reference on the docs site is generated from it.
+- The OpenAPI document lists each route's capability, request examples, schedule bodies and descriptions, and only the query parameters a route reads.
+
+### Changed
+
+- A role's `fallbacks` take over at once when the account cannot pay: a 402 from any provider, or Anthropic's "credit balance is too low" 400 or `enforced_spend_limit_reached` 429. Before, the 400 and the 402 ended the turn and the spend-cap 429 was retried until the attempts ran out. None of these is retried, and `anthropic-messages` reports them as `model_out_of_credit` with a hint naming the key's variable. A 403 still stops the chain.
+- **Breaking** for a proxy that answers 402 as its budget stop: the role's fallback now runs. Answer 403 to stop the chain instead.
+
+### Fixed
+
+- A scoped key with `admin` mints, lists and revokes only keys within its own scope. Before, a key narrowed to one agent could mint an unscoped key, list every credential and revoke the operator's own. A wider request is refused with `key_scope_exceeds_caller` (403), and a key outside the caller's scope reads as not found.
+- The WebSocket checks what HTTP checks. A key without `chat` could start or stop a turn over the socket, a stop frame could abort any turn in the process by id, and on a `channel-peer` agent a key scoped to one session prefix could write into another. Each is refused now, and a turn or session out of scope reads as not found.
+- Hints name the real webhook variable, and the WebSocket subprotocol comes from the brand.
+- WhatsApp pairs again. WhatsApp began refusing the Web version built into Baileys 7.0.0-rc14 with a 405 before any QR, so every new pairing ended in `Connection Failure`. Each connect now asks web.whatsapp.com for the current version and falls back to the built-in one if that takes over five seconds or fails. A 405 is reported as WhatsApp refusing the client's Web version.
+- A tool call the output limit cut off no longer breaks the session on Anthropic's OpenAI-compatible endpoint. Its unfinished arguments went back in the next request as they were, the endpoint refused it with a 400 (`Failed to parse JSON`), and so did every later turn of that conversation. They are now sent as `{"raw": …}`; readable arguments go out unchanged.
+- A Telegram group, a Slack channel or group DM, and a Teams group chat or channel are now read as group turns, like a WhatsApp group: shared memory only, no private writes, the conversation kept as its own session under any `sessions.scope`, and the speaker named to the model. Before, the owner mentioning the agent there could have their private notes recalled in front of everyone, and under `sessions.scope: owner` the channel joined their personal conversation.
+- A request also marks two cache points in the history: the end of the history and the end of the turn before the last. Before, only the static prefix and the skill were marked, so nothing in the conversation was a prefix the next turn could read from a provider's cache (Haiku 5.5: session cost −52%, `evals/history-cache`). The prompt is unchanged. On Nova, no cache point is placed in a message that carries a tool result.
+- Gemini on Google's own OpenAI-compatible endpoint sees the whole prompt. That endpoint keeps only the last system message, so an agent there ran on its configuration block alone: no soul, and under `nlt` no tool protocol, with nothing failing. Each run of system messages is now sent to it as one.
+- Gemini on Google's own OpenAI-compatible endpoint runs tool loops. Google attaches a `thought_signature` to each tool call and refuses the next step without it (a 400); chat-completions now sends a call's `extra_content` back with it. Through OpenRouter this already worked.
+- The terminal says when a role's fallback answered, on both the rich and `--plain` paths. The status bar names the configured model, so a reply from the fallback read as the primary's.
+- Under `dialect: nlt`, a call wrapped in a start/end marker (`<##action_start##>`) or written as fields and `END` with no `ACTION:` line gets a repair. Both were delivered as the reply.
+- Under `dialect: nlt`, a structured tool call the endpoint sends anyway (Mistral's API, one gpt-oss provider) runs as the call it is. Before, the turn ended as an empty reply with exit 0 (Mistral Large 4: 18 → 123 of 125, `evals/harness`).
+- `openai-responses` puts a line between two text parts of one reply, and reads an in-stream error's code from `error.code`. Before, the parts ran together and the code read as unknown.
+- `deepseek-flash`, the name DeepSeek's API serves V4.1-Flash under, has its own registry row: a reasoning model with a 1,048,576-token window. It matched the generic `deepseek*` row before (65,536, no reasoning). `deepseek-v4-pro`'s window is 1,048,576, the endpoint's published figure, up from a 393,216 floor.
+- A connection that closes partway through a reply is `model_stream_interrupted`, with a hint saying it is the endpoint or the network. On chat-completions it was a bare `turn_failed: terminated` whose hint called it a bug; on the other two transports it read as an unreachable endpoint.
+
+### Upgrading from 0.2.14
+
+- No manifest change is needed, and the store schema is unchanged (35): 0.2.14 still boots on a volume 0.3.0 has run on.
+- A proxy that stops an agent's spending with a 402 should answer 403 instead, or the role's fallback runs.
+- An agent in a Telegram group, a Slack channel or a Teams group chat no longer recalls or writes private notes there. A note that should be shared belongs in shared memory.
 
 ## 0.2.14 — 2026-11-26
 
@@ -241,7 +278,7 @@ Thanks to @LetMeSleep8h for #39, #40, #43, #44, #45 and #47.
 
 - Ahead of OpenClaw on all 11 benchmarked models, level with or ahead of Hermes on 8, and the cheapest of the three on 10 ([benchmarks](https://github.com/moeen-mahmud/dispach/blob/main/developer-docs/runtime/benchmarks.md)).
 - Pluggable model transports with Bedrock, MCP, subagents, a larger HTTP API for embedders, and secrets kept out of the agent's reach.
-- A 0.1.3 agent and store boot unchanged. Highlights and the upgrade path: [What's new in 0.2.0](https://github.com/moeen-mahmud/dispach/blob/main/developer-docs/runtime/whats-new-0-2-0.md).
+- A 0.1.3 agent and store boot unchanged. Highlights and the upgrade path: [What's new in 0.2.0](https://github.com/blivius/dispach/blob/v0.2.0/developer-docs/runtime/whats-new-0-2-0.md).
 
 Every change since 0.1.3, consolidated from the 0.2.0 pre-releases listed below. Rooms, stand-ins and team memory ship as experimental, API-only.
 

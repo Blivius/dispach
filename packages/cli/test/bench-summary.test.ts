@@ -1,15 +1,21 @@
 import { describe, expect, test } from "bun:test"
 import { summarise } from "../../../scripts/bench/report.ts"
 import type { RunRow } from "../../../scripts/bench/run.ts"
-import { build, passK, readme } from "../../../scripts/bench/summary.ts"
+import { build, passK, readme, standing } from "../../../scripts/bench/summary.ts"
 
 describe("bench summary", () => {
     const summary = build()
 
     test("the README's table is replaced between its markers and nothing else moves", () => {
-        const text = "intro\n<!-- benchmark:start -->\nold table\n<!-- benchmark:end -->\noutro\n"
+        const strip =
+            "| <!-- benchmark:headline -->old<!-- /benchmark --> | <!-- benchmark:rivals -->old<!-- /benchmark --> |\n"
+        const text = `${strip}intro\n<!-- benchmark:start -->\nold table\n<!-- benchmark:end -->\noutro\n`
         const out = readme(text, summary)
-        expect(out.startsWith("intro\n<!-- benchmark:start -->\n| Model |")).toBe(true)
+        expect(out).toContain("<!-- benchmark:headline -->**Ahead on ")
+        expect(out).toContain(
+            "<!-- benchmark:rivals -->Against Hermes, OpenClaw, nanobot and ZeroClaw: same model, same tasks<!-- /benchmark -->",
+        )
+        expect(out).toContain("intro\n<!-- benchmark:start -->\n| Model |")
         expect(out.endsWith("\n<!-- benchmark:end -->\noutro\n")).toBe(true)
         expect(out).not.toContain("old table")
         // Running it twice changes nothing, which is what `--check` relies on.
@@ -17,13 +23,27 @@ describe("bench summary", () => {
     })
 
     test("a README without the markers is refused, never appended to", () => {
-        expect(() => readme("no markers here\n", summary)).toThrow(/benchmark:start/)
+        expect(() => readme("no markers here\n", summary)).toThrow(/benchmark:/)
     })
 
-    test("a paused arm is never published as a rate", () => {
+    test("standing: ahead only when every rival's interval is below, behind when any is above", () => {
+        const c = (low: number, high: number) => ({ low, high })
+        const fixture = {
+            ...summary,
+            models: [
+                { native: c(0.9, 0.98), hermes: c(0.7, 0.85), openclaw: c(0.6, 0.8) },
+                { native: c(0.9, 0.98), hermes: c(0.7, 0.85), openclaw: c(0.85, 0.95) },
+                { native: c(0.6, 0.7), hermes: c(0.75, 0.9) },
+                { native: c(0.9, 0.98) },
+            ],
+        } as unknown as Parameters<typeof standing>[0]
+        expect(standing(fixture)).toEqual({ models: 3, ahead: 1, tied: 1, behind: 1 })
+    })
+
+    test("qwen's NLT arm, paused at 52 runs until 2026-11-28, is published as a full rate", () => {
         const qwen = summary.models.find((m) => m.key === "qwen3.5-9b")
-        expect(qwen?.nlt?.paused).toBe(true)
-        expect(qwen?.native?.paused).toBeUndefined()
+        expect(qwen?.nlt?.paused).toBeUndefined()
+        expect(qwen?.nlt?.n).toBe(125)
     })
 
     test("pass^k: one task failed once in five counts as 24 of 25, throttled row excluded", () => {
@@ -58,8 +78,10 @@ describe("bench summary", () => {
 
     test("the published arms carry the pass^k the issue computed from the runs", () => {
         const byKey = new Map(summary.models.map((m) => [m.key, m]))
-        expect(byKey.get("gemini-4-argon")?.native?.passK).toEqual({ pass: 23, tasks: 25 })
-        expect(byKey.get("glm-5.3")?.native?.passK).toEqual({ pass: 25, tasks: 25 })
-        expect(byKey.get("kimi-k3")?.native?.passK).toEqual({ pass: 19, tasks: 25 })
+        // Counted from the run files with jq, independently of `passK`: tasks whose every
+        // trial passed, throttled trials left out (sweep-5a2dabf, 2026-11-28).
+        expect(byKey.get("gemini-4-hydrogen")?.native?.passK).toEqual({ pass: 25, tasks: 25 })
+        expect(byKey.get("glm-5.3")?.native?.passK).toEqual({ pass: 23, tasks: 25 })
+        expect(byKey.get("kimi-k3.1-pro")?.native?.passK).toEqual({ pass: 24, tasks: 25 })
     })
 })

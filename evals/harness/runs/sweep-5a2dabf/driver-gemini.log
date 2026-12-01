@@ -1,0 +1,14 @@
+15:16:48 start dispach-native gemini-3.5-flash-lite-direct
+15:17:28 PAUSE: the ChatGPT plan's usage limit answered during dispach-native gemini-3.5-flash-lite-direct; stopping
+15:17:28 done  dispach-native gemini-3.5-flash-lite-direct exit 143 rows 12/125
+15:17:28 paused for the plan's limit; rerun this driver later to resume
+15:18:53 start dispach-native gemini-3.5-flash-lite-direct
+15:37:24 done  dispach-native gemini-3.5-flash-lite-direct exit 0 rows 125/125
+15:37:24 start dispach-nlt gemini-3.5-flash-lite-direct
+15:43:24 PAUSE: the Gemini free tier's daily quota answered during dispach-nlt gemini-3.5-flash-lite-direct; stopping
+15:43:24 done  dispach-nlt gemini-3.5-flash-lite-direct exit 143 rows 67/125
+15:43:24 paused for the daily quota; rerun this driver later to resume
+15:46:19 start dispach-native gemini-4-hydrogen-direct
+15:48:19 PAUSE: the Gemini free tier's daily quota answered during dispach-native gemini-4-hydrogen-direct; stopping
+15:48:19 done  dispach-native gemini-4-hydrogen-direct exit 143 rows 2/125
+15:48:19 paused for the daily quota; rerun this driver later to resume

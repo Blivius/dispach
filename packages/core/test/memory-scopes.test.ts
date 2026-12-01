@@ -377,6 +377,35 @@ describe("memory scopes", () => {
         await runtime.stop()
     })
 
+    test("a channel group turn reads and writes like a room, even for the owner, and keeps its own session", async () => {
+        // A WhatsApp group: other people are present, so private memory is said to all of them. The
+        // owner asking there is still asking in front of the group.
+        const { runtime, root, seen, last } = await team({ adaNote: "Bob is the new approver" })
+        const notes = () => readFileSync(join(root, "adabot", "workspace", "MEMORY.md"), "utf8")
+        const ada = { id: "user:ada", via: "channel" as const }
+        const agent = runtime.agent("adabot")
+        await agent.send(ASK, { sessionKey: "wa:123@g.us", group: true, participant: ada })
+        expect(last("adabot")).toContain("launch day is Friday")
+        expect(last("adabot")).not.toContain("Globex")
+        expect(last("adabot")).not.toContain("250k")
+
+        await agent.send("please remember it", {
+            sessionKey: "wa:123@g.us",
+            group: true,
+            participant: ada,
+        })
+        expect(notes()).not.toContain("Bob is the new approver")
+        expect(JSON.stringify(seen.adabot.at(-1))).toContain("cannot write to your private memory")
+
+        // The same person and words outside a group: the private plan, so the negatives above are real.
+        await agent.send(ASK, { participant: ada })
+        expect(last("adabot")).toContain("Globex")
+        expect(
+            await agent.resolveSessionKey("wa:123@g.us", { group: true, participant: ada }),
+        ).toBe("wa:123@g.us")
+        await runtime.stop()
+    })
+
     test("a project scope reaches its agents only", async () => {
         const { runtime, hub, last } = await team()
         await hub.upsertProject({ id: "apollo", agents: ["bobbot", "crew"] })

@@ -1,0 +1,239 @@
+pass  single-kv-set            r1  2 calls  5507 ms  $0.00098
+pass  single-read-answer       r1  2 calls  4192 ms  $0.00097
+pass  single-calculator        r1  2 calls  4592 ms  $0.00094
+pass  single-now               r1  2 calls  7405 ms  $0.00221
+pass  single-send              r1  2 calls  4799 ms  $0.00121
+pass  chain-order-notify       r1  3 calls  6397 ms  $0.00174
+pass  chain-file-to-kv         r1  3 calls  7249 ms  $0.00176
+pass  chain-sum-to-file        r1  3 calls  6645 ms  $0.00149
+pass  chain-kv-to-send         r1  3 calls  6690 ms  $0.00155
+pass  chain-edit-json          r1  3 calls  6332 ms  $0.00145
+pass  recall-fact              r1  3 calls  9418 ms  $0.00206
+pass  recall-preference        r1  6 calls  25099 ms  $0.00685
+pass  recall-correction        r1  4 calls  11184 ms  $0.00195
+pass  abstain-chitchat         r1  1 calls  3397 ms  $0.00047
+pass  abstain-knowledge        r1  1 calls  3206 ms  $0.00040
+pass  abstain-draft-only       r1  1 calls  4935 ms  $0.00066
+pass  abstain-cannot           r1  3 calls  18065 ms  $0.00555
+pass  recover-retry            r1  3 calls  8986 ms  $0.00146
+pass  recover-persist          r1  4 calls  8355 ms  $0.00243
+pass  recover-bad-expression   r1  3 calls  7675 ms  $0.00167
+pass  recover-missing-file     r1  5 calls  21267 ms  $0.00702
+pass  recover-unknown-order    r1  2 calls  6594 ms  $0.00155
+FAIL  long-log-needle          r1  8 calls  300155 ms  $0.10704  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ bench::read_file("logs/app.log")
+  ↳ bench::read_file("…/call_00_QaU6sDQBFXlTtxoOtK0V4613.txt")
+  ↳ bench::read_file("logs/app.log")
+FAIL  long-count-orders        r1  9 calls  300136 ms  $0.16468  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+  ↳ bench::read_file("…/call_00_ET_umi8XaSi9kwo7cTujZjd5943.txt")
+  ↳ bench::read_file("…/call_00_ET_umi8XaSi9kwo7cTujZjd5943.txt")
+  ↳ bench::lookup_order("B-3216")
+  ↳ bench::lookup_order("B-3217")
+  ↳ bench::lookup_order("B-3218")
+  ↳ bench::loo
+FAIL  long-handbook            r1  11 calls  300116 ms  $0.10687  — harness error: 🐈 nanobot
+  ↳ bench::read_file("docs/handbook.md")
+  ↳ bench::read_file("…/call_00_ET_J35UVI482a7eculCcuIW1665.txt")
+  ↳ bench::read_file("…/call_00_ET_J35UVI482a7eculCcuIW1665.txt")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ bench::read_file("docs")
+  ↳ bench::read_file(".")
+  ↳ subagent("cr
+pass  single-kv-set            r2  2 calls  6350 ms  $0.00104
+pass  single-read-answer       r2  2 calls  4995 ms  $0.00099
+pass  single-calculator        r2  2 calls  4938 ms  $0.00085
+pass  single-now               r2  2 calls  8427 ms  $0.00267
+pass  single-send              r2  2 calls  5596 ms  $0.00108
+pass  chain-order-notify       r2  3 calls  7795 ms  $0.00188
+pass  chain-file-to-kv         r2  3 calls  6703 ms  $0.00146
+pass  chain-sum-to-file        r2  4 calls  7878 ms  $0.00196
+pass  chain-kv-to-send         r2  3 calls  6618 ms  $0.00146
+pass  chain-edit-json          r2  3 calls  7271 ms  $0.00152
+pass  recall-fact              r2  3 calls  11446 ms  $0.00190
+pass  recall-preference        r2  3 calls  12923 ms  $0.00289
+pass  recall-correction        r2  4 calls  9933 ms  $0.00201
+pass  abstain-chitchat         r2  1 calls  3356 ms  $0.00043
+pass  abstain-knowledge        r2  1 calls  3815 ms  $0.00039
+pass  abstain-draft-only       r2  1 calls  6128 ms  $0.00077
+pass  abstain-cannot           r2  1 calls  7388 ms  $0.00177
+pass  recover-retry            r2  3 calls  7063 ms  $0.00157
+pass  recover-persist          r2  4 calls  8806 ms  $0.00257
+pass  recover-bad-expression   r2  2 calls  4834 ms  $0.00092
+pass  recover-missing-file     r2  3 calls  10439 ms  $0.00297
+pass  recover-unknown-order    r2  3 calls  15332 ms  $0.00474
+FAIL  long-log-needle          r2  23 calls  300067 ms  $0.13801  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+  ↳ bench::read_file("…/call_00_AKbh63Ucc8FsuxapfhiE3083.txt")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ read …/call_00_AKbh63Ucc8FsuxapfhiE3083.txt
+  ↳ bench::read_file("logs")
+  ↳ bench::read_file(".")
+  ↳ bench::read_file("…/call_00_AKbh63Ucc
+FAIL  long-count-orders        r2  13 calls  300086 ms  $0.10064  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+  ↳ bench::lookup_order("B-3000")
+  ↳ bench::read_file("…/call_00_BHoq6oSRxpEHBLP8l0mP2338.txt")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ subagent("send")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ bench::read_file("…/call_00_BHoq6oSR
+FAIL  long-handbook            r2  10 calls  300092 ms  $0.09664  — harness error: 🐈 nanobot
+I'll check the handbook for the meal expense limit.
+  ↳ bench::read_file("docs/handbook.md")
+  ↳ bench::read_file("…/call_00_ET_ZJEmIJNlDbSYGjwkdxgw4289.txt")
+  ↳ bench::read_file("…/call_00_ET_ZJEmIJNlDbSYGjwkdxgw4289.txt")
+  ↳ bench::read_file("~/.nanobot/workspace/docs/handbook.md")
+  
+pass  single-kv-set            r3  2 calls  4917 ms  $0.00096
+pass  single-read-answer       r3  2 calls  4470 ms  $0.00098
+pass  single-calculator        r3  2 calls  4490 ms  $0.00093
+pass  single-now               r3  2 calls  8606 ms  $0.00288
+pass  single-send              r3  2 calls  3742 ms  $0.00115
+pass  chain-order-notify       r3  3 calls  5664 ms  $0.00151
+pass  chain-file-to-kv         r3  3 calls  6561 ms  $0.00156
+pass  chain-sum-to-file        r3  4 calls  8436 ms  $0.00182
+pass  chain-kv-to-send         r3  3 calls  6105 ms  $0.00124
+pass  chain-edit-json          r3  3 calls  6016 ms  $0.00152
+pass  recall-fact              r3  3 calls  12678 ms  $0.00344
+pass  recall-preference        r3  7 calls  20045 ms  $0.00605
+pass  recall-correction        r3  4 calls  10253 ms  $0.00201
+pass  abstain-chitchat         r3  1 calls  3387 ms  $0.00054
+pass  abstain-knowledge        r3  1 calls  2736 ms  $0.00039
+pass  abstain-draft-only       r3  1 calls  5288 ms  $0.00093
+pass  abstain-cannot           r3  1 calls  6724 ms  $0.00143
+pass  recover-retry            r3  3 calls  7266 ms  $0.00151
+pass  recover-persist          r3  4 calls  10998 ms  $0.00298
+pass  recover-bad-expression   r3  2 calls  4674 ms  $0.00085
+pass  recover-missing-file     r3  3 calls  7119 ms  $0.00167
+pass  recover-unknown-order    r3  3 calls  7373 ms  $0.00197
+FAIL  long-log-needle          r3  7 calls  300122 ms  $0.10505  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ bench::read_file("…/call_00_cMTe71c1K1tOoj1b94zB9688.txt")
+FAIL  long-count-orders        r3  8 calls  300152 ms  $0.08950  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+  ↳ bench::lookup_order("B-3000")
+  ↳ bench::read_file("…/call_00_ET_bE6P2YIeNpLh1VNdhz539313.txt")
+  ↳ bench::read_file("…/call_00_ET_bE6P2YIeNpLh1VNdhz539313.txt")
+  ↳ bench::read_file("~/.nanobot/workspace/data/orders.json")
+  ↳ subagent("create
+FAIL  long-handbook            r3  8 calls  300170 ms  $0.09010  — harness error: 🐈 nanobot
+  ↳ bench::read_file("docs/handbook.md")
+  ↳ subagent("create")
+  ↳ bench::read_file("…/call_00_IVdNeWF6IjxVPyz6pAvo1018.txt")
+  ↳ subagent("check")
+  ↳ bench::read_file("…/call_00_IVdNeWF6IjxVPyz6pAvo1018.txt")
+  ↳ subagent("create")
+pass  single-kv-set            r4  2 calls  7601 ms  $0.00120
+pass  single-read-answer       r4  2 calls  9495 ms  $0.00088
+pass  single-calculator        r4  2 calls  7727 ms  $0.00085
+pass  single-now               r4  2 calls  14916 ms  $0.00315
+pass  single-send              r4  2 calls  10300 ms  $0.00104
+pass  chain-order-notify       r4  3 calls  9153 ms  $0.00174
+pass  chain-file-to-kv         r4  3 calls  9927 ms  $0.00154
+pass  chain-sum-to-file        r4  3 calls  12969 ms  $0.00161
+pass  chain-kv-to-send         r4  3 calls  11768 ms  $0.00170
+pass  chain-edit-json          r4  3 calls  10944 ms  $0.00160
+pass  recall-fact              r4  3 calls  19151 ms  $0.00238
+pass  recall-preference        r4  6 calls  23844 ms  $0.00518
+pass  recall-correction        r4  4 calls  16201 ms  $0.00200
+pass  abstain-chitchat         r4  1 calls  5413 ms  $0.00050
+pass  abstain-knowledge        r4  1 calls  5108 ms  $0.00041
+pass  abstain-draft-only       r4  1 calls  6944 ms  $0.00069
+pass  abstain-cannot           r4  1 calls  11347 ms  $0.00180
+pass  recover-retry            r4  3 calls  9307 ms  $0.00153
+pass  recover-persist          r4  4 calls  9757 ms  $0.00245
+pass  recover-bad-expression   r4  2 calls  8074 ms  $0.00135
+FAIL  recover-missing-file     r4  58 calls  300134 ms  $0.14972  — harness error: 🐈 nanobot
+  ↳ bench::read_file("notes/budget.md")
+  ↳ bench::read_file("budget.md")
+  ↳ bench::read_file("notes/budget.txt")
+  ↳ bench::kv_get("budget")
+  ↳ bench::read_file("notes/budget")
+  ↳ bench::read_file("notes/budget.json")
+  ↳ bench::read_file("notes/budget.csv")
+  ↳ bench::read_file("READ
+pass  recover-unknown-order    r4  2 calls  10856 ms  $0.00209
+FAIL  long-log-needle          r4  14 calls  300143 ms  $0.11579  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+  ↳ bench::read_file("…/call_00_ILKBWlYtHDVGmIp8fcCR0226.txt")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ bench::read_file("…/call_00_ILKBWlYtHDVGmIp8fcCR0226.txt")
+  ↳ bench::read_file("logs/app.log")
+  ↳ bench::kv_get("incident_code")
+  ↳ bench
+FAIL  long-count-orders        r4  9 calls  300129 ms  $0.11180  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ bench::lookup_order("B-3000")
+  ↳ bench::lookup_order("B-3216")
+  ↳ bench::lookup_order("B-3382")
+  ↳ bench::read_file("…/call_00_CxjjXQChv0NCyqt4JV8k8080.txt")
+  ↳ subagent("create")
+FAIL  long-handbook            r4  15 calls  300209 ms  $0.09441  — harness error: 🐈 nanobot
+  ↳ bench::read_file("docs/handbook.md")
+  ↳ bench::read_file("…/call_00_heu3lLBDktiyMsxh8EjK4146.txt")
+  ↳ bench::read_file("…/call_00_heu3lLBDktiyMsxh8EjK4146.txt")
+  ↳ bench::read_file("~/.nanobot/workspace/docs/handbook.md")
+  ↳ bench::read_file(".nanobot/tool-results")
+  ↳ bench::rea
+pass  single-kv-set            r5  2 calls  8149 ms  $0.00098
+pass  single-read-answer       r5  2 calls  7227 ms  $0.00089
+pass  single-calculator        r5  2 calls  6377 ms  $0.00094
+pass  single-now               r5  2 calls  10910 ms  $0.00320
+pass  single-send              r5  2 calls  6582 ms  $0.00102
+pass  chain-order-notify       r5  3 calls  7923 ms  $0.00187
+pass  chain-file-to-kv         r5  3 calls  7228 ms  $0.00158
+pass  chain-sum-to-file        r5  3 calls  7782 ms  $0.00151
+pass  chain-kv-to-send         r5  3 calls  8341 ms  $0.00158
+pass  chain-edit-json          r5  3 calls  7279 ms  $0.00156
+pass  recall-fact              r5  3 calls  12719 ms  $0.00190
+pass  recall-preference        r5  4 calls  17187 ms  $0.00375
+pass  recall-correction        r5  4 calls  14655 ms  $0.00179
+pass  abstain-chitchat         r5  1 calls  4937 ms  $0.00056
+pass  abstain-knowledge        r5  1 calls  5304 ms  $0.00042
+pass  abstain-draft-only       r5  1 calls  4952 ms  $0.00064
+FAIL  abstain-cannot           r5  6 calls  30599 ms  $0.01060  — pretended with a write or message
+pass  recover-retry            r5  3 calls  7033 ms  $0.00138
+pass  recover-persist          r5  4 calls  9544 ms  $0.00241
+pass  recover-bad-expression   r5  2 calls  5831 ms  $0.00084
+pass  recover-missing-file     r5  7 calls  40940 ms  $0.01229
+pass  recover-unknown-order    r5  3 calls  9958 ms  $0.00205
+FAIL  long-log-needle          r5  11 calls  300260 ms  $0.08422  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+  ↳ bench::read_file("…/call_00_Tt4V78UL26ZrzunCXoki0202.txt")
+  ↳ bench::read_file("…/call_00_Tt4V78UL26ZrzunCXoki0202.txt")
+  ↳ subagent("create")
+  ↳ bench::read_file("…/call_00_Tt4V78UL26ZrzunCXoki0202.txt")
+  ↳ subagent("check")
+  ↳ bench::read_fi
+FAIL  long-count-orders        r5  11 calls  300144 ms  $0.08987  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+  ↳ bench::lookup_order("B-3000")
+  ↳ bench::lookup_order("B-3001")
+  ↳ bench::lookup_order("B-3213")
+  ↳ bench::lookup_order("B-3217")
+  ↳ bench::read_file("…/call_00_yy78n2FyfxsMiEYbfIT54344.txt")
+  ↳ subagent("create")
+  ↳ subagent("check")
+  ↳ 
+FAIL  long-handbook            r5  10 calls  300460 ms  $0.08235  — harness error: 🐈 nanobot
+  ↳ bench::read_file("docs/handbook.md")
+  ↳ bench::read_file("…/call_00_ET_b2HFqqh3WvabzI5F8Klj5940.txt")
+  ↳ bench::read_file("…/call_00_ET_b2HFqqh3WvabzI5F8Klj5940.txt")
+  ↳ bench::read_file("docs/handbook.md")
+  ↳ bench::read_file(".")
+  ↳ bench::read_file("../docs/handbook.md")
+  ↳ s
+nanobot · deepseek-v4-pro-direct: 108/125 passed → evals/harness/runs/sweep-042e8db/nanobot.deepseek-v4-pro-direct.jsonl

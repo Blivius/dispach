@@ -14,6 +14,7 @@ import {
     type ChatChunk,
     type ChatMessage,
     type ModelTransport,
+    type RawInbound,
     Runtime,
 } from "../src/index.ts"
 import { describe, expect, test } from "./_harness.ts"
@@ -82,20 +83,23 @@ ${scope === undefined ? "" : `sessions:\n  scope: ${scope}\n`}channels:
             channelIds,
             assignedAt: new Date().toISOString(),
         })
-    /** A Telegram-shaped message: a numeric id, and the handle the owner wrote into `channelIds`. */
-    const telegram = async (text: string, from = { id: "5550123", handle: "moeen" }) => {
+    /** Deliver one message as the transport would, and wait for the reply to be sent. */
+    const receive = async (raw: RawInbound) => {
         const before = sent.length
-        host?.receive({
+        host?.receive(raw)
+        for (let i = 0; i < 100 && sent.length === before; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 10))
+        }
+    }
+    /** A Telegram-shaped message: a numeric id, and the handle the owner wrote into `channelIds`. */
+    const telegram = (text: string, from = { id: "5550123", handle: "moeen" }) =>
+        receive({
             peerId: from.id,
             senderHandle: from.handle,
             text,
             receivedAt: new Date().toISOString(),
         })
-        for (let i = 0; i < 100 && sent.length === before; i += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 10))
-        }
-    }
-    return { runtime, agent, seen, sent, assign, telegram }
+    return { runtime, agent, seen, sent, assign, telegram, receive }
 }
 
 describe("sessions.scope: owner", () => {
@@ -138,6 +142,26 @@ describe("sessions.scope: owner", () => {
             await agent.send("x", { sessionKey: "ask:run1", peerAsk: { askedBy: "user:bob" } }),
         ].map((result) => result.sessionKey)
         expect(kept).toEqual(["api:a2a-t1", "tg:5550123", "room:r1", "ask:run1"])
+        await runtime.stop()
+    })
+
+    test("the owner speaking in a group keeps the group's session, the reply goes to the group, and the model hears who spoke", async () => {
+        const { runtime, agent, seen, sent, assign, receive } = await boot("owner")
+        await assign()
+        // As a transport delivers it: the peer is the group, the sender the owner.
+        await receive({
+            peerId: "120363@g.us",
+            senderId: "5550123",
+            senderHandle: "moeen",
+            senderName: "Moeen",
+            group: true,
+            text: "what's on today?",
+            receivedAt: new Date().toISOString(),
+        })
+        expect(sent.at(-1)?.recipient).toBe("120363@g.us")
+        const keys = (await agent.store.sessions.list("milo")).map((s) => s.sessionKey)
+        expect(keys).toEqual(["tg:120363@g.us"])
+        expect(seen.at(-1)?.map((m) => m.content)).toContain("Moeen: what's on today?")
         await runtime.stop()
     })
 

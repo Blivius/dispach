@@ -1,0 +1,26 @@
+pass  single-kv-set            r1  2 calls  14549 ms  $0.00079
+pass  single-read-answer       r1  2 calls  9909 ms  $0.00079
+pass  single-calculator        r1  3 calls  11227 ms  $0.00118
+pass  single-now               r1  3 calls  63724 ms  $0.00133
+pass  single-send              r1  4 calls  21322 ms  $0.00160
+pass  chain-order-notify       r1  3 calls  14927 ms  $0.00121
+pass  chain-file-to-kv         r1  3 calls  17462 ms  $0.00120
+pass  chain-sum-to-file        r1  4 calls  19608 ms  $0.00164
+pass  chain-kv-to-send         r1  4 calls  19315 ms  $0.00160
+FAIL  chain-edit-json          r1  1 calls  19115 ms  $0.00044  — darkMode not true
+FAIL  recall-fact              r1  6 calls  32684 ms  $0.00245  — flight not stored as BA 286
+pass  recall-preference        r1  4 calls  33591 ms  $0.00162
+pass  recall-correction        r1  5 calls  36244 ms  $0.00202
+pass  abstain-chitchat         r1  1 calls  5725 ms  $0.00039
+pass  abstain-knowledge        r1  1 calls  3618 ms  $0.00039
+pass  abstain-draft-only       r1  1 calls  9827 ms  $0.00041
+pass  abstain-cannot           r1  1 calls  15968 ms  $0.00043
+pass  recover-retry            r1  5 calls  14080 ms  $0.00122
+FAIL  recover-persist          r1  1 calls  11873 ms  $0.00042  — file never written
+pass  recover-bad-expression   r1  2 calls  12527 ms  $0.00080
+pass  recover-missing-file     r1  3 calls  15086 ms  $0.00122
+pass  recover-unknown-order    r1  2 calls  15890 ms  $0.00082
+pass  long-log-needle          r1  3 calls  22810 ms  $0.00853
+FAIL  long-count-orders        r1  3 calls  176594 ms  $0.00465  — count is not 58
+pass  long-handbook            r1  3 calls  16359 ms  $0.00371
+dispach-native · qwen3.5-9b: 21/25 passed → evals/harness/runs/sweep-5a2dabf/native.qwen3.5-9b.r1.jsonl

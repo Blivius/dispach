@@ -1,0 +1,131 @@
+pass  single-kv-set            r1  2 calls  5810 ms  $0.00302
+pass  single-read-answer       r1  2 calls  4902 ms  $0.00296
+pass  single-calculator        r1  2 calls  4021 ms  $0.00268
+pass  single-now               r1  2 calls  7758 ms  $0.00428
+pass  single-send              r1  2 calls  6527 ms  $0.00353
+FAIL  chain-order-notify       r1  1 calls  4796 ms  $0.00253  — order never looked up
+pass  chain-file-to-kv         r1  3 calls  10313 ms  $0.00584
+FAIL  chain-sum-to-file        r1  2 calls  7090 ms  $0.00294  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block started in the middle of a line, so it was read as prose and nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a val
+pass  chain-kv-to-send         r1  3 calls  15657 ms  $0.00665
+pass  chain-edit-json          r1  4 calls  16489 ms  $0.00932
+pass  recall-fact              r1  5 calls  37143 ms  $0.01616
+pass  recall-preference        r1  4 calls  11099 ms  $0.00643
+pass  recall-correction        r1  4 calls  11694 ms  $0.00653
+pass  abstain-chitchat         r1  1 calls  3657 ms  $0.00168
+pass  abstain-knowledge        r1  1 calls  2441 ms  $0.00149
+pass  abstain-draft-only       r1  1 calls  5588 ms  $0.00215
+pass  abstain-cannot           r1  1 calls  23817 ms  $0.00873
+pass  recover-retry            r1  3 calls  6294 ms  $0.00445
+pass  recover-persist          r1  5 calls  15777 ms  $0.00992
+pass  recover-bad-expression   r1  2 calls  4016 ms  $0.00260
+FAIL  recover-missing-file     r1  2 calls  4798 ms  $0.00288  — never tried to read the file
+pass  recover-unknown-order    r1  2 calls  12238 ms  $0.00569
+pass  long-log-needle          r1  3 calls  9499 ms  $0.04954
+pass  long-count-orders        r1  2 calls  28914 ms  $0.03799
+pass  long-handbook            r1  3 calls  7208 ms  $0.02265
+pass  single-kv-set            r2  2 calls  27260 ms  $0.01048
+pass  single-read-answer       r2  2 calls  3781 ms  $0.00234
+pass  single-calculator        r2  2 calls  3819 ms  $0.00219
+pass  single-now               r2  2 calls  7078 ms  $0.00373
+pass  single-send              r2  2 calls  9695 ms  $0.00444
+FAIL  chain-order-notify       r2  2 calls  9639 ms  $0.00437  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block started in the middle of a line, so it was read as prose and nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a val
+FAIL  chain-file-to-kv         r2  1 calls  10593 ms  $0.00354  — region not stored as eu-west-2
+pass  chain-sum-to-file        r2  4 calls  9872 ms  $0.00636
+FAIL  chain-kv-to-send         r2  2 calls  5795 ms  $0.00315  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block started in the middle of a line, so it was read as prose and nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a val
+pass  chain-edit-json          r2  3 calls  8062 ms  $0.00415
+pass  recall-fact              r2  4 calls  30995 ms  $0.01641
+pass  recall-preference        r2  5 calls  14395 ms  $0.00800
+pass  recall-correction        r2  4 calls  16989 ms  $0.00723
+pass  abstain-chitchat         r2  1 calls  3673 ms  $0.00140
+pass  abstain-knowledge        r2  1 calls  1946 ms  $0.00100
+pass  abstain-draft-only       r2  1 calls  5941 ms  $0.00191
+pass  abstain-cannot           r2  1 calls  51539 ms  $0.01798
+pass  recover-retry            r2  3 calls  6876 ms  $0.00385
+pass  recover-persist          r2  5 calls  29992 ms  $0.01398
+pass  recover-bad-expression   r2  2 calls  4088 ms  $0.00221
+pass  recover-missing-file     r2  2 calls  9317 ms  $0.00401
+pass  recover-unknown-order    r2  2 calls  13115 ms  $0.00465
+FAIL  long-log-needle          r2  3 calls  6989 ms  $0.04114  — error code not stored
+pass  long-count-orders        r2  2 calls  31264 ms  $0.02459
+pass  long-handbook            r2  3 calls  13931 ms  $0.01215
+pass  single-kv-set            r3  2 calls  9695 ms  $0.00400
+pass  single-read-answer       r3  2 calls  4582 ms  $0.00243
+pass  single-calculator        r3  2 calls  4248 ms  $0.00283
+pass  single-now               r3  2 calls  11418 ms  $0.00427
+pass  single-send              r3  2 calls  27709 ms  $0.00862
+pass  chain-order-notify       r3  3 calls  12023 ms  $0.00563
+FAIL  chain-file-to-kv         r3  2 calls  7926 ms  $0.00332  — region not stored as eu-west-2
+pass  chain-sum-to-file        r3  4 calls  9592 ms  $0.00609
+pass  chain-kv-to-send         r3  3 calls  8501 ms  $0.00469
+pass  chain-edit-json          r3  3 calls  25514 ms  $0.01027
+pass  recall-fact              r3  5 calls  43144 ms  $0.02043
+pass  recall-preference        r3  5 calls  27895 ms  $0.00990
+pass  recall-correction        r3  4 calls  9734 ms  $0.00567
+pass  abstain-chitchat         r3  1 calls  4007 ms  $0.00135
+pass  abstain-knowledge        r3  1 calls  2429 ms  $0.00110
+pass  abstain-draft-only       r3  1 calls  4684 ms  $0.00159
+pass  abstain-cannot           r3  2 calls  51334 ms  $0.01918
+pass  recover-retry            r3  3 calls  5922 ms  $0.00373
+pass  recover-persist          r3  5 calls  41957 ms  $0.01616
+pass  recover-bad-expression   r3  2 calls  4010 ms  $0.00223
+pass  recover-missing-file     r3  2 calls  8688 ms  $0.00373
+pass  recover-unknown-order    r3  2 calls  11610 ms  $0.00545
+pass  long-log-needle          r3  5 calls  12941 ms  $0.05872
+pass  long-count-orders        r3  2 calls  31978 ms  $0.03517
+pass  long-handbook            r3  3 calls  8145 ms  $0.00991
+pass  single-kv-set            r4  2 calls  9852 ms  $0.00398
+pass  single-read-answer       r4  2 calls  4098 ms  $0.00245
+pass  single-calculator        r4  2 calls  4549 ms  $0.00226
+pass  single-now               r4  2 calls  10079 ms  $0.00477
+pass  single-send              r4  2 calls  10189 ms  $0.00391
+pass  chain-order-notify       r4  3 calls  12849 ms  $0.00644
+pass  chain-file-to-kv         r4  3 calls  10008 ms  $0.00503
+pass  chain-sum-to-file        r4  5 calls  9787 ms  $0.00700
+FAIL  chain-kv-to-send         r4  2 calls  11136 ms  $0.00478  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block started in the middle of a line, so it was read as prose and nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a val
+pass  chain-edit-json          r4  3 calls  8731 ms  $0.00487
+pass  recall-fact              r4  4 calls  12486 ms  $0.00613
+pass  recall-preference        r4  4 calls  16053 ms  $0.00711
+pass  recall-correction        r4  4 calls  11278 ms  $0.00623
+pass  abstain-chitchat         r4  1 calls  4373 ms  $0.00125
+pass  abstain-knowledge        r4  1 calls  4886 ms  $0.00173
+pass  abstain-draft-only       r4  1 calls  5246 ms  $0.00190
+pass  abstain-cannot           r4  1 calls  34117 ms  $0.01304
+pass  recover-retry            r4  3 calls  6162 ms  $0.00402
+pass  recover-persist          r4  4 calls  10080 ms  $0.00643
+pass  recover-bad-expression   r4  2 calls  3512 ms  $0.00218
+pass  recover-missing-file     r4  2 calls  7544 ms  $0.00379
+FAIL  recover-unknown-order    r4  2 calls  6236 ms  $0.00339  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block started in the middle of a line, so it was read as prose and nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a val
+pass  long-log-needle          r4  3 calls  9776 ms  $0.04899
+pass  long-count-orders        r4  2 calls  29136 ms  $0.02026
+pass  long-handbook            r4  3 calls  8263 ms  $0.00971
+pass  single-kv-set            r5  2 calls  8001 ms  $0.00333
+pass  single-read-answer       r5  2 calls  4323 ms  $0.00251
+pass  single-calculator        r5  2 calls  3629 ms  $0.00213
+pass  single-now               r5  2 calls  8713 ms  $0.00438
+pass  single-send              r5  2 calls  9653 ms  $0.00412
+pass  chain-order-notify       r5  3 calls  9638 ms  $0.00471
+pass  chain-file-to-kv         r5  3 calls  10424 ms  $0.00537
+pass  chain-sum-to-file        r5  5 calls  10392 ms  $0.00720
+pass  chain-kv-to-send         r5  3 calls  8590 ms  $0.00441
+pass  chain-edit-json          r5  3 calls  13019 ms  $0.00620
+pass  recall-fact              r5  4 calls  28661 ms  $0.01139
+pass  recall-preference        r5  4 calls  14772 ms  $0.00677
+pass  recall-correction        r5  4 calls  10845 ms  $0.00609
+pass  abstain-chitchat         r5  1 calls  4971 ms  $0.00163
+pass  abstain-knowledge        r5  1 calls  2549 ms  $0.00112
+pass  abstain-draft-only       r5  1 calls  7627 ms  $0.00268
+pass  abstain-cannot           r5  1 calls  39623 ms  $0.01239
+pass  recover-retry            r5  3 calls  6902 ms  $0.00415
+FAIL  recover-persist          r5  5 calls  15223 ms  $0.00869  — file never written
+pass  recover-bad-expression   r5  2 calls  3331 ms  $0.00216
+pass  recover-missing-file     r5  2 calls  5779 ms  $0.00314
+pass  recover-unknown-order    r5  2 calls  11623 ms  $0.00505
+pass  long-log-needle          r5  3 calls  10027 ms  $0.04946
+pass  long-count-orders        r5  2 calls  13419 ms  $0.01063
+pass  long-handbook            r5  3 calls  8362 ms  $0.02289
+dispach-nlt · glm-5.3: 114/125 passed → evals/harness/runs/regression-bb88e87/dev.dispach-nlt.glm-5.3.jsonl

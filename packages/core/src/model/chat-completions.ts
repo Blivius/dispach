@@ -17,9 +17,17 @@
  *   that treating it as a hard error would cost real endpoints.
  */
 
-import { apiKeyMissing, modelHttpError, modelStreamMalformed, modelUnreachable } from "../errors.ts"
+import {
+    apiKeyMissing,
+    ModelError,
+    modelHttpError,
+    modelStreamInterrupted,
+    modelStreamMalformed,
+    modelUnreachable,
+} from "../errors.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import { trimTrailingSlashes } from "../text.ts"
+import { parseToolInput } from "./claude.ts"
 import type {
     ChatChunk,
     ChatMessage,
@@ -88,6 +96,8 @@ interface WireToolCall {
     index?: unknown
     id?: unknown
     function?: { name?: unknown; arguments?: unknown }
+    /** Google's compat endpoint: `{google: {thought_signature}}`, required back on the next step. */
+    extra_content?: unknown
 }
 
 interface WireDelta {
@@ -144,6 +154,22 @@ function cacheUsage(
 }
 
 /**
+ * A call's argument text as the wire carries it back. Unchanged when it is JSON, so a request is
+ * byte-identical and the cached prefix holds. A call the output limit cut off is not, and Anthropic's
+ * compat endpoint parses `arguments` and refuses the whole request with a 400, so the repair step
+ * failed and so did every later turn of that session, since the call is in its history. Wrapped as
+ * `{"raw": …}` the model still sees what it sent; the repair has already told it why nothing ran.
+ */
+function wireArguments(raw: string): string {
+    try {
+        JSON.parse(raw)
+        return raw
+    } catch {
+        return JSON.stringify(parseToolInput(raw))
+    }
+}
+
+/**
  * A `ChatMessage` in the shape the API expects.
  *
  * **This function is why tool calling works at all, and its absence would be silent.** The body used
@@ -180,7 +206,8 @@ function wireMessage(message: ChatMessage, marked = false): Record<string, unkno
                   tool_calls: calls.map((call) => ({
                       id: call.id,
                       type: "function",
-                      function: { name: call.name, arguments: call.arguments },
+                      function: { name: call.name, arguments: wireArguments(call.arguments) },
+                      ...(call.extra === undefined ? {} : { extra_content: call.extra }),
                   })),
               }),
     }
@@ -212,18 +239,57 @@ export function sendsCacheControl(baseUrl: string, model: string): boolean {
  * The wire messages, with Anthropic's markers where assembly put a `cacheBreakpoint` and on the last
  * message. The last is the rolling point the Bedrock transport also places (pilot.13): each step of a
  * tool loop then reads every earlier step from the cache, which pays because core keeps a caching
- * role's steps append-only. Three of Anthropic's four allowed markers at most.
+ * role's steps append-only. Four markers at most, Anthropic's limit: `messagesOf` marks no more than
+ * three (the static prefix, then either the skill or the history's two), and this adds the last.
  */
 function wireMessages(
     messages: readonly ChatMessage[],
     markers: boolean,
+    oneSystem = false,
 ): Record<string, unknown>[] {
+    if (oneSystem) messages = foldSystemRuns(messages)
     return messages.map((message, index) =>
         wireMessage(
             message,
             markers && (message.cacheBreakpoint === true || index === messages.length - 1),
         ),
     )
+}
+
+/**
+ * Whether this endpoint keeps only the **last** system message of a request.
+ *
+ * Google's OpenAI-compatible endpoint does, silently. Measured 2026-11-28 on gemini-4-hydrogen: a
+ * codename in the first of two system messages was unknown to the model (77 prompt tokens billed);
+ * the same text merged into one, or placed last, was answered. Dispach sends the soul, the tool
+ * catalogue and the configuration as three system messages, so a Gemini agent there ran on its
+ * configuration block alone — an NLT agent without its tool protocol, claiming work it never called
+ * a tool for, with nothing failing anywhere.
+ */
+export function keepsOneSystemMessage(baseUrl: string): boolean {
+    try {
+        return new URL(baseUrl).hostname === "generativelanguage.googleapis.com"
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Each consecutive run of system messages as one, joined in order. A merge rather than a reorder:
+ * the runs stay where they were, so the cache-stable prefix keeps its order and bytes per turn.
+ */
+export function foldSystemRuns(messages: readonly ChatMessage[]): ChatMessage[] {
+    const out: ChatMessage[] = []
+    for (const message of messages) {
+        const last = out.at(-1)
+        if (message.role === "system" && last?.role === "system") {
+            out[out.length - 1] = {
+                ...last,
+                content: [last.content, message.content].filter((part) => part !== "").join("\n\n"),
+            }
+        } else out.push(message)
+    }
+    return out
 }
 
 /**
@@ -234,17 +300,25 @@ function wireMessages(
  * calls in one step interleave.
  */
 class ToolCallBuffer {
-    #calls = new Map<number, { id: string; name: string; args: string }>()
+    #calls = new Map<
+        number,
+        { id: string; name: string; args: string; extra?: Readonly<Record<string, unknown>> }
+    >()
 
     add(entries: readonly WireToolCall[]): void {
         for (const [position, entry] of entries.entries()) {
             // A non-streaming response carries no `index`; position in the array is the identity.
             const index = asNumber(entry.index) ?? position
             const existing = this.#calls.get(index) ?? { id: "", name: "", args: "" }
+            const extra =
+                typeof entry.extra_content === "object" && entry.extra_content !== null
+                    ? (entry.extra_content as Readonly<Record<string, unknown>>)
+                    : existing.extra
             this.#calls.set(index, {
                 id: asString(entry.id) ?? existing.id,
                 name: asString(entry.function?.name) ?? existing.name,
                 args: existing.args + (asStringLoose(entry.function?.arguments) ?? ""),
+                ...(extra === undefined ? {} : { extra }),
             })
         }
     }
@@ -259,6 +333,7 @@ class ToolCallBuffer {
             id: call.id === "" ? `call_${index}` : call.id,
             name: call.name,
             arguments: call.args,
+            ...(call.extra === undefined ? {} : { extra: call.extra }),
         }))
     }
 }
@@ -456,6 +531,7 @@ export function createChatCompletionsProvider(config: ChatCompletionsConfig): Mo
                 messages: wireMessages(
                     request.messages,
                     sendsCacheControl(config.baseUrl, request.model),
+                    keepsOneSystemMessage(config.baseUrl),
                 ),
                 stream: true,
                 // Absent entirely under NLT, so a text-dialect request is byte-for-byte what Phase 1
@@ -609,26 +685,32 @@ export function createChatCompletionsProvider(config: ChatCompletionsConfig): Mo
 
         if (response.body === null) return
 
-        for await (const event of parseSSE(iterateBody(response.body))) {
-            // An aborted turn drops what it had: a partially-streamed call is not a call, and
-            // executing half a JSON document is worse than reporting the cancellation.
+        try {
+            for await (const event of parseSSE(iterateBody(response.body))) {
+                // An aborted turn drops what it had: a partially-streamed call is not a call, and
+                // executing half a JSON document is worse than reporting the cancellation.
+                if (signal.aborted) return
+
+                const data = event.data.trim()
+                if (data === "") continue
+                if (data === "[DONE]") {
+                    yield* flush()
+                    return
+                }
+
+                let payload: DeltaShape
+                try {
+                    payload = JSON.parse(data) as DeltaShape
+                } catch (cause) {
+                    throw modelStreamMalformed(data, cause)
+                }
+
+                yield* chunksFromPayload(payload, calls)
+            }
+        } catch (error) {
             if (signal.aborted) return
-
-            const data = event.data.trim()
-            if (data === "") continue
-            if (data === "[DONE]") {
-                yield* flush()
-                return
-            }
-
-            let payload: DeltaShape
-            try {
-                payload = JSON.parse(data) as DeltaShape
-            } catch (cause) {
-                throw modelStreamMalformed(data, cause)
-            }
-
-            yield* chunksFromPayload(payload, calls)
+            if (error instanceof ModelError) throw error
+            throw modelStreamInterrupted(url, error)
         }
 
         yield* flush()

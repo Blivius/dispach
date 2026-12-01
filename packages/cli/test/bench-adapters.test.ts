@@ -3,6 +3,7 @@ import {
     forContainer,
     hermesOutput,
     modelUrlFor,
+    nanobotReply,
     openclawReply,
     upstreamHost,
 } from "../../../scripts/bench/adapters.ts"
@@ -61,5 +62,11 @@ describe("contained harness adapters", () => {
             reply: "ok",
             session: "abc",
         })
+    })
+
+    test("the nanobot reply drops its heading and the line it prints per tool call", () => {
+        const stdout =
+            '🐈 nanobot\n  ↳ read_session("current")\n  ↳ mcp_bench_kv_set({"key": "flight"})\nStored.\n\nYour flight is BA 286.\n'
+        expect(nanobotReply(stdout)).toBe("Stored.\n\nYour flight is BA 286.")
     })
 })

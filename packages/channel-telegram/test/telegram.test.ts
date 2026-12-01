@@ -91,6 +91,15 @@ describe("update mapping", () => {
         expect(b.providerMessageId).toBe("2:11")
     })
 
+    test("a group or supergroup is marked a group; a private chat is not", () => {
+        expect(toInbound(message() as never, "hi").group).toBeUndefined()
+        for (const type of ["group", "supergroup"]) {
+            const inbound = toInbound(message({ chat: { id: -100, type } }) as never, "hi")
+            expect(inbound.group).toBe(true)
+            expect(inbound.peerId).toBe("-100")
+        }
+    })
+
     test("a forum topic carries its thread", () => {
         const inbound = toInbound(message({ message_thread_id: 7 }) as never, "hi")
         expect(inbound.thread).toBe("7")

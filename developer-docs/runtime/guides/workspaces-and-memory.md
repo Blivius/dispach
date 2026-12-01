@@ -1,28 +1,89 @@
 # Workspaces and memory
 
-Workspace files become ordered context blocks, each with a distinct lifetime and purpose.
+Which workspace files to write, how to point the manifest at them, and how to configure memory. Why the tiers sit where they do, how recall scores a passage and what is never indexed are explained in [Workspace and memory](../concepts/workspace-and-memory.md).
 
 ## File tiers
+
+List each file under the tier it belongs to. Paths resolve against `context.workspace` (default <!-- fact:default:context.workspace -->./workspace<!-- /fact -->):
+
+```yaml
+context:
+  workspace: ./workspace
+  static:            # identity and stable operating context, read-only
+    - AGENTS.md
+    - POLICY.md
+  volatile:          # the person and the agent's notes, writable
+    - USER.md
+    - MEMORY.md
+  reminder: REMINDER.md   # one or two rules, restated every turn
+```
 
 | Tier | Typical content | Prompt behavior |
 | --- | --- | --- |
 | Static | Identity and stable operating context | Cache-stable and read-only |
-| Examples | Extracted worked examples | Stable, before volatile content |
 | Volatile | Editable notes and current state | Re-read as it changes |
 | Reminder | Short rules that must remain visible | Placed after conversation history |
-| Knowledge | Topic-specific reference pages | Activated by keywords under a budget |
 
-Frontmatter configures a file for authors, and HTML comments can carry editing guidance. Neither reaches the model. The loader strips both before budgeting and prompt assembly.
+Each file can declare `tier`, `editable` (`none`, `append`, `replace`), `budget` and, for a volatile file, `eviction: oldest` in its frontmatter. A file listed in the manifest but missing from disk fails the load; a file over its budget fails the load naming it. `examples/workspace-template/` carries the standard set, and `dispach init` scaffolds the same files:
 
-Every configured file has a hard budget. Exceeding it names the file and stops loading; the runtime does not truncate instructions into a plausible but incomplete prompt.
+| File | Tier | Purpose |
+| --- | --- | --- |
+| `SOUL.md` | static | Who the agent is. Loaded through `context.soul`, not listed under `static` |
+| `SOUL.compact.md` | static | The hand-written compact identity shipped to models the soul gate excludes |
+| `AGENTS.md` | static | What it does and how: responsibilities, workflow, memory procedure |
+| `POLICY.md` | static | Soft boundaries and how to behave when unsure |
+| `USER.md` | volatile | What the agent knows about the person, written by the person |
+| `MEMORY.md` | volatile | Working notes. Declares `eviction: oldest`, so `memory_write` lands here |
+| `REMINDER.md` | reminder | One or two rules, in the first person |
+
+Put HTML comments in a file for whoever edits it next; they never reach the model. Check the result with `dispach validate` (does it load) and `dispach workspace` (is it written well; warnings only, `--strict` for CI). Per-model rendering is set under `model.<role>.capabilities.promptStyle`; the default is derived from the model id.
+
+Reference material that only some turns need goes in `knowledge/` instead of a tier. Each entry declares the words that activate it:
+
+```yaml
+---
+keywords: [deploy, rollback, staging]
+---
+```
+
+```yaml
+knowledge:
+  dir: ./workspace/knowledge
+  maxActive: 2     # entries per turn
+  budget: 600      # tokens across the activated entries
+```
 
 ## Identity and operations
 
-`SOUL.md` describes who the agent is. A capability gate can choose a full or hand-distilled version for different models. `AGENTS.md` describes responsibilities and operating procedures. Both can coexist because they answer different questions.
+`SOUL.md` describes who the agent is; `AGENTS.md` describes responsibilities and operating procedures. Keep both, and do not list a second identity document under `static`. To ship the full soul only to models that can carry it:
+
+```yaml
+context:
+  soul:
+    file: SOUL.md
+    requires:
+      contextWindow: ">=200000"
+    onUnmet: distill
+    distilled: SOUL.compact.md
+```
+
+`dispach soul distill SOUL.md` writes a scaffold for the compact file. Fill in its placeholders by hand; the runtime never summarises an identity.
 
 ## Long-term memory
 
-Memory uses SQLite FTS5 lexical search. `memory_write` resolves one editable target from the volatile tier, so the model does not choose arbitrary files. If no configured volatile file is writable, the tool refuses and names the problem.
+Memory works with no configuration beyond a writable volatile file. The settings that matter:
 
-The binding tier order, budgets, rendering, and knowledge selection rules are in the Workspace
-specification.
+```yaml
+memory:
+  dir: ./memory          # where evicted notes are archived, by month
+  maxActive: 5           # passages recalled per turn
+  budget: 2000           # tokens across recalled passages
+  threshold: 0.2         # score floor
+  includeHistory: true   # index past conversations as well as notes
+```
+
+Defaults are <!-- fact:default:memory.dir -->./memory<!-- /fact -->, <!-- fact:default:memory.maxActive -->5<!-- /fact -->, <!-- fact:default:memory.budget -->2000<!-- /fact -->, <!-- fact:default:memory.threshold -->0.2<!-- /fact --> and <!-- fact:default:memory.includeHistory -->true<!-- /fact -->. If `memory.budget` is lowered, keep it above the size of one conversation exchange, or a long exchange at the top of the ranking blocks everything behind it.
+
+To see what a turn would recall, run `dispach memory search <agent> "<query>"`; it prints each passage's lexical score and its boosted score. After editing a memory file in a way that kept its modification time and size, run `dispach memory rebuild <agent>`. To take one conversation out of recall without deleting it, send `POST /v1/agents/:id/sessions/:key/recall` with `{"recall": false}`.
+
+The binding tier order, budgets, rendering, and knowledge selection rules are in the [Workspace specification](../../../docs/07-SPEC-WORKSPACE.md); retrieval is in the [Memory specification](../../../docs/08-MEMORY.md).

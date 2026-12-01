@@ -226,6 +226,9 @@ describe("when the agent answers", () => {
         expect(post?.peerId).toBe("19:abc@thread.tacv2;messageid=1700")
         // The person, by the Entra id an embedder knows them by, never the channel.
         expect(post?.senderId).toBe("aad-ada")
+        // Others read a channel, so it is a group for memory; a personal chat is not.
+        expect(post?.group).toBe(true)
+        expect(toInbound(PERSONAL)?.group).toBeUndefined()
         expect(toInbound({ ...CHANNEL_POST, entities: [] })).toBeUndefined()
         expect(toInbound({ ...PERSONAL, from: { id: BOT } })).toBeUndefined()
         expect(toInbound({ ...PERSONAL, type: "conversationUpdate" })).toBeUndefined()
@@ -371,7 +374,8 @@ describe("through a real runtime", () => {
         expect(reply?.url).toContain(encodeURIComponent("19:abc@thread.tacv2;messageid=1700"))
         const [turn] = (await runtime.store.turns.listForAgent("crew", {})).turns
         await runtime.stop()
-        expect(turn?.input).toBe("summarise this thread for Bob")
+        // A channel is a group, so the model is told who spoke.
+        expect(turn?.input).toBe("Ada: summarise this thread for Bob")
     })
 })
 

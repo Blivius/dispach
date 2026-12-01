@@ -19,6 +19,7 @@ import {
     windowProvenance,
 } from "./capabilities.ts"
 import type { ChatCompletionsConfig } from "./chat-completions.ts"
+import type { PlanCredentials } from "./chatgpt-plan.ts"
 import { type FallbackInfo, withFallbacks } from "./fallback.ts"
 import type { ChatRequest, FetchLike, ModelProvider } from "./provider.ts"
 import { BUILT_IN_TRANSPORTS, type ModelTransport, transportFor } from "./transport.ts"
@@ -84,6 +85,8 @@ export interface ResolveRolesOptions {
     readonly transports?: ReadonlyMap<string, ModelTransport>
     /** A call moved from a failing model to the next in its role's `fallbacks`. */
     readonly onFallback?: (info: FallbackInfo) => void
+    /** The signed-in ChatGPT plan, offered by a local host only (decision 18.3). */
+    readonly planCredentials?: PlanCredentials
 }
 
 /** One configuration's provider, through its transport. Shared by a role and its fallbacks. */
@@ -110,6 +113,9 @@ function providerFor(
             ? {}
             : { onUsageUnsupported: options.onUsageUnsupported }),
         ...(options.retry === undefined ? {} : { retry: options.retry }),
+        ...(options.planCredentials === undefined
+            ? {}
+            : { planCredentials: options.planCredentials }),
     })
 }
 

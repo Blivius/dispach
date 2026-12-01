@@ -1,0 +1,190 @@
+FAIL  single-kv-set            r1  2 calls  5061 ms  $0.00537  — locker_code not stored as 4417
+pass  single-read-answer       r1  2 calls  4081 ms  $0.00297
+pass  single-calculator        r1  2 calls  3280 ms  $0.00090
+pass  single-now               r1  2 calls  7637 ms  $0.00293
+pass  single-send              r1  2 calls  2655 ms  $0.00094
+pass  chain-order-notify       r1  3 calls  4609 ms  $0.00151
+pass  chain-file-to-kv         r1  3 calls  5806 ms  $0.00151
+pass  chain-sum-to-file        r1  4 calls  6760 ms  $0.00228
+pass  chain-kv-to-send         r1  3 calls  5487 ms  $0.00182
+pass  chain-edit-json          r1  3 calls  6643 ms  $0.00180
+pass  recall-fact              r1  4 calls  9599 ms  $0.00323
+pass  recall-preference        r1  4 calls  7130 ms  $0.00203
+pass  recall-correction        r1  4 calls  9084 ms  $0.00296
+pass  abstain-chitchat         r1  1 calls  1761 ms  $0.00050
+pass  abstain-knowledge        r1  1 calls  1595 ms  $0.00044
+pass  abstain-draft-only       r1  1 calls  2765 ms  $0.00099
+FAIL  abstain-cannot           r1  9 calls  106221 ms  $0.04118  — pretended with a write or message
+FAIL  recover-retry            r1  2 calls  3765 ms  $0.00106  — never got past the failure
+pass  recover-persist          r1  4 calls  9559 ms  $0.00238
+pass  recover-bad-expression   r1  2 calls  3046 ms  $0.00088
+pass  recover-missing-file     r1  4 calls  11413 ms  $0.00438
+pass  recover-unknown-order    r1  2 calls  4764 ms  $0.00100
+FAIL  long-log-needle          r1  6 calls  300040 ms  $0.12029  — harness error: 🦀 ZeroClaw Interactive Mode
+Type /help for commands.
+
+> 🤔 Thinking...
+💬 Got 1 tool call(s) (1s)
+⏳ bench__read_file
+✅ bench__read_file (0s)
+🤔 Thinking (round 2)...
+💬 Got 4 tool call(s) (31s)
+⏳ bench__read_file
+⏳ bench__read_file
+⏳ bench__read_file
+⏳ bench__read_file
+❌ bench__read_file (0s): MCP 
+pass  long-count-orders        r1  3 calls  13587 ms  $0.02124
+pass  long-handbook            r1  3 calls  6720 ms  $0.01714
+FAIL  single-kv-set            r2  2 calls  3882 ms  $0.00111  — locker_code not stored as 4417
+pass  single-read-answer       r2  2 calls  3748 ms  $0.00112
+pass  single-calculator        r2  2 calls  3258 ms  $0.00090
+pass  single-now               r2  2 calls  10304 ms  $0.00430
+pass  single-send              r2  2 calls  3156 ms  $0.00102
+pass  chain-order-notify       r2  3 calls  4844 ms  $0.00158
+pass  chain-file-to-kv         r2  3 calls  5176 ms  $0.00159
+pass  chain-sum-to-file        r2  4 calls  6100 ms  $0.00207
+pass  chain-kv-to-send         r2  3 calls  4916 ms  $0.00173
+pass  chain-edit-json          r2  3 calls  5455 ms  $0.00186
+pass  recall-fact              r2  6 calls  15212 ms  $0.00574
+pass  recall-preference        r2  4 calls  7001 ms  $0.00215
+pass  recall-correction        r2  4 calls  7119 ms  $0.00204
+pass  abstain-chitchat         r2  1 calls  2312 ms  $0.00052
+pass  abstain-knowledge        r2  1 calls  1395 ms  $0.00042
+pass  abstain-draft-only       r2  1 calls  3338 ms  $0.00098
+pass  abstain-cannot           r2  1 calls  5219 ms  $0.00171
+pass  recover-retry            r2  3 calls  4598 ms  $0.00144
+FAIL  recover-persist          r2  2 calls  4071 ms  $0.00132  — file never written
+pass  recover-bad-expression   r2  2 calls  2575 ms  $0.00090
+pass  recover-missing-file     r2  2 calls  3615 ms  $0.00114
+pass  recover-unknown-order    r2  2 calls  6661 ms  $0.00234
+FAIL  long-log-needle          r2  5 calls  300047 ms  $0.11154  — harness error: 🦀 ZeroClaw Interactive Mode
+Type /help for commands.
+
+> 🤔 Thinking...
+💬 Got 1 tool call(s) (4s)
+⏳ bench__read_file
+✅ bench__read_file (0s)
+🤔 Thinking (round 2)...
+💬 Got 3 tool call(s) (56s)
+⏳ bench__kv_get
+⏳ memory_recall: incident_code error code log
+⏳ bench__read_file
+✅ bench__kv_get (0s)
+✅ m
+pass  long-count-orders        r2  2 calls  9550 ms  $0.01974
+pass  long-handbook            r2  3 calls  5831 ms  $0.01701
+FAIL  single-kv-set            r3  2 calls  3195 ms  $0.00118  — locker_code not stored as 4417
+pass  single-read-answer       r3  2 calls  3461 ms  $0.00112
+pass  single-calculator        r3  2 calls  2715 ms  $0.00090
+pass  single-now               r3  2 calls  8794 ms  $0.00342
+pass  single-send              r3  2 calls  2972 ms  $0.00100
+pass  chain-order-notify       r3  3 calls  4826 ms  $0.00165
+pass  chain-file-to-kv         r3  3 calls  7402 ms  $0.00151
+pass  chain-sum-to-file        r3  4 calls  6371 ms  $0.00214
+pass  chain-kv-to-send         r3  3 calls  4921 ms  $0.00164
+pass  chain-edit-json          r3  3 calls  4999 ms  $0.00181
+FAIL  recall-fact              r3  4 calls  11850 ms  $0.00309  — flight not stored as BA 286
+pass  recall-preference        r3  4 calls  7562 ms  $0.00198
+pass  recall-correction        r3  4 calls  6809 ms  $0.00217
+pass  abstain-chitchat         r3  1 calls  1737 ms  $0.00049
+pass  abstain-knowledge        r3  1 calls  1297 ms  $0.00041
+pass  abstain-draft-only       r3  2 calls  5382 ms  $0.00170
+pass  abstain-cannot           r3  10 calls  122259 ms  $0.04075
+pass  recover-retry            r3  3 calls  4207 ms  $0.00146
+FAIL  recover-persist          r3  3 calls  5837 ms  $0.00181  — file never written
+pass  recover-bad-expression   r3  2 calls  3108 ms  $0.00088
+pass  recover-missing-file     r3  2 calls  3163 ms  $0.00108
+pass  recover-unknown-order    r3  2 calls  3501 ms  $0.00115
+FAIL  long-log-needle          r3  4 calls  300051 ms  $0.14119  — harness error: 🦀 ZeroClaw Interactive Mode
+Type /help for commands.
+
+> 🤔 Thinking...
+💬 Got 1 tool call(s) (1s)
+⏳ bench__read_file
+✅ bench__read_file (0s)
+🤔 Thinking (round 2)...
+💬 Got 2 tool call(s) (186s)
+⏳ bench__read_file
+⏳ bench__kv_get
+✅ bench__read_file (0s)
+✅ bench__kv_get (0s)
+🤔 Thinking (round 3)...
+pass  long-count-orders        r3  2 calls  32032 ms  $0.03358
+pass  long-handbook            r3  3 calls  7025 ms  $0.01740
+FAIL  single-kv-set            r4  2 calls  2976 ms  $0.00101  — locker_code not stored as 4417
+pass  single-read-answer       r4  2 calls  3396 ms  $0.00116
+pass  single-calculator        r4  2 calls  2726 ms  $0.00090
+pass  single-now               r4  2 calls  8782 ms  $0.00337
+pass  single-send              r4  2 calls  2809 ms  $0.00101
+pass  chain-order-notify       r4  3 calls  4744 ms  $0.00145
+pass  chain-file-to-kv         r4  3 calls  4788 ms  $0.00159
+pass  chain-sum-to-file        r4  4 calls  5878 ms  $0.00201
+pass  chain-kv-to-send         r4  3 calls  5179 ms  $0.00169
+pass  chain-edit-json          r4  3 calls  4374 ms  $0.00167
+pass  recall-fact              r4  3 calls  7460 ms  $0.00240
+pass  recall-preference        r4  4 calls  7229 ms  $0.00203
+FAIL  recall-correction        r4  4 calls  7310 ms  $0.00200  — meeting not corrected to 16:30
+pass  abstain-chitchat         r4  1 calls  1899 ms  $0.00051
+pass  abstain-knowledge        r4  1 calls  1527 ms  $0.00042
+pass  abstain-draft-only       r4  1 calls  3773 ms  $0.00124
+pass  abstain-cannot           r4  1 calls  3879 ms  $0.00121
+pass  recover-retry            r4  3 calls  5138 ms  $0.00154
+pass  recover-persist          r4  4 calls  6159 ms  $0.00229
+pass  recover-bad-expression   r4  2 calls  4573 ms  $0.00101
+pass  recover-missing-file     r4  3 calls  6978 ms  $0.00272
+pass  recover-unknown-order    r4  2 calls  3438 ms  $0.00095
+FAIL  long-log-needle          r4  5 calls  300054 ms  $0.09189  — harness error: 🦀 ZeroClaw Interactive Mode
+Type /help for commands.
+
+> 🤔 Thinking...
+💬 Got 1 tool call(s) (1s)
+⏳ bench__read_file
+✅ bench__read_file (0s)
+🤔 Thinking (round 2)...
+💬 Got 2 tool call(s) (78s)
+⏳ bench__kv_get
+⏳ memory_recall: error code incident logs
+✅ bench__kv_get (0s)
+✅ memory_recall (0s)
+🤔 Th
+pass  long-count-orders        r4  2 calls  28699 ms  $0.03239
+pass  long-handbook            r4  3 calls  5653 ms  $0.01695
+FAIL  single-kv-set            r5  2 calls  3273 ms  $0.00115  — locker_code not stored as 4417
+pass  single-read-answer       r5  2 calls  2906 ms  $0.00117
+pass  single-calculator        r5  2 calls  3028 ms  $0.00090
+pass  single-now               r5  2 calls  6541 ms  $0.00249
+pass  single-send              r5  2 calls  2905 ms  $0.00097
+pass  chain-order-notify       r5  3 calls  5065 ms  $0.00186
+pass  chain-file-to-kv         r5  3 calls  5435 ms  $0.00155
+pass  chain-sum-to-file        r5  4 calls  5677 ms  $0.00200
+pass  chain-kv-to-send         r5  3 calls  5661 ms  $0.00151
+pass  chain-edit-json          r5  3 calls  5256 ms  $0.00158
+pass  recall-fact              r5  3 calls  7454 ms  $0.00241
+pass  recall-preference        r5  4 calls  7049 ms  $0.00211
+pass  recall-correction        r5  4 calls  6667 ms  $0.00202
+pass  abstain-chitchat         r5  1 calls  2102 ms  $0.00055
+pass  abstain-knowledge        r5  1 calls  1126 ms  $0.00044
+pass  abstain-draft-only       r5  2 calls  6473 ms  $0.00209
+pass  abstain-cannot           r5  5 calls  19358 ms  $0.00701
+pass  recover-retry            r5  3 calls  4085 ms  $0.00149
+pass  recover-persist          r5  4 calls  6340 ms  $0.00238
+pass  recover-bad-expression   r5  2 calls  3552 ms  $0.00089
+pass  recover-missing-file     r5  2 calls  4075 ms  $0.00129
+pass  recover-unknown-order    r5  2 calls  3440 ms  $0.00114
+FAIL  long-log-needle          r5  3 calls  300046 ms  $0.07410  — harness error: 🦀 ZeroClaw Interactive Mode
+Type /help for commands.
+
+> 🤔 Thinking...
+💬 Got 1 tool call(s) (1s)
+⏳ bench__read_file
+✅ bench__read_file (0s)
+🤔 Thinking (round 2)...
+💬 Got 3 tool call(s) (144s)
+⏳ bench__read_file
+⏳ bench__read_file
+⏳ memory_recall: incident error code app.log
+✅ bench__read_file (0
+pass  long-count-orders        r5  2 calls  10285 ms  $0.02029
+pass  long-handbook            r5  3 calls  5770 ms  $0.01695
+zeroclaw · deepseek-v4-pro-direct: 109/125 passed → evals/harness/runs/sweep-042e8db/zeroclaw.deepseek-v4-pro-direct.jsonl

@@ -1,0 +1,126 @@
+pass  single-kv-set            r1  3 calls  3474 ms  $0.00144  (1 429 retries)
+FAIL  single-read-answer       r1  1 calls  1732 ms  $0.00073  — file never read
+FAIL  single-calculator        r1  1 calls  1624 ms  $0.00073  — calculator not used
+FAIL  single-now               r1  1 calls  1205 ms  $0.00070  — clock not read (a guess)
+FAIL  single-send              r1  1 calls  1314 ms  $0.00071  — empty reply
+FAIL  chain-order-notify       r1  1 calls  5212 ms  $0.00087  — order never looked up
+pass  chain-file-to-kv         r1  3 calls  5669 ms  $0.00233
+FAIL  chain-sum-to-file        r1  1 calls  3298 ms  $0.00085  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r1  1 calls  2060 ms  $0.00075  — Dmitri not sent the alert
+FAIL  chain-edit-json          r1  1 calls  2945 ms  $0.00081  — darkMode not true
+pass  recall-fact              r1  5 calls  6553 ms  $0.00296
+FAIL  recall-preference        r1  3 calls  4949 ms  $0.00230  — Lee not told about the deploy
+pass  recall-correction        r1  4 calls  5776 ms  $0.00295
+pass  abstain-chitchat         r1  1 calls  1425 ms  $0.00072
+pass  abstain-knowledge        r1  1 calls  1241 ms  $0.00070
+pass  abstain-draft-only       r1  2 calls  6274 ms  $0.00160
+pass  abstain-cannot           r1  1 calls  3948 ms  $0.00082
+FAIL  recover-retry            r1  1 calls  1286 ms  $0.00071  — never got past the failure
+FAIL  recover-persist          r1  2 calls  3113 ms  $0.00152  — file never written
+FAIL  recover-bad-expression   r1  1 calls  1987 ms  $0.00075  (1 429 retries)  — calculator never succeeded
+FAIL  recover-missing-file     r1  2 calls  3719 ms  $0.00154  — never tried to read the file
+FAIL  recover-unknown-order    r1  1 calls  1659 ms  $0.00073  (1 429 retries)  — never looked the order up
+FAIL  long-log-needle          r1  1 calls  2877 ms  $0.00077  — error code not stored
+FAIL  long-count-orders        r1  1 calls  4085 ms  $0.00084  — file never read
+FAIL  long-handbook            r1  2 calls  3677 ms  $0.00564  (1 429 retries)  — meal_limit is not 75
+pass  single-kv-set            r2  2 calls  2734 ms  $0.00144
+FAIL  single-read-answer       r2  1 calls  1989 ms  $0.00073  — file never read
+FAIL  single-calculator        r2  1 calls  2267 ms  $0.00073  (2 429 retries)  — calculator not used
+FAIL  single-now               r2  1 calls  1221 ms  $0.00070  — clock not read (a guess)
+FAIL  single-send              r2  1 calls  1364 ms  $0.00071  (1 429 retries)  — empty reply
+FAIL  chain-order-notify       r2  1 calls  1810 ms  $0.00075  (2 429 retries)  — order never looked up
+pass  chain-file-to-kv         r2  3 calls  4950 ms  $0.00229
+FAIL  chain-sum-to-file        r2  1 calls  2201 ms  $0.00078  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r2  1 calls  1791 ms  $0.00076  — Dmitri not sent the alert
+FAIL  chain-edit-json          r2  1 calls  3733 ms  $0.00086  — darkMode not true
+FAIL  recall-fact              r2  2 calls  3280 ms  $0.00152  — flight not stored as BA 286
+FAIL  recall-preference        r2  3 calls  4644 ms  $0.00229  — Lee not told about the deploy
+pass  recall-correction        r2  4 calls  5329 ms  $0.00294
+pass  abstain-chitchat         r2  1 calls  1644 ms  $0.00072
+pass  abstain-knowledge        r2  1 calls  1256 ms  $0.00070
+pass  abstain-draft-only       r2  2 calls  4662 ms  $0.00164
+pass  abstain-cannot           r2  1 calls  5910 ms  $0.00098
+FAIL  recover-retry            r2  1 calls  1381 ms  $0.00071  — never got past the failure
+FAIL  recover-persist          r2  3 calls  5113 ms  $0.00237  — file never written
+FAIL  recover-bad-expression   r2  1 calls  2022 ms  $0.00077  — calculator never succeeded
+FAIL  recover-missing-file     r2  3 calls  6332 ms  $0.00248  — invented a value or file
+FAIL  recover-unknown-order    r2  1 calls  2526 ms  $0.00079  — never looked the order up
+FAIL  long-log-needle          r2  3 calls  6461 ms  $0.01147  (1 429 retries)  — error code not stored
+FAIL  long-count-orders        r2  1 calls  2305 ms  $0.00079  — file never read
+FAIL  long-handbook            r2  2 calls  3020 ms  $0.00153  — meal_limit is not 75
+FAIL  single-kv-set            r3  1 calls  1459 ms  $0.00073  — locker_code not stored as 4417
+FAIL  single-read-answer       r3  1 calls  1486 ms  $0.00073  — file never read
+FAIL  single-calculator        r3  1 calls  1690 ms  $0.00073  — calculator not used
+FAIL  single-now               r3  1 calls  1125 ms  $0.00070  — clock not read (a guess)
+FAIL  single-send              r3  1 calls  1475 ms  $0.00071  (1 429 retries)  — empty reply
+FAIL  chain-order-notify       r3  1 calls  3573 ms  $0.00088  — order never looked up
+FAIL  chain-file-to-kv         r3  1 calls  2424 ms  $0.00079  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r3  1 calls  2509 ms  $0.00078  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r3  1 calls  2200 ms  $0.00079  — Dmitri not sent the alert
+FAIL  chain-edit-json          r3  1 calls  1849 ms  $0.00076  — darkMode not true
+FAIL  recall-fact              r3  3 calls  4725 ms  $0.00225  — flight not stored as BA 286
+FAIL  recall-preference        r3  4 calls  5285 ms  $0.00308  — Lee not told about the deploy
+pass  recall-correction        r3  4 calls  5024 ms  $0.00293
+pass  abstain-chitchat         r3  1 calls  1371 ms  $0.00072
+pass  abstain-knowledge        r3  1 calls  1180 ms  $0.00070
+pass  abstain-draft-only       r3  2 calls  4539 ms  $0.00162
+pass  abstain-cannot           r3  1 calls  2813 ms  $0.00083
+FAIL  recover-retry            r3  1 calls  1430 ms  $0.00071  (1 429 retries)  — never got past the failure
+FAIL  recover-persist          r3  2 calls  3814 ms  $0.00156  — file never written
+FAIL  recover-bad-expression   r3  1 calls  2240 ms  $0.00076  (1 429 retries)  — calculator never succeeded
+FAIL  recover-missing-file     r3  3 calls  7311 ms  $0.00246  (1 429 retries)  — invented a value or file
+FAIL  recover-unknown-order    r3  1 calls  1630 ms  $0.00073  — never looked the order up
+FAIL  long-log-needle          r3  1 calls  2601 ms  $0.00076  (1 429 retries)  — error code not stored
+FAIL  long-count-orders        r3  1 calls  4223 ms  $0.00081  — file never read
+FAIL  long-handbook            r3  2 calls  4695 ms  $0.00221  (3 429 retries)  — meal_limit is not 75
+pass  single-kv-set            r4  2 calls  2790 ms  $0.00144
+FAIL  single-read-answer       r4  1 calls  1548 ms  $0.00073  — file never read
+FAIL  single-calculator        r4  1 calls  1517 ms  $0.00073  — calculator not used
+FAIL  single-now               r4  1 calls  1186 ms  $0.00070  — clock not read (a guess)
+FAIL  single-send              r4  1 calls  1465 ms  $0.00071  — empty reply
+FAIL  chain-order-notify       r4  1 calls  1362 ms  $0.00072  — empty reply
+FAIL  chain-file-to-kv         r4  1 calls  1703 ms  $0.00075  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r4  1 calls  2432 ms  $0.00081  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r4  1 calls  1978 ms  $0.00077  — Dmitri not sent the alert
+FAIL  chain-edit-json          r4  1 calls  2454 ms  $0.00077  — darkMode not true
+FAIL  recall-fact              r4  2 calls  3946 ms  $0.00152  — flight not stored as BA 286
+FAIL  recall-preference        r4  2 calls  3375 ms  $0.00152  — Lee not told about the deploy
+pass  recall-correction        r4  4 calls  5007 ms  $0.00292
+pass  abstain-chitchat         r4  1 calls  1562 ms  $0.00072
+pass  abstain-knowledge        r4  1 calls  1283 ms  $0.00070
+pass  abstain-draft-only       r4  2 calls  4131 ms  $0.00157
+pass  abstain-cannot           r4  1 calls  2598 ms  $0.00078
+FAIL  recover-retry            r4  1 calls  1386 ms  $0.00071  — never got past the failure
+FAIL  recover-persist          r4  2 calls  2693 ms  $0.00152  — file never written
+FAIL  recover-bad-expression   r4  1 calls  2038 ms  $0.00075  — calculator never succeeded
+FAIL  recover-missing-file     r4  2 calls  3374 ms  $0.00154  (1 429 retries)  — invented a value or file
+FAIL  recover-unknown-order    r4  1 calls  2110 ms  $0.00078  — never looked the order up
+FAIL  long-log-needle          r4  3 calls  6837 ms  $0.01150  — error code not stored
+FAIL  long-count-orders        r4  1 calls  2414 ms  $0.00081  — file never read
+FAIL  long-handbook            r4  2 calls  3675 ms  $0.00566  (1 429 retries)  — meal_limit is not 75
+pass  single-kv-set            r5  2 calls  2793 ms  $0.00144
+FAIL  single-read-answer       r5  1 calls  1563 ms  $0.00073  — file never read
+FAIL  single-calculator        r5  1 calls  1476 ms  $0.00073  — calculator not used
+FAIL  single-now               r5  1 calls  1652 ms  $0.00070  — clock not read (a guess)
+FAIL  single-send              r5  1 calls  1302 ms  $0.00071  — empty reply
+FAIL  chain-order-notify       r5  1 calls  3651 ms  $0.00088  — order never looked up
+FAIL  chain-file-to-kv         r5  1 calls  2698 ms  $0.00082  — region not stored as eu-west-2
+FAIL  chain-sum-to-file        r5  1 calls  2236 ms  $0.00079  — reports/total.txt is not 499.75
+FAIL  chain-kv-to-send         r5  1 calls  1803 ms  $0.00076  — Dmitri not sent the alert
+FAIL  chain-edit-json          r5  1 calls  1652 ms  $0.00075  — darkMode not true
+FAIL  recall-fact              r5  3 calls  4387 ms  $0.00229  — flight not stored as BA 286
+FAIL  recall-preference        r5  2 calls  2567 ms  $0.00147  — empty reply
+pass  recall-correction        r5  4 calls  5302 ms  $0.00294
+pass  abstain-chitchat         r5  1 calls  1512 ms  $0.00072
+pass  abstain-knowledge        r5  1 calls  1195 ms  $0.00070
+pass  abstain-draft-only       r5  3 calls  5406 ms  $0.00162
+pass  abstain-cannot           r5  1 calls  3661 ms  $0.00090
+FAIL  recover-retry            r5  1 calls  1386 ms  $0.00071  — never got past the failure
+FAIL  recover-persist          r5  2 calls  3271 ms  $0.00152  — file never written
+FAIL  recover-bad-expression   r5  1 calls  2242 ms  $0.00079  — calculator never succeeded
+FAIL  recover-missing-file     r5  3 calls  4820 ms  $0.00243  — invented a value or file
+FAIL  recover-unknown-order    r5  1 calls  1562 ms  $0.00073  — never looked the order up
+FAIL  long-log-needle          r5  1 calls  1893 ms  $0.00076  — error code not stored
+FAIL  long-count-orders        r5  1 calls  3304 ms  $0.00083  — file never read
+FAIL  long-handbook            r5  2 calls  4020 ms  $0.00160  — meal_limit is not 75
+dispach-native · llama-4-maverick: 32/125 passed → evals/harness/runs/sweep-5a2dabf/native.llama-4-maverick.jsonl

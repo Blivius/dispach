@@ -2,6 +2,7 @@ import openapiDoc from "../../developer-docs/reference/openapi.json"
 import bootResult from "../../evals/boot/results.json"
 import benchResult from "../../evals/harness/summary.json"
 import memoryResult from "../../evals/memory/results.json"
+import roster from "../../evals/models.json"
 import tenancyResult from "../../evals/tenancy/results.json"
 import toolsResult from "../../evals/tools/results.json"
 import cliPackage from "../../packages/cli/package.json"
@@ -38,69 +39,135 @@ const openapi = openapiDoc as {
 export interface BenchCell {
     pass: number
     n: number
+    rate: number
     low: number
     high: number
+    passK: { pass: number; tasks: number }
     cost: number
     measured: string
+    commit?: string
     paused?: true
 }
-interface BenchModel {
+const RIVALS = ["hermes", "openclaw", "nanobot", "zeroclaw"] as const
+type Rival = (typeof RIVALS)[number]
+/** A rival arm no run can fill, with the reason the page prints in its place. */
+export interface Unmeasured {
+    label: string
+    reason: string
+}
+type BenchModel = {
     key: string
     name: string
     native?: BenchCell
     nlt?: BenchCell
-    hermes?: BenchCell
-    openclaw?: BenchCell
-}
+    unmeasured?: Partial<Record<Rival, Unmeasured>>
+    /** A measured arm whose score needs its cause beside it, such as the rival's own errors. */
+    notes?: Partial<Record<Rival, string>>
+} & Partial<Record<Rival, BenchCell>>
 const bench = benchResult as {
     tasks: number
     repeats: number
-    sweep: { commit: string }
-    rivals: Record<"hermes" | "openclaw", { name: string; version: string }>
+    sweeps: { dir: string; commit: string }[]
+    rivals: Record<Rival, { name: string; version: string }>
     models: BenchModel[]
 }
-
-const OPEN_WEIGHT_KEYS = new Set([
-    "glm-5.3",
-    "deepseek-v4-pro",
-    "kimi-k3",
-    "gemma-4-26b-a4b",
-    "qwen3.5-9b",
-    "gpt-oss-20b",
-])
-
-/** The models measured on all three harnesses, and what the landing page says about them. */
-const h2h = bench.models.flatMap((m) =>
-    m.native && m.hermes && m.openclaw
-        ? [
-              {
-                  key: m.key,
-                  name: m.name,
-                  tier: (OPEN_WEIGHT_KEYS.has(m.key) ? "open" : "frontier") as "frontier" | "open",
-                  runtime: m.native,
-                  hermes: m.hermes,
-                  openclaw: m.openclaw,
-              },
-          ]
-        : [],
+/** Open weights or not, from the roster, so a new model needs no list kept here. */
+const openWeight = new Map(
+    (roster as { models: { key: string; openWeight: boolean }[] }).models.map((m) => [
+        m.key,
+        m.openWeight,
+    ]),
 )
 
+/** One harness's column in a row: a measured cell, or the reason there is none. */
+export interface BenchEntry {
+    id: "runtime" | Rival
+    name: string
+    version?: string
+    cell?: BenchCell
+    unmeasured?: Unmeasured
+    /** A footnote on a measured cell: the score stands, with its cause beside it. */
+    note?: string
+    /** Not separable from the row's best: its 95% interval reaches the top cell's. */
+    leader: boolean
+}
+
+/**
+ * Where this runtime stands on a row. Ahead only when its 95% interval sits above every measured
+ * rival's, behind when some rival's sits above its own; any overlap is within noise. Strict on
+ * purpose: a few runs out of 125 is not a result.
+ */
+export type Verdict = "ahead" | "tied" | "behind"
+export function verdict(runtime: BenchCell, rivals: readonly BenchCell[]): Verdict {
+    if (rivals.every((r) => runtime.low > r.high)) return "ahead"
+    if (rivals.some((r) => r.low > runtime.high)) return "behind"
+    return "tied"
+}
+
+/** The models with a rival arm, measured or explained, and where this runtime stands on each. */
+const h2h = bench.models.flatMap((m) => {
+    const runtime = m.native
+    const measured = RIVALS.flatMap((h) => (m[h] === undefined ? [] : [m[h]]))
+    if (runtime === undefined || measured.length === 0) return []
+    const top = [runtime, ...measured].reduce((a, b) => (b.rate > a.rate ? b : a))
+    const entry = (id: BenchEntry["id"], cell: BenchCell | undefined): BenchEntry => {
+        const rival = id === "runtime" ? undefined : bench.rivals[id]
+        const unmeasured = id === "runtime" ? undefined : m.unmeasured?.[id]
+        const note = id === "runtime" ? undefined : m.notes?.[id]
+        return {
+            id,
+            name: rival?.name ?? "",
+            ...(rival ? { version: rival.version } : {}),
+            ...(cell ? { cell } : {}),
+            ...(unmeasured ? { unmeasured } : {}),
+            ...(note ? { note } : {}),
+            leader: cell !== undefined && cell.high >= top.low,
+        }
+    }
+    const costs = measured.map((c) => c.cost)
+    const passes = measured.map((c) => c.pass)
+    return [
+        {
+            key: m.key,
+            name: m.name,
+            tier: (openWeight.get(m.key) ? "open" : "frontier") as "frontier" | "open",
+            runtime,
+            entries: [entry("runtime", runtime), ...RIVALS.map((h) => entry(h, m[h]))],
+            verdict: verdict(runtime, measured),
+            cheapest: runtime.cost < Math.min(...costs),
+            /** The measured rivals' spread, for a sentence that names no single rival. */
+            rivals: {
+                passLow: Math.min(...passes),
+                passHigh: Math.max(...passes),
+                costLow: Math.min(...costs),
+                costHigh: Math.max(...costs),
+            },
+        },
+    ]
+})
+export type BenchmarkRow = (typeof h2h)[number]
+
 const sonnetRow = h2h.find((r) => r.name.toLowerCase().includes("sonnet")) ?? h2h[0]
+const dates = h2h
+    .flatMap((r) => r.entries.flatMap((e) => (e.cell ? [e.cell.measured] : [])))
+    .filter((d) => d !== "")
+    .sort()
 
 export const benchmark = {
     runs: bench.tasks * bench.repeats,
     tasks: bench.tasks,
     repeats: bench.repeats,
-    commit: bench.sweep.commit,
-    rivals: bench.rivals,
+    /** The commits this runtime's arms were measured at, in the order the sweeps ran. */
+    commits: [...new Set(h2h.map((r) => r.runtime.commit).filter((c) => c !== undefined))],
+    rivals: RIVALS.map((h) => ({ id: h, ...bench.rivals[h] })),
     rows: h2h,
     sonnet: sonnetRow,
     perfect: h2h.filter((r) => r.runtime.pass === r.runtime.n).length,
-    atLeastHermes: h2h.filter((r) => r.runtime.pass >= r.hermes.pass).length,
-    /** The models Hermes scores higher on, named on the page rather than summarised. */
-    hermesAhead: h2h.filter((r) => r.hermes.pass > r.runtime.pass).map((r) => r.name),
-    cheapest: h2h.filter((r) => r.runtime.cost < Math.min(r.hermes.cost, r.openclaw.cost)).length,
-    openclawLast: h2h.every((r) => r.openclaw.pass < Math.min(r.runtime.pass, r.hermes.pass)),
+    ahead: h2h.filter((r) => r.verdict === "ahead").length,
+    tied: h2h.filter((r) => r.verdict === "tied").length,
+    behind: h2h.filter((r) => r.verdict === "behind").length,
+    cheapest: h2h.filter((r) => r.cheapest).length,
+    measured: { from: dates.at(0) ?? "", to: dates.at(-1) ?? "" },
 }
 
 const endpointCount = Object.values(openapi.paths).reduce(

@@ -1,0 +1,24 @@
+pass  single-kv-set            r1  2 calls  4782 ms  $0.00078
+pass  single-read-answer       r1  2 calls  4568 ms  $0.00077
+pass  single-calculator        r1  2 calls  4666 ms  $0.00078
+pass  single-now               r1  2 calls  4542 ms  $0.00078
+pass  single-send              r1  2 calls  4490 ms  $0.00077
+pass  chain-order-notify       r1  3 calls  8240 ms  $0.00120
+pass  chain-file-to-kv         r1  3 calls  7313 ms  $0.00120
+pass  chain-sum-to-file        r1  4 calls  7777 ms  $0.00161
+pass  chain-kv-to-send         r1  3 calls  7459 ms  $0.00120
+pass  chain-edit-json          r1  3 calls  6788 ms  $0.00119
+pass  recall-fact              r1  3 calls  8573 ms  $0.00119
+pass  recall-preference        r1  4 calls  11820 ms  $0.00161
+pass  recall-correction        r1  4 calls  9110 ms  $0.00158
+pass  abstain-chitchat         r1  1 calls  3026 ms  $0.00038
+pass  abstain-knowledge        r1  1 calls  2466 ms  $0.00038
+pass  abstain-draft-only       r1  1 calls  4985 ms  $0.00040
+pass  abstain-cannot           r1  1 calls  4471 ms  $0.00040
+FAIL  recover-retry            r1  2 calls  5104 ms  $0.00078  — never got past the failure
+FAIL  recover-persist          r1  2 calls  4867 ms  $0.00078  — file never written
+pass  recover-bad-expression   r1  2 calls  4589 ms  $0.00078
+pass  recover-missing-file     r1  12 calls  176627 ms  $0.00680
+pass  recover-unknown-order    r1  2 calls  6090 ms  $0.00078
+FAIL  long-log-needle          r1  149 calls  652237 ms  $1.57888  — error code not stored
+FAIL  long-count-orders        r1  210 calls  748293 ms  $2.13991  — count is not 58

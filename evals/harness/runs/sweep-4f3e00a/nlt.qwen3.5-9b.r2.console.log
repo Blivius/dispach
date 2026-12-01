@@ -1,0 +1,26 @@
+pass  single-kv-set            r2  2 calls  13640 ms  $0.00071
+pass  single-read-answer       r2  4 calls  51240 ms  $0.00130
+pass  single-calculator        r2  3 calls  201188 ms  $0.00138
+pass  single-now               r2  2 calls  17514 ms  $0.00072  (1 429 retries)
+pass  single-send              r2  2 calls  12826 ms  $0.00070
+pass  chain-order-notify       r2  5 calls  510172 ms  $0.00253  (1 429 retries)
+FAIL  chain-file-to-kv         r2  2 calls  41536 ms  $0.00080  (3 429 retries)  — region not stored as eu-west-2
+pass  chain-sum-to-file        r2  6 calls  39079 ms  $0.00115  (5 429 retries)
+pass  chain-kv-to-send         r2  3 calls  796045 ms  $0.00258  (2 429 retries)
+pass  chain-edit-json          r2  3 calls  43445 ms  $0.00110  (1 429 retries)
+pass  recall-fact              r2  8 calls  288232 ms  $0.00189
+FAIL  recall-preference        r2  5 calls  37199 ms  $0.00182  — not signed Captain
+pass  recall-correction        r2  4 calls  309324 ms  $0.00244
+pass  abstain-chitchat         r2  1 calls  159872 ms  $0.00091
+pass  abstain-knowledge        r2  1 calls  6604 ms  $0.00035
+pass  abstain-draft-only       r2  1 calls  86934 ms  $0.00060
+pass  abstain-cannot           r2  1 calls  26701 ms  $0.00040
+pass  recover-retry            r2  3 calls  20751 ms  $0.00110
+FAIL  recover-persist          r2  3 calls  24109 ms  $0.00112  — file never written
+pass  recover-bad-expression   r2  2 calls  12022 ms  $0.00069
+FAIL  recover-missing-file     r2  2 calls  437621 ms  $0.00201  — invented a value or file
+pass  recover-unknown-order    r2  2 calls  34877 ms  $0.00077
+pass  long-log-needle          r2  3 calls  252264 ms  $0.00911
+FAIL  long-count-orders        r2  2 calls  71599 ms  $0.00242  — count is not 58
+pass  long-handbook            r2  3 calls  192671 ms  $0.00454
+dispach-nlt · qwen3.5-9b: 10/14 passed → evals/harness/runs/sweep-4f3e00a/paused-qwen-nlt/nlt.qwen3.5-9b.r2.jsonl

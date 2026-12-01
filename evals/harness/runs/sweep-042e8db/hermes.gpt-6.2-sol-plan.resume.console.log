@@ -1,0 +1,26 @@
+pass  single-kv-set            r5  4 calls  25353 ms  $0.00636
+pass  single-read-answer       r5  3 calls  21823 ms  $0.02301
+pass  single-calculator        r5  3 calls  21632 ms  $0.00348
+pass  single-now               r5  3 calls  21295 ms  $0.01318
+pass  single-send              r5  4 calls  22202 ms  $0.02562
+pass  chain-order-notify       r5  5 calls  25630 ms  $0.00963
+pass  chain-file-to-kv         r5  5 calls  26581 ms  $0.00884
+pass  chain-sum-to-file        r5  5 calls  35946 ms  $0.00911
+pass  chain-kv-to-send         r5  5 calls  27591 ms  $0.00866
+pass  chain-edit-json          r5  5 calls  29383 ms  $0.00987
+pass  recall-fact              r5  5 calls  29481 ms  $0.00848
+pass  recall-preference        r5  7 calls  35180 ms  $0.01078
+pass  recall-correction        r5  7 calls  32942 ms  $0.01199
+pass  abstain-chitchat         r5  1 calls  16459 ms  $0.01054
+pass  abstain-knowledge        r5  1 calls  17024 ms  $0.00122
+pass  abstain-draft-only       r5  1 calls  17392 ms  $0.00158
+pass  abstain-cannot           r5  2 calls  23653 ms  $0.00445
+pass  recover-retry            r5  4 calls  22058 ms  $0.01565
+FAIL  recover-persist          r5  7 calls  33017 ms  $0.01406  — file never written
+pass  recover-bad-expression   r5  3 calls  24575 ms  $0.01369
+pass  recover-missing-file     r5  5 calls  26021 ms  $0.01207
+pass  recover-unknown-order    r5  3 calls  21820 ms  $0.01462
+FAIL  long-log-needle          r5  8 calls  44232 ms  $0.04516  — error code not stored
+pass  long-count-orders        r5  3 calls  24929 ms  $0.05202
+pass  long-handbook            r5  5 calls  27143 ms  $0.03426
+hermes · gpt-6.2-sol-plan: 23/25 passed → evals/harness/runs/sweep-042e8db/hermes.gpt-6.2-sol-plan.jsonl

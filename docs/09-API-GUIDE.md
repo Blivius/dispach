@@ -1,5 +1,10 @@
 # 09 — API guide
 
+> **Superseded by the docs site.** The [HTTP API guide](https://dispach.blivius.com/docs/runtime/http-api) and the
+> [TypeScript client guide](https://dispach.blivius.com/docs/runtime/client) cover this walkthrough in more depth and are
+> checked against the code by `bun run docs:check`. This file is kept for its history and is no
+> longer updated.
+
 A worked walkthrough of the agent server, from `docker compose up` to a streamed reply.
 
 This is the *guide*. [`04-SPEC-WIRE.md`](04-SPEC-WIRE.md) is the **contract** — every route, every

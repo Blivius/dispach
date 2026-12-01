@@ -7,6 +7,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, extname, join, relative, resolve } from "node:path"
+import { headingSlug, SPECS } from "../site/lib/specs"
 
 const ROOT = resolve(import.meta.dirname, "..")
 const DOCS = join(ROOT, "developer-docs")
@@ -51,36 +52,89 @@ const markdownFiles = (directory: string): string[] => {
     return found
 }
 
-const slug = (heading: string): string =>
-    heading
-        .toLowerCase()
-        .replace(/`([^`]*)`/g, "$1")
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-        .replace(/[^\p{L}\p{N}\s-]/gu, "")
-        .trim()
-        .replace(/\s+/g, "-")
+// The specs render from `docs/` in place (`site/lib/specs.ts`), so they are pages like any other here.
+const specPages = SPECS.map((name) => join(ROOT, "docs", `${name}.md`))
+const isSpec = (file: string): boolean => specPages.includes(file)
+// `source.ts` must name them as literals for its macro, so that list is checked against SPECS.
+const specFiles = [
+    ...(
+        /const specs = defineDocs\([\s\S]*?files: \[([\s\S]*?)\]/.exec(
+            readFileSync(join(ROOT, "site/lib/source.ts"), "utf8"),
+        )?.[1] ?? ""
+    ).matchAll(/"([\w-]+)\.md"/g),
+].map((m) => m[1])
+if (specFiles.join(",") !== SPECS.join(","))
+    failures.push(
+        `site/lib/source.ts renders specs ${specFiles.join(", ")}; site/lib/specs.ts lists ${SPECS.join(", ")}`,
+    )
 
-const headings = new Map<string, Set<string>>()
+/** Fenced and inline code removed: what a reader sees as prose. */
+const prose = (text: string): string =>
+    text.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, "").replace(/`[^`\n]*`/g, "")
+
+// Any Markdown file can be a link target (a guide links `docs/00-DECISIONS.md#…` on GitHub), so its
+// headings are read on demand. Code is stripped first: a `# comment` in a fence is no heading.
+const headingCache = new Map<string, Set<string>>()
+const headingsOf = (file: string): Set<string> => {
+    let found = headingCache.get(file)
+    if (found === undefined) {
+        const text = readFileSync(file, "utf8").replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1\s*$/gm, "")
+        found = new Set(
+            [...text.matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => headingSlug(m[1]?.trim() ?? "")),
+        )
+        headingCache.set(file, found)
+    }
+    return found
+}
+
 const links = new Map<string, string[]>()
-const allPages = directories.flatMap(markdownFiles)
+const allPages = [...directories.flatMap(markdownFiles), ...specPages]
 for (const file of allPages) {
     const text = readFileSync(file, "utf8")
-    headings.set(
-        file,
-        new Set(
-            [...text.matchAll(/^#{1,6}\s+(.+)$/gm)].map((match) => slug(match[1]?.trim() ?? "")),
-        ),
-    )
+    // Site prose carries no em dashes, and a rendered spec no private pre-release or consumer names.
+    // Quoted program output in code is exempt: it says what the program prints. So is the changelog
+    // page, a verbatim copy of CHANGELOG.md: rewriting history would make it wrong (as in facts.ts).
+    const visible = prose(text)
+    if (visible.includes("\u2014") && !file.endsWith("runtime/changelog.md"))
+        failures.push(
+            `${relative(ROOT, file)} has an em dash in prose; use a comma, colon or parentheses`,
+        )
+    if (isSpec(file) && /pilot|velacrew|velaops/i.test(visible))
+        failures.push(
+            `${relative(ROOT, file)} names a pilot pre-release or a consumer; the site renders it`,
+        )
     links.set(
         file,
         [...text.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g)].map((match) => match[1]?.trim() ?? ""),
     )
 }
 
+// fumadocs-openapi's route for an operation: the path lowercased without braces, then the method.
+const operationRoutes = new Set<string>()
+for (const [path, methods] of Object.entries(
+    (
+        JSON.parse(readFileSync(join(DOCS, "reference", "openapi.json"), "utf8")) as {
+            paths: Record<string, Record<string, unknown>>
+        }
+    ).paths,
+))
+    for (const method of Object.keys(methods))
+        operationRoutes.add(
+            `/docs/reference/http${path.toLowerCase().replace(/[{}]/g, "")}/${method}`,
+        )
+
 const navigated = new Set<string>()
 for (const [source, targets] of links) {
     for (const raw of targets) {
         if (raw === "" || /^(?:https?:|mailto:)/.test(raw)) continue
+        // A generated API page is a route, not a file: it must name an operation in openapi.json.
+        if (raw.startsWith("/docs/reference/http/")) {
+            if (!operationRoutes.has(raw.split("#")[0] as string))
+                failures.push(
+                    `${relative(ROOT, source)} links ${raw}, which is no operation in openapi.json`,
+                )
+            continue
+        }
         const [encodedPath, anchor] = raw.split("#", 2)
         const localPath = decodeURIComponent(encodedPath ?? "")
         let target = localPath === "" ? source : resolve(dirname(source), localPath)
@@ -89,9 +143,21 @@ for (const [source, targets] of links) {
             failures.push(`${relative(ROOT, source)} links to missing ${raw}`)
             continue
         }
-        // A Markdown page and an image become site routes; any other local file is dead on the site
-        // even though it exists on disk (`openapi.json` was linked like this and 404'd).
-        if (extname(target) !== ".md" && !/\.(?:png|jpe?g|gif|svg|webp)$/i.test(target)) {
+        const outside = relative(DOCS, target).startsWith("..")
+        if (source.endsWith("SUMMARY.md") && outside && !isSpec(target)) {
+            failures.push(
+                `${relative(ROOT, source)} links ${raw}, which is not a rendered spec (site/lib/specs.ts)`,
+            )
+            continue
+        }
+        // A Markdown page and an image become site routes; any other file under developer-docs is dead
+        // on the site even though it exists on disk (`openapi.json` was linked like this and 404'd).
+        // A file elsewhere in the repository renders as its GitHub view (`siteHref`).
+        if (
+            !outside &&
+            extname(target) !== ".md" &&
+            !/\.(?:png|jpe?g|gif|svg|webp)$/i.test(target)
+        ) {
             failures.push(
                 `${relative(ROOT, source)} links to ${raw}, which is not a page on the site; link a page, or the file on GitHub`,
             )
@@ -99,7 +165,7 @@ for (const [source, targets] of links) {
         }
         if (extname(target) === ".md") {
             if (source.endsWith("SUMMARY.md")) navigated.add(target)
-            if (anchor !== undefined && anchor !== "" && !headings.get(target)?.has(anchor)) {
+            if (anchor !== undefined && anchor !== "" && !headingsOf(target).has(anchor)) {
                 failures.push(`${relative(ROOT, source)} links to missing heading ${raw}`)
             }
         }
@@ -155,16 +221,16 @@ for (const route of routes) {
         )
 }
 
-// "What's new since 0.2.0" claims to cover every 0.2.x release, and the landing page's version chip
+// "What's new since 0.2.0" claims to cover every release after 0.2.0, and the landing page's version chip
 // links to it. It stopped at 0.2.3 for ten releases, including 0.2.12's breaking Node floor, because
-// nothing compared it with the changelog. Every stable 0.2.x after 0.2.0 needs a `## <version>` there.
+// nothing compared it with the changelog. Every stable release after 0.2.0 needs a `## <version>` there.
 {
     const whatsNew = readFileSync(join(DOCS, "runtime", "whats-new-since-0-2-0.md"), "utf8")
     const released = [
-        ...readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").matchAll(/^## (0\.2\.\d+) /gm),
+        ...readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").matchAll(/^## (\d+\.\d+\.\d+) /gm),
     ]
         .map((m) => m[1] as string)
-        .filter((v) => v !== "0.2.0")
+        .filter((v) => v !== "0.2.0" && !v.startsWith("0.1."))
     for (const version of released) {
         if (!new RegExp(`^## ${version.replaceAll(".", "\\.")}$`, "m").test(whatsNew))
             failures.push(
@@ -213,6 +279,38 @@ for (const [path, operations] of Object.entries(openapi.paths)) {
             )
     }
 }
+
+// Vercel builds only what `.vercelignore` lets through, so a file the site reads from outside `site/`
+// and `developer-docs/` builds locally and fails the deploy (the specs and `evals/models.json` did).
+// Every such file needs its own `!path` line: the relative imports in the site's source, the specs,
+// and the decisions log `specs.ts` reads.
+const allowed = new Set(
+    readFileSync(join(ROOT, ".vercelignore"), "utf8")
+        .split("\n")
+        .filter((line) => line.startsWith("!"))
+        .map((line) => line.slice(1).trim()),
+)
+const siteSources = (directory: string): string[] =>
+    readdirSync(directory, { recursive: true, encoding: "utf8" })
+        .filter(
+            (name) => /\.tsx?$/.test(name) && !/(^|\/)(node_modules|\.next|\.source)\//.test(name),
+        )
+        .map((name) => join(directory, name))
+const needed = new Set(["docs/00-DECISIONS.md", ...SPECS.map((name) => `docs/${name}.md`)])
+for (const file of ["lib", "app", "components"].flatMap((d) =>
+    siteSources(join(ROOT, "site", d)),
+)) {
+    for (const match of readFileSync(file, "utf8").matchAll(/from "(\.{1,2}\/[^"]+)"/g)) {
+        const target = relative(ROOT, resolve(dirname(file), match[1] ?? ""))
+        if (target.startsWith("site/") || target.startsWith("developer-docs/")) continue
+        needed.add(extname(target) === "" ? `${target}.ts` : target)
+    }
+}
+for (const path of needed)
+    if (!allowed.has(path))
+        failures.push(
+            `the site reads ${path}, which .vercelignore keeps out of the deploy: add !${path}`,
+        )
 
 if (failures.length > 0) {
     process.stderr.write(

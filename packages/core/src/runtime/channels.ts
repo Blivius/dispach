@@ -569,9 +569,14 @@ export class ChannelHub {
             const role = bound.agent.manifest.channels?.find(
                 (entry) => entry.id === transport.id,
             )?.role
+            // In a group the model hears several people in one history, so each message says who.
+            if (message.group === true) {
+                input = `${message.senderName ?? message.senderHandle ?? message.senderId ?? "Someone"}: ${input}`
+            }
             const result = await bound.agent.send(input, {
                 sessionKey: message.sessionKey,
                 source: transport.id,
+                ...(message.group === true ? { group: true } : {}),
                 ...(message.audio === undefined ? {} : { inputKind: "voice" as const }),
                 ...(role === undefined ? {} : { role }),
                 ...(images.length === 0 ? {} : { images }),
@@ -620,7 +625,7 @@ export class ChannelHub {
                 steps: result.steps,
                 durationMs: result.durationMs,
             })
-            // `delivery.reply: final` sends the last step's prose alone when there is one (pilot.14).
+            // `delivery.reply: final` sends the last step's prose alone when there is one.
             const reply =
                 bound.agent.manifest.delivery?.reply === "final" && result.finalText !== undefined
                     ? result.finalText

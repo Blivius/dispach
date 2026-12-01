@@ -41,6 +41,40 @@ plugins:
 
 Spans carry names, models, token counts, latencies and outcomes, never a prompt, a reply or a tool's output. A turn never waits on the collector. When exports fail, an `agent.warning` with code `trace_export_failed` says so on the first failure and every twentieth, and `trace_export_recovered` reports how many spans were lost; failed exports are not retried. `serve` writes both to its log as well, so they appear in `docker logs`.
 
+## Keeping a server up
+
+```bash
+dispach daemon install        # one service for every agent; checks it will boot first
+dispach status                # the service, every agent, every channel, on one screen
+dispach restart milo          # reload one agent after editing agent.yaml or .env
+dispach logs -f               # the server's stderr
+dispach stop                  # stop every agent and service cleanly (--dry-run first)
+dispach start milo            # switch an agent back on
+```
+
+- **macOS** gets a LaunchAgent and **Linux** a systemd user unit. On Linux, `daemon install` prints the commands to start it; run `loginctl enable-linger` too, or the unit stops when you log out.
+- **A configuration error stops the service once** instead of restarting it forever, and `status` shows the exit code and the end of stderr, exiting non-zero so a monitor can use it.
+- **`stop` disables the service as well as stopping it**, so it does not come back at the next login. It asks each process to stop, which is the only path that cleans up commands an agent left running.
+- **The service definition holds no secrets.** The agent reads its credentials from the `0600` `.env` beside its manifest.
+
+## Where things live
+
+```
+~/.dispach/
+  store.db          sessions, memory, the outbox: one database for every agent
+  agents/<name>/    agent.yaml, .env (0600), workspace/, skills/
+  logs/<id>.*.log   what a background service wrote
+  sources/          skill-catalogue clones, shared by every agent
+```
+
+Every table is keyed by the manifest `id`, so two directories with the same `id` share a conversation history. Removing an agent touches its directory, its rows, its logs and possibly a service, so there is a command for it:
+
+```bash
+dispach remove milo --dry-run   # exactly what would go
+dispach remove milo             # the same listing, then asks for the name typed back
+dispach remove --prune          # data left behind by an agent whose directory is gone
+```
+
 ## Persistence and backups
 
 Back up the complete Dispach home or the deployment volume while writes are quiesced. A useful backup includes manifests, workspace files, SQLite stores, secret environment files, and key material. Test restore into an isolated home before relying on the procedure.

@@ -41,8 +41,8 @@
  *
  * Factory maps in exactly the shape `RuntimeOptions` already accepts, merged **over** whatever the
  * embedder registered directly. Nothing in the loop changes; a plugin is a different way to populate
- * the same seams that already existed. Middleware is Phase 9B and deliberately absent — a wrap point
- * is a new seam in `turn.ts` and belongs in its own reviewable change.
+ * the same seams that already existed. Middleware registered through `use()` comes back as
+ * `LoadedPlugins.middleware`, in the order it was added.
  */
 
 import { existsSync, readFileSync } from "node:fs"

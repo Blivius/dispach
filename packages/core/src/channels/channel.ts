@@ -54,6 +54,13 @@ export interface RawInbound {
     readonly senderKind?: "agent"
     /** Thread, topic, or forum sub-id. Keeps a forum topic from sharing one session with its group. */
     readonly thread?: string
+    /**
+     * The conversation has more people in it than the agent and this sender: a WhatsApp group. The
+     * turn is then treated as a room's (`memory/scopes.ts`): it reads shared memory only, never writes
+     * the agent's own notes, keeps the group's session key under any `sessions.scope`, and the input
+     * names who said it. Absent is a one-to-one chat, as every channel before this assumed.
+     */
+    readonly group?: boolean
     /** The words, or a voice note's caption. May be empty when `audio` is present. */
     readonly text: string
     /**
@@ -340,7 +347,10 @@ export interface ChannelTransport {
 }
 
 export interface WebhookDelivery {
-    /** Parsed JSON, or the raw string when the body was not JSON. */
+    /**
+     * Parsed JSON, always. The server answers `400 body_not_json` to a body that does not parse,
+     * before the transport sees it, and an empty body arrives as `{}`.
+     */
     readonly body: unknown
     /** Lowercased header names. Providers disagree about case and none of them should have to care. */
     readonly headers: Readonly<Record<string, string>>
@@ -362,7 +372,7 @@ export interface WebhookOutcome {
  */
 export interface ChannelBinding {
     readonly transport: ChannelTransport
-    /** Inbound allowlist. Absent or `["*"]` permits anyone. **Inbound only.** */
+    /** Inbound allowlist. Absent or empty permits nobody; `"*"` permits anyone. **Inbound only.** */
     readonly allowFrom?: readonly string[]
     readonly enabled: boolean
     /**

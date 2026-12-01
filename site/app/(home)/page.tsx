@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import { ArchitectureBand } from "@/components/architecture-band"
 import { BenchmarkTable } from "@/components/benchmark-table"
@@ -19,9 +20,30 @@ import {
     siteUrl,
 } from "@/lib/shared"
 
+export const metadata: Metadata = { alternates: { canonical: siteUrl } }
+
+/**
+ * What this is, for search engines and answer engines, in schema.org's words. Every value is derived:
+ * the version from the CLI's package.json, the rest from the brand and the parent company.
+ */
+const softwareSchema = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: brand.name,
+    description: `Open-source, self-hosted agent runtime your product calls over HTTP: memory, tools, schedules, channels and approvals on any OpenAI-compatible model.`,
+    applicationCategory: "DeveloperApplication",
+    operatingSystem: "Linux, macOS",
+    softwareVersion: evidence.version,
+    license: "https://www.apache.org/licenses/LICENSE-2.0",
+    url: siteUrl,
+    downloadUrl: `https://www.npmjs.com/package/${brand.slug}`,
+    sameAs: [repoUrl],
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    publisher: { "@type": "Organization", name: parentCompany.name, url: parentCompany.url },
+}
+
 const QUICKSTART = "/docs/runtime/quickstart/install-and-serve"
 const BENCHMARK = "/docs/runtime/benchmarks"
-const { hermes, openclaw } = benchmark.rivals
 
 const INSTALL_OPTIONS: readonly InstallOption[] = [
     {
@@ -64,7 +86,7 @@ export default function HomePage() {
                 ? `${sonnet.runtime.pass}/${sonnet.runtime.n}`
                 : `${benchmark.perfect}/${benchmark.rows.length}`,
             label: sonnet
-                ? `${sonnet.name} for $${sonnet.runtime.cost.toFixed(2)}; ${openclaw.name} cost $${sonnet.openclaw.cost.toFixed(2)}`
+                ? `${sonnet.name} for $${sonnet.runtime.cost.toFixed(2)}; the other harnesses ${sonnet.rivals.passLow}–${sonnet.rivals.passHigh} for $${sonnet.rivals.costLow.toFixed(2)}–$${sonnet.rivals.costHigh.toFixed(2)}`
                 : "Perfect multi-turn harness runs",
             href: BENCHMARK,
         },
@@ -87,6 +109,11 @@ export default function HomePage() {
 
     return (
         <main className="flex flex-1 flex-col">
+            <script
+                type="application/ld+json"
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: static build-time JSON-LD schema
+                dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareSchema) }}
+            />
             <div className="mx-auto w-full max-w-6xl border-x border-fd-border/70">
                 {/* Hero */}
                 <section className="relative px-5 pt-12 pb-16 sm:px-8 lg:pt-20 lg:pb-20">
@@ -189,19 +216,21 @@ export default function HomePage() {
                 {/* Interactive Head-to-Head Benchmarks */}
                 <BenchmarkTable
                     brandName={brand.name}
-                    commit={benchmark.commit}
                     runs={benchmark.runs}
                     tasks={benchmark.tasks}
                     repeats={benchmark.repeats}
-                    atLeastHermes={benchmark.atLeastHermes}
-                    cheapest={benchmark.cheapest}
-                    openclawLast={benchmark.openclawLast}
-                    hermesName={hermes.name}
-                    hermesVersion={hermes.version}
-                    openclawName={openclaw.name}
-                    openclawVersion={openclaw.version}
+                    commits={benchmark.commits}
+                    rivals={benchmark.rivals}
                     rows={benchmark.rows}
+                    ahead={benchmark.ahead}
+                    tied={benchmark.tied}
+                    behind={benchmark.behind}
+                    cheapest={benchmark.cheapest}
+                    measured={benchmark.measured}
                     benchmarkHref={BENCHMARK}
+                    runsHref={`${repoUrl}/tree/main/evals/harness/runs`}
+                    scriptHref={`${repoUrl}/blob/main/scripts/bench/run.ts`}
+                    disputeHref={`${repoUrl}/issues/new?template=benchmark.yml`}
                 />
 
                 {/* Architecture & Built-in primitives */}

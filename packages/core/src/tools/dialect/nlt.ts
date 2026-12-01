@@ -28,7 +28,8 @@ import { estimateMessageTokens } from "../../context/tokens.ts"
 import { typeWords } from "../json-schema.ts"
 import { renderTrusted } from "../trust.ts"
 import type { FieldError, JsonSchemaNode, ToolIntent, ToolResult, ToolSpec } from "../types.ts"
-import type { ParsedOutput, StreamFilter, ToolDialect } from "./dialect.ts"
+import type { ParsedOutput, StepOutput, StreamFilter, ToolDialect } from "./dialect.ts"
+import { parseNative } from "./native.ts"
 import { renderNotEnabledText } from "./not-enabled.ts"
 
 /** Opens a multi-line value. */
@@ -141,6 +142,14 @@ const ATTEMPTED_CALL: readonly RegExp[] = [
     // rule above missed it, and it was delivered as the reply. The `name=` attribute on a line of its
     // own is what prose about markup does not write.
     /^\s*<\s*(?:invoke|tool_call|tool_use|tool|function_call|function)\b[^>]*\bname\s*=\s*["'][^"']+["'][^>]*>\s*$/im,
+    // A start or end marker for an action or tool call, in whatever punctuation the model chose:
+    // deepseek-v4-pro wrote `<##action_start##>` … `<##action_end##>` around a `Tool:` line
+    // (evals/groups). The class is "a delimiter naming a call's start or end", not this spelling.
+    /<[^\w\s>]*\s*(?:action|tool[_ ]?calls?|tool|function[_ ]?calls?|function)[_\s-]*(?:start|end|begin)\b[^>]*>/i,
+    // A block's terminator with no opener: `name: value` lines closed by `END`, with the `ACTION:` line
+    // missing (deepseek-v4-pro wrote `tools_load` / `group: mail` / `END`, evals/groups). Only the
+    // protocol puts a bare upper-case END directly under a field line.
+    /^[ \t]*[A-Za-z_][\w.-]*[ \t]*:.*\n[ \t]*END[ \t]*$/m,
 ]
 
 /** `ACTION:` after other text on its line, with an `END` alone on a later line. */
@@ -998,6 +1007,57 @@ function renderObservationText(result: ToolResult): string {
     return `OBSERVATION ${result.slug} — ${state}\n${renderTrusted(result)}`
 }
 
+/**
+ * A step's text with any structured calls appended as the NLT blocks they stand for.
+ *
+ * An NLT request declares no tools, and some endpoints return `tool_calls` anyway: Mistral's API
+ * turns the model's own call tokens into structured calls whatever the request said. Read as text
+ * only, the call was dropped and the turn ended as an empty reply with nothing reported — Mistral
+ * Large 4 scored 18/125 on the harness benchmark that way, with the right tool and arguments in
+ * nearly every one. Writing the calls as blocks keeps the protocol text: the replay shows the model
+ * an ACTION block, never a call shape it was not taught. Arguments are read by `parseNative`, so a
+ * document that is not JSON earns the repair instead of running a tool with nothing.
+ *
+ * `text` is what the parser reads and holds only the readable calls; `replay` also writes an
+ * unreadable one, its arguments verbatim. The repair follows the replayed call, and a call with
+ * nothing in it was an empty assistant message, which Mistral refuses with a 400 ("must have either
+ * content or tool_calls") — the turn failed on the repair meant to rescue it.
+ */
+function withStructuredCalls(output: StepOutput): {
+    readonly text: string
+    readonly replay: string
+    readonly malformed?: readonly FieldError[]
+} {
+    if (output.calls.length === 0) return { text: output.text, replay: output.text }
+    const blocks: string[] = []
+    const replayed: string[] = []
+    const malformed: FieldError[] = []
+    for (const call of output.calls) {
+        const read = parseNative({ text: "", calls: [call] })
+        const intent = read.intents[0]
+        if (intent === undefined) {
+            malformed.push(...(read.malformed ?? []))
+            replayed.push(
+                `ACTION: ${call.name.trim() || "(unnamed)"}\narguments: ${HEREDOC_OPEN}\n${call.arguments}\n${HEREDOC_CLOSE}\nEND`,
+            )
+            continue
+        }
+        const fields = Object.entries(intent.args).map(([key, value]) => {
+            const text = typeof value === "string" ? value : JSON.stringify(value)
+            return text.includes("\n")
+                ? `${key}: ${HEREDOC_OPEN}\n${text}\n${HEREDOC_CLOSE}`
+                : `${key}: ${text}`
+        })
+        const block = [`ACTION: ${intent.slug}`, ...fields, "END"].join("\n")
+        blocks.push(block)
+        replayed.push(block)
+    }
+    const join = (parts: readonly string[]) =>
+        [output.text.trimEnd(), ...parts].filter((part) => part !== "").join("\n\n")
+    const written = { text: join(blocks), replay: join(replayed) }
+    return malformed.length === 0 ? written : { ...written, malformed }
+}
+
 export const nltDialect: ToolDialect = {
     id: "nlt",
 
@@ -1018,15 +1078,20 @@ export const nltDialect: ToolDialect = {
     // text-dialect body is byte-for-byte what it was before native existed.
     requestTools: () => undefined,
 
-    // `parseNlt` keeps its string signature: it is a text parser, and giving it the envelope would
-    // imply it might read the other half. It never does.
-    parse: (output) => parseNlt(output.text),
+    // `parseNlt` keeps its string signature: it is a text parser. Structured calls reach it as the
+    // blocks they stand for (`withStructuredCalls`), so the parse and the replay read the same text.
+    parse(output) {
+        const written = withStructuredCalls(output)
+        const parsed = parseNlt(written.text)
+        if (written.malformed === undefined) return parsed
+        return { ...parsed, malformed: [...(parsed.malformed ?? []), ...written.malformed] }
+    },
 
     createStreamFilter: createNltStreamFilter,
 
     // The *raw* text, blocks and all, so the next call sees the call it made rather than a
     // cleaned-up version that no longer explains the observation following it.
-    renderCall: (output) => ({ role: "assistant", content: output.text }),
+    renderCall: (output) => ({ role: "assistant", content: withStructuredCalls(output).replay }),
 
     renderObservation(results) {
         const body = results.map(renderObservationText).join("\n\n")

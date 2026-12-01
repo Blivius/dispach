@@ -93,6 +93,8 @@ export function toInbound(event: SlackEvent, botUserId?: string): RawInbound | u
         senderId: event.user,
         senderHandle: event.user,
         ...(thread === undefined ? {} : { thread }),
+        // A channel or group DM is read by others, so the runtime treats it as a room for memory.
+        ...(direct ? {} : { group: true }),
         text,
         receivedAt: new Date(Number(event.ts) * 1000).toISOString(),
     }

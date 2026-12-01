@@ -1,0 +1,27 @@
+pass  single-kv-set            r1  4 calls  28407 ms  $0.00074
+pass  single-read-answer       r1  2 calls  10589 ms  $0.00070
+pass  single-calculator        r1  2 calls  9011 ms  $0.00069
+FAIL  single-now               r1  2 calls  34439 ms  $0.00075  — wrong weekday
+pass  single-send              r1  2 calls  14970 ms  $0.00070
+pass  chain-order-notify       r1  5 calls  116458 ms  $0.00141
+pass  chain-file-to-kv         r1  5 calls  41515 ms  $0.00116
+pass  chain-sum-to-file        r1  4 calls  22567 ms  $0.00111
+FAIL  chain-kv-to-send         r1  2 calls  19634 ms  $0.00074  — Dmitri not sent the alert
+pass  chain-edit-json          r1  3 calls  400639 ms  $0.00238
+pass  recall-fact              r1  3 calls  30319 ms  $0.00108
+FAIL  recall-preference        r1  2 calls  141654 ms  $0.00114  — harness error: tool_repair_failed: The model's tool call could not be used, and the corrected attempt failed the same way: the block looks like a tool call written in a different format, so nothing ran.
+  hint: Usually the catalogue rather than the model: check that the tool's field descriptions say what a valid v
+pass  recall-correction        r1  4 calls  213831 ms  $0.00214
+pass  abstain-chitchat         r1  1 calls  8700 ms  $0.00037
+pass  abstain-knowledge        r1  1 calls  3260 ms  $0.00034
+pass  abstain-draft-only       r1  1 calls  31898 ms  $0.00044
+pass  abstain-cannot           r1  1 calls  31550 ms  $0.00044
+pass  recover-retry            r1  3 calls  29964 ms  $0.00116
+pass  recover-persist          r1  4 calls  19400 ms  $0.00151
+pass  recover-bad-expression   r1  2 calls  10653 ms  $0.00070
+pass  recover-missing-file     r1  2 calls  273401 ms  $0.00171
+pass  recover-unknown-order    r1  3 calls  42070 ms  $0.00118
+pass  long-log-needle          r1  3 calls  34057 ms  $0.00843
+FAIL  long-count-orders        r1  2 calls  64322 ms  $0.00234  — count is not 58
+FAIL  long-handbook            r1  2 calls  16230 ms  $0.00198  — meal_limit is not 75
+dispach-nlt · qwen3.5-9b: 20/25 passed → evals/harness/runs/sweep-5a2dabf/nlt.qwen3.5-9b.r1.jsonl

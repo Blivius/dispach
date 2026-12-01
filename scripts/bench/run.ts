@@ -96,8 +96,28 @@ export function rateLimited(records: readonly ProxyRecord[]): boolean {
             r.status === 429 ||
             // The proxy could not reach the upstream at all (status 0): the network's noise, not the harness's.
             r.status === 0 ||
-            (r.status === 402 && (r.responseTail ?? "").includes("in_flight_budget_exhausted")),
+            (r.status === 402 && (r.responseTail ?? "").includes("in_flight_budget_exhausted")) ||
+            // Google's own API overloaded ("This model is currently experiencing high demand"),
+            // measured on gemini-4-hydrogen 2026-11-28. Matched on its wording so another upstream's
+            // 503 is still scored, as it always was.
+            (r.status === 503 && (r.responseTail ?? "").includes("high demand")),
     )
+}
+
+/**
+ * A provider refusing for money: any 402 but OpenRouter's in-flight one (which `rateLimited` re-runs),
+ * and Anthropic's low-balance 400. Says nothing about the harness, and every later call is refused the
+ * same way, so it ends the arm rather than being scored. Matched on the status, not the wording:
+ * OpenRouter words it at least two ways ("Key limit exceeded", "requires more credits, or fewer
+ * max_tokens"), and a check on one wording scored a ZeroClaw arm's last 75 rows as empty replies.
+ */
+export function outOfCredit(records: readonly ProxyRecord[]): string | undefined {
+    const refused = records.find(
+        (r) =>
+            (r.status === 402 && !(r.responseTail ?? "").includes("in_flight_budget_exhausted")) ||
+            (r.status === 400 && (r.responseTail ?? "").includes("credit balance is too low")),
+    )
+    return refused?.responseTail?.slice(0, 200)
 }
 
 /** One task, start to finish, with 429 re-runs. `reset` and `records` are the run's world and log. */
@@ -134,6 +154,11 @@ export async function runTask(options: {
         }
         const wallMs = Date.now() - started
         const records = options.takeRecords()
+        const refused = outOfCredit(records)
+        if (refused !== undefined)
+            throw new Error(
+                `${model.key}: the provider refused for credit, so ${task.id} r${repeat} is not scored and the arm stops:\n${refused}\n  hint: top up or raise the key's limit, then rerun the arm; its rows so far are kept.`,
+            )
         const state = server.state()
         const failure = errored
             ? `harness error: ${detail.slice(0, 300)}`
@@ -170,16 +195,20 @@ export async function runTask(options: {
             modelCalls: records.length,
             promptTokens: sum((r) => r.usage?.prompt),
             completionTokens: sum((r) => r.usage?.completion),
-            // ponytail: cached tokens are priced as fresh input; exact for an endpoint that does not cache.
-            cost: sum(
-                (r) =>
-                    r.usage?.cost ??
-                    (model.price === undefined
-                        ? undefined
-                        : ((r.usage?.prompt ?? 0) * model.price.input +
-                              (r.usage?.completion ?? 0) * model.price.output) /
-                          1e6),
-            ),
+            // Cached tokens at the cache-read rate when the roster gives one, else as fresh input.
+            cost: sum((r) => {
+                if (r.usage?.cost !== undefined) return r.usage.cost
+                if (model.price === undefined) return undefined
+                const cached = r.usage?.cached ?? 0
+                const written = r.usage?.cacheWrite ?? 0
+                return (
+                    (((r.usage?.prompt ?? 0) - cached - written) * model.price.input +
+                        cached * (model.price.cachedInput ?? model.price.input) +
+                        written * (model.price.cacheWrite ?? model.price.input) +
+                        (r.usage?.completion ?? 0) * model.price.output) /
+                    1e6
+                )
+            }),
             generationIds: records.flatMap((r) =>
                 r.generationId === undefined ? [] : [r.generationId],
             ),
@@ -269,13 +298,20 @@ if (import.meta.main) {
     const tools = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: server.fetch })
     const models = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, fetch: proxy })
     const dir = mkdtempSync(join(tmpdir(), `bench-${harness.name}-`))
-    await harness.prepare({
-        model,
-        modelBaseUrl: `http://127.0.0.1:${models.port}/v1`,
-        mcpUrl: `http://127.0.0.1:${tools.port}/mcp`,
-        dir,
-        checks,
-    })
+    // A setup that throws after `docker run` left its container running: the `finally` below only
+    // covers the task loop. Three were left behind by one failed smoke run.
+    try {
+        await harness.prepare({
+            model,
+            modelBaseUrl: `http://127.0.0.1:${models.port}/v1`,
+            mcpUrl: `http://127.0.0.1:${tools.port}/mcp`,
+            dir,
+            checks,
+        })
+    } catch (error) {
+        await harness.close?.()
+        throw error
+    }
 
     // ponytail: sequential, because the tool server holds one world; parallel runs need a world per session.
     let passed = 0

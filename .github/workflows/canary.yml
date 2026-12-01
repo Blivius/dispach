@@ -1,0 +1,138 @@
+name: canary
+
+# A pre-release of `development`, started by hand ("Run workflow"), never by a tag. The version is
+# stamped inside the job (`scripts/canary.ts`: `0.2.14` → `0.2.15-canary.<run number>`) and never
+# committed. It publishes npm under the `canary` dist-tag and the image at that version plus a moving
+# `canary` tag. Never `latest`, never the Homebrew tap, no GitHub Release: release.yml owns those, and a
+# tag is still the only way to cut a release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version: ${{ steps.stamp.outputs.version }}
+    steps:
+      # Refused by name rather than skipped: a run that was asked to publish and quietly did nothing is
+      # hard rule 8. A feature branch proves its build with release.yml's manual run instead.
+      - name: only from development
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/development" ]; then
+            echo "::error::A canary publishes only from development, and this run is on ${GITHUB_REF_NAME}. Re-run it with 'Use workflow from: development', or prove a branch's build with the release workflow's manual run, which publishes nothing."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.13.0
+          registry-url: https://registry.npmjs.org
+      - run: bun install --frozen-lockfile
+
+      - name: stamp the canary version
+        id: stamp
+        run: echo "version=$(bun scripts/canary.ts ${{ github.run_number }})" >> "$GITHUB_OUTPUT"
+
+      # Packs the stamped tree, installs it into an empty directory and runs it, as release.yml does.
+      - name: verify the package
+        run: bun run verify:package
+
+      - name: NPM_TOKEN is set
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::NPM_TOKEN is not set. Nothing was published. Add the secret and re-run."
+            exit 1
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # `--tag canary` is what keeps `npm i dispach` on the last release.
+      - name: publish
+        working-directory: packages/cli
+        run: npm publish --access public --provenance --tag canary
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  image:
+    needs: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      # The same run number gives the same version; the image reports it on /v1/health.
+      - name: stamp the canary version
+        run: test "$(bun scripts/canary.ts ${{ github.run_number }})" = "${{ needs.npm.outputs.version }}"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: DOCKERHUB_TOKEN is set
+        run: |
+          if [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::error::DOCKERHUB_TOKEN is not set. npm has ${{ needs.npm.outputs.version }}; no image was pushed. Add the secret and re-run this job."
+            exit 1
+          fi
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@v3
+        with:
+          username: moeenmahmud007
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/blivius/dispach:${{ needs.npm.outputs.version }}
+            ghcr.io/blivius/dispach:canary
+            docker.io/moeenmahmud007/dispach:${{ needs.npm.outputs.version }}
+            docker.io/moeenmahmud007/dispach:canary
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # What a consumer pinning canaries needs: the exact version, whether the last release still boots
+  # on a volume this canary has run on (the store schema), and the Unreleased changelog it carries.
+  # Its own job, after both publishes, because it needs the tags (fetch-depth: 0) and the image does not.
+  summary:
+    needs: [npm, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun scripts/canary-summary.ts "${{ needs.npm.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"

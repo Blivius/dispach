@@ -173,6 +173,22 @@ test("a write creates the directories it needs", async () => {
     expect(readFileSync(join(dir, "deep/inner/x.txt"), "utf8")).toBe("hi")
 })
 
+test("append adds a part to the end, so a file longer than one reply can be written in parts", async () => {
+    // A cut-off write is repaired with "split the work"; without append the second part replaced the first.
+    const dir = tempDir()
+    const t = tools(dir)
+    await t.write(
+        { path: "long/doc.md", content: "part one\n", append: true },
+        toolContext({ dir }),
+    )
+    const output = await t.write(
+        { path: "long/doc.md", content: "part two\n", append: true },
+        toolContext({ dir }),
+    )
+    expect(output).toContain("Appended")
+    expect(readFileSync(join(dir, "long/doc.md"), "utf8")).toBe("part one\npart two\n")
+})
+
 // ─── editing ─────────────────────────────────────────────────────────────────────────────
 
 test("an edit replaces exactly the text given and leaves the rest alone", async () => {

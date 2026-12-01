@@ -12,9 +12,14 @@ import { isAbsolute, resolve } from "node:path"
 import { BRAND } from "../brand.ts"
 import { STAGE_ORDER, type StageName } from "../context/compaction/stages.ts"
 import { apiVersionMismatch, type ErrorDetail, HarnessError } from "../errors.ts"
+import { IMAGE_GENERATE } from "../media/image-tool.ts"
 import { resolveCapabilities } from "../model/capabilities.ts"
 import { nearest } from "../nearest.ts"
 import { parseSchedule } from "../schedule/kinds.ts"
+import { ASK_AGENT } from "../team/ask.ts"
+import { DELEGATE } from "../team/delegate.ts"
+import { HANDOFF } from "../team/supervisor.ts"
+import { normaliseSlug } from "../tools/slug.ts"
 import { planWorkspace, type WorkspaceFileRef } from "../workspace/load.ts"
 import { planSoul } from "../workspace/soul.ts"
 import type { AgentManifest } from "./schema.ts"
@@ -215,6 +220,67 @@ function validateToolBudget(manifest: AgentManifest): ErrorDetail[] {
             field: "tools.budget.reserveWrite",
         },
     ]
+}
+
+/**
+ * A tool belongs to one group at most: loading one set must not quietly depend on another.
+ *
+ * Only the operator writes `tools.groups` (it is not agent-settable), so an overlap is a mistake in
+ * one write and is refused where it was made.
+ */
+function validateToolGroups(manifest: AgentManifest): ErrorDetail[] {
+    const found: ErrorDetail[] = []
+    // Compared the registry's way (`normaliseSlug`): `GMAIL_X` and `gmail_x` are one tool there, so
+    // they are one tool here, or the same tool could sit in two groups unnoticed.
+    const owner = new Map<string, string>()
+    for (const [name, group] of Object.entries(manifest.tools.groups)) {
+        for (const tool of group.tools.map(normaliseSlug)) {
+            const first = owner.get(tool)
+            if (first !== undefined && first !== name) {
+                found.push({
+                    code: "tool_group_overlap",
+                    message: `${tool} is in two tool groups: ${first} and ${name}.`,
+                    hint: "A tool belongs to at most one group, or loading one set would quietly depend on whether the other was loaded. Keep it in the group whose keywords describe it best.",
+                    field: `tools.groups.${name}.tools`,
+                })
+            } else owner.set(tool, name)
+        }
+    }
+    return found
+}
+
+/** Tools the runtime registers from other blocks (`media`, `subagents`, `team`, peers), never pinned. */
+const RUNTIME_TOOLS = [IMAGE_GENERATE, DELEGATE, HANDOFF, ASK_AGENT]
+
+/**
+ * A group naming a tool the agent is not given — a warning, never a refusal.
+ *
+ * The slug is not in the catalogue either way, so the group changes nothing about it; what is worth
+ * saying is that the author may have meant a tool that was never pinned. Refusing the load would be
+ * worse than the mismatch: the agent's own `config_set` may unpin a tool its operator grouped, and
+ * an agent that then could not reload would be stuck on its old settings for a slug it no longer has.
+ * The same reason a pinned slug no provider resolved is a warning. `Agent.create` and `validate` both
+ * call this.
+ */
+export function toolGroupWarnings(manifest: AgentManifest): ErrorDetail[] {
+    // ponytail: the runtime's own tools are exempt by name, not by whether this manifest enables
+    // them; a group naming `delegate` on an agent with no subagents stays silent.
+    const given = new Set(
+        [...manifest.tools.pinned, ...manifest.tools.local, ...RUNTIME_TOOLS].map(normaliseSlug),
+    )
+    return Object.entries(manifest.tools.groups).flatMap(([name, group]) => {
+        const missing = group.tools.filter((tool) => !given.has(normaliseSlug(tool)))
+        return missing.length === 0
+            ? []
+            : [
+                  {
+                      code: "tool_group_unpinned",
+                      message: `tools.groups.${name} names ${missing.length === 1 ? "a tool" : "tools"} the agent is not given: ${missing.join(", ")}.`,
+                      hint: "A group only decides when a pinned tool is in the request; it never gives the agent a tool. Add the slug to tools.pinned (or tools.local), or take it out of the group.",
+                      field: `tools.groups.${name}.tools`,
+                  },
+              ]
+    })
 }
 
 function validateContextBudget(manifest: AgentManifest, resolvedWindow: number): ErrorDetail[] {
@@ -499,7 +565,7 @@ function validateChannels(raw: Record<string, unknown>): ErrorDetail[] {
                         ? " The agent declares no channels."
                         : ` Declared: ${[...ids].join(", ")}.`
                 }`,
-                hint: "A delivery target names a channel's id, not its type. Rule 9 in 02-SPEC-MANIFEST.md — checked at load rather than at the first scheduled run, which is otherwise where it surfaces.",
+                hint: "A delivery target names a channel's id, not its type. Rule 9 in 02-SPEC-MANIFEST.md, checked at load rather than at the first scheduled run, which is otherwise where it surfaces.",
                 field,
             })
         }
@@ -852,10 +918,8 @@ function validateSupportedSections(raw: Record<string, unknown>): ErrorDetail[] 
     if (tools !== null && typeof tools === "object" && !Array.isArray(tools)) {
         const toolKeys = tools as Record<string, unknown>
 
-        // Providers are implemented now, but only for ids the caller registered. Checked against
-        // `knownProviders` rather than dropped from this list entirely: naming a provider nobody
-        // supplied has to fail, and failing here — beside the field — beats failing at resolution,
-        // where the report blames twenty slugs for one missing registration.
+        // Providers are implemented, but only for ids the caller registered. Whether an id is
+        // registered is not decided here: see the note below `declaredIds`.
         //
         // Both spellings are read, from the same function the runtime uses. A check only `run`
         // performs is a check `validate` disagrees with, and this one had that shape already: the
@@ -919,7 +983,7 @@ function validateDialectSupport(
         {
             code: "native_tools_unsupported",
             message: `tools.dialect is native, but ${manifest.model.main.id} is not known to support native tool calling.`,
-            hint: "Use the nlt dialect — it needs nothing from the endpoint, and on models this size it is the better choice anyway (+24 to +43pp on small models). If this model does support tool calling and the capability table is simply out of date, set model.main.capabilities.nativeTools: true and say so in a pull request.",
+            hint: "Use the nlt dialect, which needs nothing from the endpoint: tool calls travel as text in the prompt. If this model does support tool calling and the capability table is simply out of date, set model.main.capabilities.nativeTools: true and say so in a pull request.",
             field: "tools.dialect",
         },
     ]
@@ -970,6 +1034,7 @@ export function validateManifest(manifest: AgentManifest, options: ValidateOptio
     return [
         ...validateThresholds(manifest),
         ...validateToolBudget(manifest),
+        ...validateToolGroups(manifest),
         ...validateContextBudget(manifest, options.resolvedWindow),
         ...validateWorkspaceFiles(manifest, options.dir, options.resolvedWindow),
         ...validateKnowledgeDir(manifest, options.dir),

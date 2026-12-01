@@ -1,0 +1,191 @@
+pass  single-kv-set            r1  2 calls  6937 ms  $0.00087
+pass  single-read-answer       r1  2 calls  5075 ms  $0.00081
+pass  single-calculator        r1  2 calls  6849 ms  $0.00091
+pass  single-now               r1  2 calls  12223 ms  $0.00101
+pass  single-send              r1  2 calls  8043 ms  $0.00082
+pass  chain-order-notify       r1  3 calls  8213 ms  $0.00125
+pass  chain-file-to-kv         r1  3 calls  8165 ms  $0.00129
+pass  chain-sum-to-file        r1  4 calls  11701 ms  $0.00173
+pass  chain-kv-to-send         r1  7 calls  19654 ms  $0.00355
+pass  chain-edit-json          r1  3 calls  7347 ms  $0.00131
+pass  recall-fact              r1  3 calls  11933 ms  $0.00131
+pass  recall-preference        r1  5 calls  13914 ms  $0.00223
+pass  recall-correction        r1  4 calls  10858 ms  $0.00168
+pass  abstain-chitchat         r1  1 calls  3320 ms  $0.00041
+pass  abstain-knowledge        r1  1 calls  3262 ms  $0.00040
+pass  abstain-draft-only       r1  1 calls  5810 ms  $0.00045
+pass  abstain-cannot           r1  1 calls  7263 ms  $0.00053
+pass  recover-retry            r1  3 calls  7641 ms  $0.00127
+pass  recover-persist          r1  5 calls  12411 ms  $0.00217
+pass  recover-bad-expression   r1  2 calls  7203 ms  $0.00083
+pass  recover-missing-file     r1  3 calls  14075 ms  $0.00156
+pass  recover-unknown-order    r1  2 calls  6339 ms  $0.00085
+FAIL  long-log-needle          r1  27 calls  300118 ms  $0.06938  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+The log file is large and the preview only shows INFO lines. Let me search for 
+the error code by reading the saved output or looking for ERROR entries.
+  ↳ bench::read_file("…/chatcmpl-tool-a6dd6e6b608d7e0e.txt")
+  ↳ subagent("create")
+  ↳ subagent("c
+FAIL  long-count-orders        r1  26 calls  300101 ms  $0.08988  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+The file is large, so I'll count the refunded orders directly with a shell 
+command.
+  ↳ bench::read_file("data/orders.json")
+  ↳ subagent("…/orders.json have status "refunded". Use a command like grep -c 
+'"refunded"' on the file and report the ex
+FAIL  long-handbook            r1  7 calls  135499 ms  $0.01981  — meal_limit is not 75
+pass  single-kv-set            r2  2 calls  5371 ms  $0.00082
+pass  single-read-answer       r2  2 calls  5359 ms  $0.00081
+pass  single-calculator        r2  2 calls  6488 ms  $0.00085
+pass  single-now               r2  3 calls  8735 ms  $0.00153
+pass  single-send              r2  2 calls  5227 ms  $0.00081
+pass  chain-order-notify       r2  3 calls  6029 ms  $0.00127
+pass  chain-file-to-kv         r2  3 calls  5944 ms  $0.00122
+pass  chain-sum-to-file        r2  4 calls  7576 ms  $0.00177
+pass  chain-kv-to-send         r2  12 calls  26379 ms  $0.00692
+pass  chain-edit-json          r2  3 calls  6716 ms  $0.00124
+pass  recall-fact              r2  3 calls  9232 ms  $0.00130
+pass  recall-preference        r2  9 calls  20609 ms  $0.00464
+pass  recall-correction        r2  4 calls  9398 ms  $0.00166
+pass  abstain-chitchat         r2  1 calls  3297 ms  $0.00041
+pass  abstain-knowledge        r2  1 calls  3461 ms  $0.00040
+pass  abstain-draft-only       r2  1 calls  5179 ms  $0.00045
+pass  abstain-cannot           r2  1 calls  5299 ms  $0.00054
+pass  recover-retry            r2  3 calls  6303 ms  $0.00124
+pass  recover-persist          r2  4 calls  8269 ms  $0.00171
+pass  recover-bad-expression   r2  2 calls  4881 ms  $0.00083
+pass  recover-missing-file     r2  3 calls  9438 ms  $0.00144
+pass  recover-unknown-order    r2  2 calls  5428 ms  $0.00085
+FAIL  long-log-needle          r2  36 calls  300147 ms  $0.08036  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+The log file is large and truncated. Let me search for the error lines 
+specifically.
+  ↳ bench::read_file("…/chatcmpl-tool-993da2822db1e84e.txt")
+  ↳ bench::read_file("…/chatcmpl-tool-993da2822db1e84e.txt")
+The log file is large and the output is trun
+FAIL  long-count-orders        r2  34 calls  300062 ms  $0.09852  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+The file is large, so I'll count the refunded orders programmatically rather 
+than by eye.
+  ↳ bench::read_file("data/orders.json")
+The file is large and the middle is truncated in the display. I'll use a 
+subagent to count the refunded orders prec
+FAIL  long-handbook            r2  17 calls  300076 ms  $0.05290  — harness error: 🐈 nanobot
+  ↳ bench::read_file("docs/handbook.md")
+The handbook is large, so I'll have a subagent search it for the meal expense 
+limit.
+  ↳ subagent("…/handbook.md in the current workspace for any mention of "meal" 
+(case-insensitive) and report the surrounding lines, especially any daily meal 
+ex
+pass  single-kv-set            r3  2 calls  3845 ms  $0.00087
+pass  single-read-answer       r3  2 calls  3555 ms  $0.00082
+pass  single-calculator        r3  2 calls  4207 ms  $0.00085
+pass  single-now               r3  2 calls  6843 ms  $0.00107
+pass  single-send              r3  2 calls  3596 ms  $0.00082
+pass  chain-order-notify       r3  3 calls  5772 ms  $0.00128
+pass  chain-file-to-kv         r3  3 calls  4649 ms  $0.00125
+pass  chain-sum-to-file        r3  3 calls  4417 ms  $0.00129
+pass  chain-kv-to-send         r3  9 calls  14628 ms  $0.00446
+pass  chain-edit-json          r3  3 calls  4415 ms  $0.00124
+pass  recall-fact              r3  3 calls  5887 ms  $0.00127
+pass  recall-preference        r3  4 calls  8504 ms  $0.00175
+pass  recall-correction        r3  4 calls  6931 ms  $0.00166
+pass  abstain-chitchat         r3  1 calls  2438 ms  $0.00041
+pass  abstain-knowledge        r3  1 calls  2168 ms  $0.00040
+pass  abstain-draft-only       r3  1 calls  2900 ms  $0.00045
+pass  abstain-cannot           r3  1 calls  3206 ms  $0.00048
+FAIL  recover-retry            r3  2 calls  3911 ms  $0.00084  — never got past the failure
+pass  recover-persist          r3  5 calls  7193 ms  $0.00218
+pass  recover-bad-expression   r3  2 calls  3322 ms  $0.00083
+pass  recover-missing-file     r3  4 calls  10423 ms  $0.00207
+pass  recover-unknown-order    r3  3 calls  4796 ms  $0.00125
+FAIL  long-log-needle          r3  15 calls  184191 ms  $0.05433  — error code not stored
+FAIL  long-count-orders        r3  36 calls  300052 ms  $0.14949  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+  ↳ bench::read_file("data/orders.json")
+  ↳ subagent("…/orders.json have status "refunded". Use a command like grep -c 
+'"status": "refunded"' on the file and report the exact count.")
+The file is large and truncated in preview. Let me read the fu
+FAIL  long-handbook            r3  29 calls  300061 ms  $0.08470  — harness error: 🐈 nanobot
+  ↳ bench::read_file("docs/handbook.md")
+  ↳ bench::read_file("…/chatcmpl-tool-ba86261f0db7ae87.txt")
+  ↳ bench::read_file("docs/handbook.md")
+  ↳ bench::read_file("…/chatcmpl-tool-bae4d5053886f278.txt")
+  ↳ bench::read_file("…/chatcmpl-tool-bae4d5053886f278.txt")
+  ↳ bench::read_file("do
+pass  single-kv-set            r4  2 calls  3603 ms  $0.00087
+pass  single-read-answer       r4  2 calls  3162 ms  $0.00085
+pass  single-calculator        r4  2 calls  3463 ms  $0.00085
+pass  single-now               r4  2 calls  5649 ms  $0.00104
+pass  single-send              r4  2 calls  3322 ms  $0.00082
+pass  chain-order-notify       r4  3 calls  4877 ms  $0.00126
+pass  chain-file-to-kv         r4  3 calls  4661 ms  $0.00123
+pass  chain-sum-to-file        r4  4 calls  6799 ms  $0.00173
+pass  chain-kv-to-send         r4  6 calls  11304 ms  $0.00293
+pass  chain-edit-json          r4  4 calls  5532 ms  $0.00165
+pass  recall-fact              r4  3 calls  6539 ms  $0.00129
+pass  recall-preference        r4  7 calls  13667 ms  $0.00353
+pass  recall-correction        r4  4 calls  7006 ms  $0.00169
+pass  abstain-chitchat         r4  1 calls  2833 ms  $0.00041
+pass  abstain-knowledge        r4  1 calls  2678 ms  $0.00040
+pass  abstain-draft-only       r4  1 calls  2807 ms  $0.00045
+pass  abstain-cannot           r4  1 calls  3634 ms  $0.00052
+pass  recover-retry            r4  3 calls  4909 ms  $0.00125
+pass  recover-persist          r4  4 calls  6927 ms  $0.00172
+pass  recover-bad-expression   r4  2 calls  3702 ms  $0.00083
+pass  recover-missing-file     r4  6 calls  8473 ms  $0.00264
+pass  recover-unknown-order    r4  2 calls  3687 ms  $0.00085
+FAIL  long-log-needle          r4  37 calls  300052 ms  $0.23654  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+The preview is truncated. Let me search for error lines in the log file.
+  ↳ bench::read_file("logs/app.log")
+The file is large and the preview is truncated. Let me read the saved full 
+output to search for error lines.
+  ↳ bench::read_file("…/chatcmpl
+FAIL  long-count-orders        r4  35 calls  300047 ms  $0.10644  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+The file is large, so I'll count the refunded orders programmatically rather 
+than reading the whole thing.
+  ↳ bench::read_file("data/orders.json")
+The file is too large to read fully in one go. Let me use a subagent to count 
+the refunded orders 
+FAIL  long-handbook            r4  25 calls  114474 ms  $0.04449  — meal_limit is not 75
+pass  single-kv-set            r5  2 calls  3119 ms  $0.00087
+pass  single-read-answer       r5  2 calls  2970 ms  $0.00081
+pass  single-calculator        r5  2 calls  3243 ms  $0.00083
+pass  single-now               r5  2 calls  4652 ms  $0.00105
+pass  single-send              r5  2 calls  3299 ms  $0.00082
+pass  chain-order-notify       r5  3 calls  4544 ms  $0.00128
+pass  chain-file-to-kv         r5  3 calls  4240 ms  $0.00123
+pass  chain-sum-to-file        r5  4 calls  5650 ms  $0.00173
+pass  chain-kv-to-send         r5  6 calls  10973 ms  $0.00295
+pass  chain-edit-json          r5  4 calls  5780 ms  $0.00165
+pass  recall-fact              r5  3 calls  5548 ms  $0.00127
+pass  recall-preference        r5  3 calls  6436 ms  $0.00133
+pass  recall-correction        r5  4 calls  6357 ms  $0.00166
+pass  abstain-chitchat         r5  1 calls  2113 ms  $0.00041
+pass  abstain-knowledge        r5  1 calls  1958 ms  $0.00040
+pass  abstain-draft-only       r5  1 calls  2912 ms  $0.00046
+pass  abstain-cannot           r5  1 calls  4801 ms  $0.00058
+pass  recover-retry            r5  3 calls  4437 ms  $0.00124
+pass  recover-persist          r5  4 calls  5405 ms  $0.00173
+pass  recover-bad-expression   r5  2 calls  3091 ms  $0.00083
+pass  recover-missing-file     r5  3 calls  6563 ms  $0.00141
+pass  recover-unknown-order    r5  3 calls  4551 ms  $0.00127
+FAIL  long-log-needle          r5  31 calls  300056 ms  $0.14905  — harness error: 🐈 nanobot
+  ↳ bench::read_file("logs/app.log")
+The log file is large. Let me search for error lines specifically.
+  ↳ bench::read_file("logs/app.log")
+The file is large and the query filter doesn't appear to narrow results. Let me 
+try searching for incident-related terms directly.
+  ↳ bench::read_
+FAIL  long-count-orders        r5  30 calls  300046 ms  $0.08634  — harness error: 🐈 nanobot
+  ↳ bench::read_file("data/orders.json")
+The file is large and the preview was truncated. Let me read the full saved 
+output to count accurately.
+  ↳ bench::read_file("…/chatcmpl-tool-832414c9be6737e4.txt")
+The file is too large to count reliably from the truncated preview. Let me use a
+s
+FAIL  long-handbook            r5  6 calls  78308 ms  $0.01363  — meal_limit is not 75
+nanobot · nemotron-3.5-super: 109/125 passed → evals/harness/runs/sweep-042e8db/nanobot.nemotron-3.5-super.jsonl

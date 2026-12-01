@@ -4,8 +4,8 @@ name: site
 # integration: that needs Vercel's GitHub App on the org, and the CLI needs only `VERCEL_TOKEN`.
 #
 # The build runs on Vercel, from what `.vercelignore` lets through: `site/`, `developer-docs/`, the
-# six eval results the site imports, `packages/cli`'s `package.json`, and core's
-# `brand.ts`. The project's Root Directory is `site`, so nothing else in the tree is uploaded.
+# rendered specs and the decisions log from `docs/`, the eval JSON the site imports, `packages/cli`'s
+# `package.json`, and core's `brand.ts` (`docs:check` fails on a file the site reads that is kept out). The project's Root Directory is `site`, so nothing else in the tree is uploaded.
 #
 #   push to main         → production (dispach.blivius.com)
 #   pull request         → a preview (into `development`), its URL in the job summary (same-repo branches only: a fork's
@@ -19,7 +19,11 @@ on:
       - "site/**"
       - "developer-docs/**"
       - "evals/index.json"
+      - "evals/models.json"
       - "evals/*/results.json"
+      - "docs/00-DECISIONS.md"
+      - "docs/*-SPEC-*.md"
+      - "docs/08-MEMORY.md"
       - "evals/harness/summary.json"
       - "packages/core/src/brand.ts"
       - "packages/cli/package.json"
