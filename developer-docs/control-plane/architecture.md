@@ -1,27 +1,51 @@
 # Architecture
 
-The control plane gives each product subject an isolated Dispach runtime called a silo.
+Each user or team (the **subject**, named by your own ID for it) gets one silo: a Dispach runtime in
+its own container with its own volume. Your backend talks to the control plane in two ways, with two
+different credentials:
 
-```text
-product backend -- operator token --> control API -- Docker --> one silo per subject
-product backend -- silo key -------> proxy ------------------> silo /v1 API
-silo -------- signed webhook ------> product or monitor
+```mermaid
+flowchart LR
+  B["Your backend"] -- "operator token" --> C["Control API"]
+  C -- "create, pause, back up" --> S["Silo: one per subject"]
+  B -- "silo key" --> P["Proxy"] --> S
+  S -- "signed webhook" --> W["Your backend or the monitor"]
 ```
 
-The control plane owns placement, lifecycle, routing, key minting, backup, and aggregate usage. Each silo owns agents, conversations, policy, schedules, and authorization within that silo.
+| Path | Credential | What it is for |
+| --- | --- | --- |
+| Control API (`/v1/silos/…`) | The operator token | Creating, pausing, waking, backing up, recreating and deleting silos; minting a silo's keys; summed usage |
+| Proxy (`/silos/<subject>/v1/…`) | A key minted inside that silo | The silo's own runtime API: agents, messages, streams, sessions |
+| Webhooks | Signed by the silo | Turn and delivery events, to your backend or the built-in monitor |
+
+The control plane decides **where** a silo runs and **when** it is up. Everything inside a silo
+(agents, conversations, tool policy, schedules, who may do what) is that silo's own runtime, exactly
+as on a single server.
 
 ## Boundary from the runtime
 
-`packages/control` imports no runtime package, and the runtime imports nothing from it. They communicate over the public `/v1` API. CI enforces the boundary in both directions and excludes control-plane code from the published runtime package.
+`packages/control` imports no runtime package, and the runtime imports nothing from it. They talk
+only over the public `/v1` API. CI enforces this in both directions and keeps control-plane code out
+of the published runtime package.
 
-The package has its own FSL-1.1-ALv2 license. The rest of the repository, including the runtime, remains Apache-2.0.
+The package has its own FSL-1.1-ALv2 license. The rest of the repository, including the runtime,
+remains Apache-2.0.
 
 ## Placement
 
-The current `Placer` implementation uses Docker. Each subject receives a container and persistent volume. On the bundled Compose network, silos publish no host port; the control plane proxies requests to them by container name.
+Silos run on Docker: one container and one persistent volume per subject. On the bundled Compose
+network a silo publishes no host port; the control plane reaches it by container name.
 
-Always-on is the default because paused containers cannot hold Telegram or WhatsApp connections. Optional suspension saves CPU and wakes a silo before a known schedule or an authenticated proxied request.
+Silos stay up by default, because a paused container cannot hold a Telegram or WhatsApp connection.
+Suspension is opt-in: it saves CPU, and wakes a silo before its next schedule or when an
+authenticated request arrives through the proxy.
 
-## Isolation properties
+## Isolation
 
-A silo key is created by and verified inside one silo. The proxy forwards the caller's authorization header and does not replace it with an operator credential. A key from one silo is therefore unknown to another. Unknown subjects and bad credentials deliberately produce the same unauthorized response on the proxy path.
+- **A silo key works in one silo only.** It is minted and checked inside that silo, and the proxy
+  passes it through rather than swapping in an operator credential, so another silo has never heard
+  of it.
+- **The two credentials do not cross.** Silos refuse the operator token, and operator routes refuse
+  a silo key.
+- **A wrong guess learns nothing.** An unknown subject and a bad key get the same unauthorized
+  response on the proxy path.

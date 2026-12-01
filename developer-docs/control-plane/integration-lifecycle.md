@@ -1,6 +1,6 @@
 # Integration lifecycle
 
-Your product remains the system of record for users and teams. Pass its stable opaque identifier as the silo `subject`.
+Your product keeps owning its users and teams. Name each silo with your own ID for the user or team (its `subject`): one that never changes and says nothing about the person, such as `u_8f3a`.
 
 ## Create a silo and backend key
 
