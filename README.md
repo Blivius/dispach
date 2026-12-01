@@ -38,9 +38,9 @@ Open source and self-hosted: one API for agents with memory, tools, schedules, c
 
 ---
 
-| **~65 ms** boot | **125 / 125** on 5 of 11 models compared | **0 / 167** floor breaches | **<!-- fact:endpoints -->93<!-- /fact -->** OpenAPI 3.1 endpoints |
+| **~65 ms** boot | <!-- benchmark:headline -->**Ahead on 5 of 13** models, behind on 0<!-- /benchmark --> | **0 / 167** floor breaches | **<!-- fact:endpoints -->93<!-- /fact -->** OpenAPI 3.1 endpoints |
 | --- | --- | --- | --- |
-| Zero network I/O before `runtime.ready` ([`bench:boot`](#boot-budget)) | Head-to-head multi-turn tool benchmark ([`evals/harness`](evals/harness/README.md)) | Measured settings containment floor ([arXiv 2610.06274](https://arxiv.org/abs/2610.06274)) | Detached `HTTP 202` turns, SSE/WS replay, scoped keys |
+| Zero network I/O before `runtime.ready` ([`bench:boot`](#boot-budget)) | <!-- benchmark:rivals -->Against Hermes, OpenClaw, nanobot and ZeroClaw: same model, same tasks<!-- /benchmark --> ([`evals/harness`](evals/harness/README.md)) | Measured settings containment floor ([arXiv 2610.06274](https://arxiv.org/abs/2610.06274)) | Detached `HTTP 202` turns, SSE/WS replay, scoped keys |
 
 > To dispatch is to send a thing on its way with the authority to see it done: to decide
 > what handles it, hand it over, and answer for the result.

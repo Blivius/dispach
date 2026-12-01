@@ -105,6 +105,36 @@ tuned by its own authors may do better. Frontier models pass nearly every task, 
 ceiling the suite can show that it is not behind, not how far ahead it is. Where Dispach loses, and why, is in the
 [benchmark README](https://github.com/blivius/dispach/blob/main/evals/harness/README.md).
 
+## Why we benchmark this way, and what comes next
+
+**The question.** If you are putting an agent inside your product, the model is only part of it. The harness around
+the model decides what the model sees, how its tool calls are read, what happens when a tool fails and what gets
+resent every step. So with the model held fixed, a different harness passes a different share of the same tasks at
+a different cost. That is the one thing this page measures, and why every harness here gets the same model, through
+the same route, on the same tools.
+
+**The rules we hold to.**
+
+1. Compare harnesses, not models: one model per row, reached the same way by every harness.
+2. Rivals on their latest release, set up the way their own docs say. We do not tune them, and we do not tune Dispach
+   for the tasks: it runs what `init` writes.
+3. Grade what was done, not what was said.
+4. Publish every row, losses included. A cell we could not measure says why, and an arm we stopped stays in the files.
+5. Measure again when the loop changes, and move rivals to their new release when the table is refreshed.
+
+**What our own suite cannot show, and how we plan to close it.** None of this is run yet; it is the order we
+intend to do it in.
+
+- **Harder tasks.** Frontier models pass nearly everything here, so the suite cannot rank them. The next tasks
+  are longer and less forgiving.
+- **Someone else's benchmark.** A suite we wrote is easy to doubt. [Harness-Bench](https://arxiv.org/abs/2605.27922)
+  already scores OpenClaw, Hermes, nanobot and ZeroClaw, and [τ²-bench](https://github.com/sierra-research/tau2-bench)
+  measures an agent following a policy while it talks to a simulated customer, which is the job Dispach is built
+  for. We would add Dispach as one more row on their tasks and graders, and send the adapter upstream so its
+  authors can review it. Coding benchmarks such as Claw-SWE-Bench come after Dispach has a coding mode.
+- **Many agents on one machine.** A product with many users runs many agents. How many one container holds, and
+  how they behave under load, is a separate benchmark, run against a mock model so it costs nothing to repeat.
+
 ## Iterate tasks
 
 A separate family of fourteen small JavaScript projects. Each has a README, code with seeded bugs,

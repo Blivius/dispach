@@ -288,8 +288,46 @@ export function table(summary: ReturnType<typeof build>): string {
 const headToHead = (summary: ReturnType<typeof build>) =>
     summary.models.filter((m) => RIVAL_KEYS.some((h) => m[h] !== undefined || m.unmeasured?.[h]))
 
+/**
+ * Where the runtime stands on each model with a measured rival, by the rule the site uses (`verdict` in
+ * site/lib/evidence.ts): ahead when its interval's low end clears every rival's high end, behind when
+ * any rival's low end clears its high end, tied otherwise.
+ */
+export function standing(summary: ReturnType<typeof build>) {
+    const counts = { models: 0, ahead: 0, tied: 0, behind: 0 }
+    for (const m of summary.models) {
+        const rivals = RIVAL_KEYS.flatMap((h) => (m[h] === undefined ? [] : [m[h]]))
+        if (m.native === undefined || rivals.length === 0) continue
+        const own = m.native
+        counts.models++
+        if (rivals.every((r) => own.low > r.high)) counts.ahead++
+        else if (rivals.some((r) => r.low > own.high)) counts.behind++
+        else counts.tied++
+    }
+    return counts
+}
+
+/** The README's inline facts the benchmark decides, each between `<!-- benchmark:NAME -->` and `<!-- /benchmark -->`. */
+function inline(summary: ReturnType<typeof build>): Record<string, string> {
+    const s = standing(summary)
+    const names = RIVAL_KEYS.map((h) => summary.rivals[h].name)
+    return {
+        headline: `**Ahead on ${s.ahead} of ${s.models}** models, behind on ${s.behind}`,
+        rivals: `Against ${names.slice(0, -1).join(", ")} and ${names.at(-1)}: same model, same tasks`,
+    }
+}
+
 /** The README's copy sits between two markers, so the rest of the README stays hand-written. */
-export function readme(text: string, summary: ReturnType<typeof build>): string {
+export function readme(source: string, summary: ReturnType<typeof build>): string {
+    let text = source
+    for (const [name, value] of Object.entries(inline(summary))) {
+        const marker = new RegExp(`(<!-- benchmark:${name} -->)[\\s\\S]*?(<!-- /benchmark -->)`)
+        if (!marker.test(text))
+            throw new Error(
+                `README.md has no <!-- benchmark:${name} --> … <!-- /benchmark --> marker.\n  hint: put it where that figure goes.`,
+            )
+        text = text.replace(marker, `$1${value}$2`)
+    }
     const start = "<!-- benchmark:start -->"
     const end = "<!-- benchmark:end -->"
     const from = text.indexOf(start)
@@ -372,6 +410,36 @@ A benchmark written by the team it ranks first is worth what can be checked. Eve
 tuned by its own authors may do better. Frontier models pass nearly every task, so where ${name} is near the
 ceiling the suite can show that it is not behind, not how far ahead it is. Where ${name} loses, and why, is in the
 [benchmark README](https://github.com/blivius/dispach/blob/main/evals/harness/README.md).
+
+## Why we benchmark this way, and what comes next
+
+**The question.** If you are putting an agent inside your product, the model is only part of it. The harness around
+the model decides what the model sees, how its tool calls are read, what happens when a tool fails and what gets
+resent every step. So with the model held fixed, a different harness passes a different share of the same tasks at
+a different cost. That is the one thing this page measures, and why every harness here gets the same model, through
+the same route, on the same tools.
+
+**The rules we hold to.**
+
+1. Compare harnesses, not models: one model per row, reached the same way by every harness.
+2. Rivals on their latest release, set up the way their own docs say. We do not tune them, and we do not tune ${name}
+   for the tasks: it runs what \`init\` writes.
+3. Grade what was done, not what was said.
+4. Publish every row, losses included. A cell we could not measure says why, and an arm we stopped stays in the files.
+5. Measure again when the loop changes, and move rivals to their new release when the table is refreshed.
+
+**What our own suite cannot show, and how we plan to close it.** None of this is run yet; it is the order we
+intend to do it in.
+
+- **Harder tasks.** Frontier models pass nearly everything here, so the suite cannot rank them. The next tasks
+  are longer and less forgiving.
+- **Someone else's benchmark.** A suite we wrote is easy to doubt. [Harness-Bench](https://arxiv.org/abs/2605.27922)
+  already scores OpenClaw, Hermes, nanobot and ZeroClaw, and [τ²-bench](https://github.com/sierra-research/tau2-bench)
+  measures an agent following a policy while it talks to a simulated customer, which is the job ${name} is built
+  for. We would add ${name} as one more row on their tasks and graders, and send the adapter upstream so its
+  authors can review it. Coding benchmarks such as Claw-SWE-Bench come after ${name} has a coding mode.
+- **Many agents on one machine.** A product with many users runs many agents. How many one container holds, and
+  how they behave under load, is a separate benchmark, run against a mock model so it costs nothing to repeat.
 
 ## Iterate tasks
 
