@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+_Nothing yet._
+
+## 0.3.0 — 2026-12-01
+
 ### Added
 
 - Sign in with ChatGPT: `auth chatgpt login` signs in through the browser, and a role with `api: openai-responses` and `options: { auth: chatgpt }` then spends your ChatGPT plan instead of an API key. Only your own turns, and only on this machine (`run`, or `serve` bound to loopback); anything else, or a plan at its limit, moves to the role's fallbacks. The console's models page has a Continue with ChatGPT button. `openai-responses` also takes an ordinary OpenAI key.
