@@ -92,9 +92,10 @@ const allPages = [...directories.flatMap(markdownFiles), ...specPages]
 for (const file of allPages) {
     const text = readFileSync(file, "utf8")
     // Site prose carries no em dashes, and a rendered spec no private pre-release or consumer names.
-    // Quoted program output in code is exempt: it says what the program prints.
+    // Quoted program output in code is exempt: it says what the program prints. So is the changelog
+    // page, a verbatim copy of CHANGELOG.md: rewriting history would make it wrong (as in facts.ts).
     const visible = prose(text)
-    if (visible.includes("\u2014"))
+    if (visible.includes("\u2014") && !file.endsWith("runtime/changelog.md"))
         failures.push(
             `${relative(ROOT, file)} has an em dash in prose; use a comma, colon or parentheses`,
         )
@@ -220,16 +221,16 @@ for (const route of routes) {
         )
 }
 
-// "What's new since 0.2.0" claims to cover every 0.2.x release, and the landing page's version chip
+// "What's new since 0.2.0" claims to cover every release after 0.2.0, and the landing page's version chip
 // links to it. It stopped at 0.2.3 for ten releases, including 0.2.12's breaking Node floor, because
-// nothing compared it with the changelog. Every stable 0.2.x after 0.2.0 needs a `## <version>` there.
+// nothing compared it with the changelog. Every stable release after 0.2.0 needs a `## <version>` there.
 {
     const whatsNew = readFileSync(join(DOCS, "runtime", "whats-new-since-0-2-0.md"), "utf8")
     const released = [
-        ...readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").matchAll(/^## (0\.2\.\d+) /gm),
+        ...readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").matchAll(/^## (\d+\.\d+\.\d+) /gm),
     ]
         .map((m) => m[1] as string)
-        .filter((v) => v !== "0.2.0")
+        .filter((v) => v !== "0.2.0" && !v.startsWith("0.1."))
     for (const version of released) {
         if (!new RegExp(`^## ${version.replaceAll(".", "\\.")}$`, "m").test(whatsNew))
             failures.push(

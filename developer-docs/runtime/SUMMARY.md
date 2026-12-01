@@ -67,4 +67,5 @@
 - [Benchmarks](benchmarks.md)
 - [Limits and evidence](limits-and-evidence.md)
 - [What's new since 0.2.0](whats-new-since-0-2-0.md)
+- [Changelog](changelog.md)
 - [Stable and pre-releases](releases.md)

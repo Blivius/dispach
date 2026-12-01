@@ -1,12 +1,17 @@
 # What's new since 0.2.0
 
-What 0.2.1 through the current 0.2.x release added on top of [0.2.0](https://github.com/blivius/dispach/blob/main/CHANGELOG.md#020--2026-10-24). A manifest, store or client written for 0.2.0 keeps working. The one breaking change is 0.2.12's: an npm install needs Node 26.13.0 or later (the container image and the standalone archives carry their own Node). The [changelog](https://github.com/blivius/dispach/blob/main/CHANGELOG.md) has every entry, each release's store migrations, and its "Upgrading" notes.
+What each release since 0.2.0 added on top of [0.2.0](changelog.md#020--2026-10-24). A manifest, store or client written for 0.2.0 keeps working. The one breaking change is 0.2.12's: an npm install needs Node 26.13.0 or later (the container image and the standalone archives carry their own Node). The [changelog](changelog.md) has every entry, each release's store migrations, and its "Upgrading" notes.
 
-## 0.2.15
+## 0.3.0
 
+- **Group chats:** WhatsApp groups you list in `groups` get answers when someone mentions the agent or replies to it. A group on any channel (WhatsApp, Telegram, Slack, Teams) is one shared conversation: shared memory only, no private notes, and the model told who spoke.
+- **Long files in parts:** `file_write` takes `append: true`, so a file longer than one reply is written over several calls.
+- **Security:** a scoped `admin` key manages only keys within its own scope, and the WebSocket enforces the same capability and session checks as HTTP.
+- **Fixes:** WhatsApp pairing works again, and a tool call cut off at the output limit no longer breaks the session on Anthropic's OpenAI-compatible endpoint.
+- **Gemini on Google's own endpoint** gets the whole prompt and runs tool loops.
 - **Tool groups:** `tools.groups` keeps pinned tools out of the request until a conversation needs them, loaded by keyword or by the model's own `tools_load`.
 - **History cache points:** each request marks two cache points in the conversation, so a long session reads its history from the provider's cache. Measured on Haiku 5.5: session cost −52%.
-- **Out-of-credit fallback:** a 402, Anthropic's empty-balance 400 or its spend-cap 429 moves to the role's `fallbacks` at once. A 403 still stops the chain.
+- **Out-of-credit fallback:** a 402, Anthropic's empty-balance 400 or its spend-cap 429 moves to the role's `fallbacks` at once. A 403 still stops the chain. **Breaking** for a proxy that uses 402 as its budget stop: answer 403 instead.
 - **Sign in with ChatGPT:** `auth chatgpt login`, then `api: openai-responses` with `options: { auth: chatgpt }` spends your ChatGPT plan for your own turns on this machine.
 - **The terminal shows a fallback** answering, and NLT repairs two more invented call formats.
 

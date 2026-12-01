@@ -123,7 +123,7 @@ const FILES = [
     ".github/assets/quickstart.tape",
     "packages/control/README.md",
     ...new Bun.Glob("developer-docs/**/*.md").scanSync({ cwd: ROOT }),
-].filter((file) => !/whats-new|CHANGELOG/.test(file))
+].filter((file) => !/whats-new|CHANGELOG|changelog\.md$/.test(file))
 
 const MARKER = /<!-- fact:([\w:.-]+) -->([\s\S]*?)<!-- \/fact -->/g
 
