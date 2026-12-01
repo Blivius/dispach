@@ -175,6 +175,8 @@ export function toInbound(activity: TeamsActivity): RawInbound | undefined {
         senderId: person,
         senderHandle: person,
         ...(activity.from.name === undefined ? {} : { senderName: activity.from.name }),
+        // A group chat or channel is read by others, so the runtime treats it as a room for memory.
+        ...(personal ? {} : { group: true }),
         text,
         receivedAt: activity.timestamp ?? new Date().toISOString(),
     }

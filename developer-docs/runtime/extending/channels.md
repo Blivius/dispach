@@ -99,7 +99,7 @@ Hand each message to `host.receive` as a `RawInbound`:
 | `senderHandle`, `senderName` | A human-facing handle (`@ada`, a phone number) and a display name. `allowFrom` matches the handle as well as `peerId`. |
 | `senderId` | The person, when it differs from the conversation (a member of a group). Becomes the turn's acting participant, `<type>:<senderId>`. |
 | `thread` | A thread or topic id, so a forum topic gets its own session. |
-| `group: true` | More people than this sender can read the reply (a WhatsApp group). The turn reads memory as a room does (shared scopes only, no private writes), keeps its session key under any `sessions.scope`, and the input reaches the model as `Name: text`. |
+| `group: true` | More people than this sender can read the reply (a WhatsApp or Telegram group, a Slack channel, a Teams group chat or channel). The turn reads memory as a room does (shared scopes only, no private writes), keeps its session key under any `sessions.scope`, and the input reaches the model as `Name: text`. |
 | `senderKind: "agent"` | The sender is another agent: its text is fenced as untrusted and the turn acts for nobody. |
 | `audio`, `images` | Lazy fetchers; see below. |
 

@@ -201,8 +201,8 @@ An agent's own memory is its **private** scope. Beside it, a team has shared sco
 `owner:<participant>` and `project:<id>`), whose notes are rows (`memory_notes`) indexed under their
 own corpus key, `~<scope>`. They rank with the private corpus on the same normalised scale, so one
 selection covers both. A stand-in reads its owner's scope and the space; a room turn reads shared
-scopes only; both also go without the volatile tier. A channel group turn (`RawInbound.group`, a
-WhatsApp group) is read as a room turn, the owner's included, and cannot write private memory. Reads of an owner scope made for somebody else
+scopes only; both also go without the volatile tier. A channel group turn (`RawInbound.group`: a
+WhatsApp or Telegram group, a Slack channel or group DM, a Teams group chat or channel) is read as a room turn, the owner's included, and cannot write private memory. Reads of an owner scope made for somebody else
 are audited (`memory_reads`). Decisions 14.39–14.42; the reconcile reasoning is in CLAUDE.md.
 
 ## An owner's agents share a pool (0.2.2, 2026-10-29)

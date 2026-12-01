@@ -162,6 +162,8 @@ describe("which events are answered", () => {
         // The mention started the thread, so its own ts is the thread; a reply inside one keeps it.
         expect(inbound?.thread).toBe("1700000000.000200")
         expect(toInbound({ ...mention, thread_ts: "1699.1" }, BOT)?.thread).toBe("1699.1")
+        // Others read a channel, so it is a group for memory; the DM above carries no flag.
+        expect(inbound?.group).toBe(true)
     })
 
     test("not a channel message without a mention, nor a bot, an edit, or the bot itself", () => {
@@ -351,7 +353,8 @@ describe("through a real runtime", () => {
         })
         const [turn] = (await runtime.store.turns.listForAgent("crew", {})).turns
         await runtime.stop()
-        expect(turn?.input).toBe("summarise this thread")
+        // A channel is a group, so the model is told who spoke.
+        expect(turn?.input).toBe("U1: summarise this thread")
         expect(turn?.sessionKey).toBe("slack:C1:1700.0001")
     })
 })
