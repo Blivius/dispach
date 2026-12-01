@@ -489,7 +489,7 @@ put the security fields out of reach; and these edits are refused whatever the p
 | refused edit | why |
 | --- | --- |
 | a `writeRoots` list anywhere (`tools.providers.<id>.writeRoots`, or nested inside a `tools.providers` value) | where the agent may write is the person's decision. Asked to create a file, an agent granted itself the whole home directory and wrote there |
-| any provider's `baseUrl` (Composio's, the web search backend's, Firecrawl's; Firecrawl is a web backend that is **experimental in 0.2.0** and may change within 0.2.x), by path or nested inside a `tools.providers` value | where a provider sends its requests is where its credential goes; an agent that could set it could send its token and every query anywhere |
+| any provider's `baseUrl` (Composio's, the web search backend's, Firecrawl's; Firecrawl is a web backend that is **experimental since 0.2.0** and may change in a minor release), by path or nested inside a `tools.providers` value | where a provider sends its requests is where its credential goes; an agent that could set it could send its token and every query anywhere |
 | the system provider's `confineReads`, by path or nested inside a `tools.providers` value | which files the agent may read is the person's; an agent that could turn it off could read the other agents' notes it keeps out of reach |
 | any provider's `personal` flag (Composio's, an MCP server's), by path or nested inside a `tools.providers` value | whose turns may use the owner's connected accounts is the person's; an agent in a room that could set it to `false` would hand those accounts to everyone there |
 | the system provider's `env`, by path or nested inside a `tools.providers` value | what a command can see of the environment is containment; an agent that could set `inherit` back could hand its shell every secret the scrub keeps out |
@@ -532,7 +532,7 @@ tools:
 | `headersEnv` | Header name → the variable holding its value, from the environment the agent loaded with. A missing variable fails the call that needs it, naming the variable. |
 | `participantHeader` | Sent with every call as the turn's acting participant id, and absent for a schedule, a peer agent or the operator, which is how the server tells the two apart. |
 | `turnHeader` | Since 0.2.0. Sent with every call as the turn id, with the call id in `<turnHeader>-Call`, so a server can trace a write to the answer that made it. |
-| `personal` | Since 0.2.0. **Experimental in 0.2.0**; it may change within 0.2.x. `true` when the server acts as the agent's owner (their account, their data): its tools are then offered only to turns that act for the owner, like Composio's. Absent, they are shared. |
+| `personal` | Since 0.2.0. **Experimental since 0.2.0**; it may change in a minor release. `true` when the server acts as the agent's owner (their account, their data): its tools are then offered only to turns that act for the owner, like Composio's. Absent, they are shared. |
 | `policyArgs` | Tool name → the argument a `tools.policy` rule matches. For a proxy tool (`invoke_tool(toolName, arguments)`) this is the inner tool's name, so a rule can reach the call the proxy would make. |
 
 Tools are **pinned by name** like every other provider's, never exposed wholesale, so a server adding
@@ -639,7 +639,7 @@ empty cache the pinned slugs are absent, with a load warning naming them and tha
 boot making the call it is not allowed to make. A warmed agent boots and serves its catalogue with no API key present at all.
 
 `tools.providers.composio` accepts `apiKeyEnv` (default `COMPOSIO_API_KEY`), `userId`, `baseUrl`,
-and `personal` (**experimental in 0.2.0**, may change within 0.2.x; default `true`: every Composio tool acts as the agent's owner and is offered only to
+and `personal` (**experimental since 0.2.0**, may change in a minor release; default `true`: every Composio tool acts as the agent's owner and is offered only to
 turns acting for them; `false` for an entity a team shares on purpose). Anything else is refused: the schema keeps this a free-form record, so nothing upstream
 catches `userid` for `userId`, and a silently ignored setting is a configuration that looks applied
 and is not.
@@ -751,8 +751,8 @@ Text under 12 characters is not looked for elsewhere. A turn whose `memory_write
 | `includeHistory` | true | Index the person's messages and clean agent replies as well as the notes, under `session:<key>`. Never tool observations, runtime-authored messages, or tainted assistant prose. |
 | `shared` | true | For an assigned agent, a `memory_write` also leaves a copy in `agents:<owner>`, the memory its owner's agents share, and recall reads that pool (decisions 15.8, 15.13). Read only where private memory is read (never by a stand-in, a room or another member's ask), and the writer never recalls its own copies. `false` opts out both ways. Since 0.2.2; `23-SPEC-SESSIONS.md`. |
 
-**Shared scopes need no field.** **Status: experimental in 0.2.0.** Multiplayer; it may
-change within 0.2.x. Beside its own memory (everything above, which is the
+**Shared scopes need no field.** **Status: experimental since 0.2.0.** Multiplayer; it may
+change in a minor release. Beside its own memory (everything above, which is the
 agent's *private* scope), an agent recalls the team's shared scopes: its owner's (`owner:<participant>`,
 from the agent's assignment), the `space`, and each `project:<id>` it belongs to. They are written over
 `/v1/memory/notes` (`04-SPEC-WIRE.md`), recalled with the same `maxActive`, `threshold` and `budget`,
@@ -854,7 +854,7 @@ Common fields; type-specific fields are validated by the channel's own schema.
 | `id` | Unique within the agent. Used in session keys and delivery targets. |
 | `allowFrom` | Inbound allowlist. `["*"]` permits anyone. **Inbound only**: it has no effect on outbound delivery. |
 | `enabled` | Default true. |
-| `role` | **Experimental in 0.2.0**; it may change within 0.2.x. A model role declared under `model:` that this channel's turns run on, e.g. WhatsApp on a cheaper role than the web chat. Absent is `main`. A role that is not declared refuses the manifest, in `validate`, at load and in a `config_set` edit, rather than falling back. An API turn picks a role per message with `POST …/messages {role}`. |
+| `role` | **Experimental since 0.2.0**; it may change in a minor release. A model role declared under `model:` that this channel's turns run on, e.g. WhatsApp on a cheaper role than the web chat. Absent is `main`. A role that is not declared refuses the manifest, in `validate`, at load and in a `config_set` edit, rather than falling back. An API turn picks a role per message with `POST …/messages {role}`. |
 
 Telegram: `tokenEnv`, `mode` (`longpoll` \| `webhook`), `webhookPath`, `secretTokenEnv`.
 
@@ -911,7 +911,7 @@ a person can write.
 
 #### `teams`: Microsoft Teams, from `@dispach/channel-teams`
 
-**Status: experimental in 0.2.0.** Tested against Bot Framework's documented shapes, not yet a real tenant. It may change within 0.2.x.
+**Status: experimental since 0.2.0.** Tested against Bot Framework's documented shapes, not yet a real tenant. It may change in a minor release.
 
 ```yaml
 channels:
@@ -934,7 +934,7 @@ messaged the bot at least once.
 
 #### `slack`: Slack, from `@dispach/channel-slack`
 
-**Status: experimental in 0.2.0.** Tested against Slack's documented shapes, not yet a real workspace. It may change within 0.2.x.
+**Status: experimental since 0.2.0.** Tested against Slack's documented shapes, not yet a real workspace. It may change in a minor release.
 
 ```yaml
 channels:
@@ -955,7 +955,7 @@ renders as written. A token in the wrong slot (`xoxb-` where `xapp-` belongs) is
 
 #### `a2a`: Agent2Agent, from `@dispach/channel-a2a`
 
-**Status: experimental in 0.2.0.** It may change within 0.2.x.
+**Status: experimental since 0.2.0.** It may change in a minor release.
 
 ```yaml
 plugins:
@@ -982,7 +982,7 @@ names, so nothing a model writes chooses a URL.
 
 ### `media`
 
-**Status: experimental in 0.2.0.** The `aws` providers have not run against a real account. It may change within 0.2.x.
+**Status: experimental since 0.2.0.** The `aws` providers have not run against a real account. It may change in a minor release.
 
 ```yaml
 media:
@@ -1164,7 +1164,7 @@ Load order is manifest order; middleware composes outermost-first. A plugin whos
 | `toolTimeoutMs` | 120000 | Per tool execution. |
 | `maxParallelTools` | 4 | Read-only tools only; mutating tools always serialise. |
 | `maxConcurrentTurns` | unlimited | Turns of this agent running at once, across sessions. Over it a new turn is **refused, not queued**: `429 agent_at_capacity` over HTTP, a short reply on a channel, an error on a schedule run. Nothing is recorded for a refused turn. Not settable by `config_set`: an agent cannot raise its own cap. |
-| `maxHops` | 4 | **Experimental in 0.2.0**; it may change within 0.2.x. In a room, how many agent replies deep a message may be and still make this agent answer. A human's message is hop 0 and each agent reply one more; past it the agent reads the message and does not answer, and `conversation.skipped` says why. The guard against agents replying to each other forever: a count, not a check on names. |
+| `maxHops` | 4 | **Experimental since 0.2.0**; it may change in a minor release. In a room, how many agent replies deep a message may be and still make this agent answer. A human's message is hop 0 and each agent reply one more; past it the agent reads the message and does not answer, and `conversation.skipped` says why. The guard against agents replying to each other forever: a count, not a check on names. |
 | `reloadHoldMs` | 30000 | While a reload waits for running turns, how long new turns keep running on the old settings before they wait for the swap and start on the new ones. The bound that stops a busy agent postponing a reload forever; `0` holds new turns at once. Running turns always finish on the settings they started with. See `POST /v1/agents/:id/reload`. |
 | `tokens` | unlimited | `{ max, windowMs }`: prompt + output tokens across every metered model call (compactor included) in a rolling window. Checked when a turn **starts**, so a running turn is never cut off and the overshoot is at most one turn. Over it: `429 agent_token_budget_exhausted`, same paths as above. Not settable by `config_set`. |
 
@@ -1197,7 +1197,7 @@ it was never given access to, and the browser cannot hide the name it resolved. 
 
 ### `standIn` and `delegation`
 
-**Status: experimental in 0.2.0.** Multiplayer, on the HTTP API only. It may change within 0.2.x.
+**Status: experimental since 0.2.0.** Multiplayer, on the HTTP API only. It may change in a minor release.
 
 ```yaml
 standIn:

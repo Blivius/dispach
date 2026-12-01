@@ -3103,7 +3103,7 @@
             "type": "boolean"
           },
           "role": {
-            "description": "A model role declared under `model` that this channel's turns run on instead of `main`. An undeclared role refuses the manifest. Experimental in 0.2.x.",
+            "description": "A model role declared under `model` that this channel's turns run on instead of `main`. An undeclared role refuses the manifest. Experimental.",
             "type": "string",
             "minLength": 1
           }
@@ -3633,10 +3633,10 @@
       }
     },
     "media": {
-      "description": "Voice-note transcription, spoken replies and image generation. Experimental in 0.2.x.",
+      "description": "Voice-note transcription, spoken replies and image generation. Experimental.",
       "anyOf": [
         {
-          "description": "Voice-note transcription, spoken replies and image generation. Experimental in 0.2.x.",
+          "description": "Voice-note transcription, spoken replies and image generation. Experimental.",
           "type": "object",
           "properties": {
             "transcription": {
@@ -3921,10 +3921,10 @@
       ]
     },
     "standIn": {
-      "description": "Answering for the assigned owner in a DM while they are offline. Experimental in 0.2.x.",
+      "description": "Answering for the assigned owner in a DM while they are offline. Experimental.",
       "anyOf": [
         {
-          "description": "Answering for the assigned owner in a DM while they are offline. Experimental in 0.2.x.",
+          "description": "Answering for the assigned owner in a DM while they are offline. Experimental.",
           "type": "object",
           "properties": {
             "enabled": {
@@ -3958,10 +3958,10 @@
       ]
     },
     "delegation": {
-      "description": "Handing work to, and asking, other agents in the same silo. Experimental in 0.2.x.",
+      "description": "Handing work to, and asking, other agents in the same silo. Experimental.",
       "anyOf": [
         {
-          "description": "Handing work to, and asking, other agents in the same silo. Experimental in 0.2.x.",
+          "description": "Handing work to, and asking, other agents in the same silo. Experimental.",
           "type": "object",
           "properties": {
             "offer": {
@@ -4251,7 +4251,7 @@
             },
             "maxHops": {
               "default": 4,
-              "description": "In a room, how many agent replies deep a message may be and still make this agent answer; a human's message is hop 0. Experimental in 0.2.x.",
+              "description": "In a room, how many agent replies deep a message may be and still make this agent answer; a human's message is hop 0. Experimental.",
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991

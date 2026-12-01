@@ -889,7 +889,7 @@ export const ChannelSchema = z
          */
         role: slug.optional().meta({
             description:
-                "A model role declared under `model` that this channel's turns run on instead of `main`. An undeclared role refuses the manifest. Experimental in 0.2.x.",
+                "A model role declared under `model` that this channel's turns run on instead of `main`. An undeclared role refuses the manifest. Experimental.",
         }),
     })
     .passthrough()
@@ -1501,7 +1501,7 @@ export const LimitsSchema = z
          */
         maxHops: z.number().int().nonnegative().default(4).meta({
             description:
-                "In a room, how many agent replies deep a message may be and still make this agent answer; a human's message is hop 0. Experimental in 0.2.x.",
+                "In a room, how many agent replies deep a message may be and still make this agent answer; a human's message is hop 0. Experimental.",
         }),
         /**
          * Model tokens (prompt + output, every call the meter records) this agent may spend in a
@@ -1670,15 +1670,15 @@ export const AgentManifestSchema = z
         }),
         media: MediaSchema.optional().meta({
             description:
-                "Voice-note transcription, spoken replies and image generation. Experimental in 0.2.x.",
+                "Voice-note transcription, spoken replies and image generation. Experimental.",
         }),
         standIn: StandInSchema.optional().meta({
             description:
-                "Answering for the assigned owner in a DM while they are offline. Experimental in 0.2.x.",
+                "Answering for the assigned owner in a DM while they are offline. Experimental.",
         }),
         delegation: DelegationSchema.optional().meta({
             description:
-                "Handing work to, and asking, other agents in the same silo. Experimental in 0.2.x.",
+                "Handing work to, and asking, other agents in the same silo. Experimental.",
         }),
         plugins: z.array(PluginRefSchema).default([]).meta({
             description:

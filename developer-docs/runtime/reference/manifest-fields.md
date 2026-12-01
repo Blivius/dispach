@@ -367,7 +367,7 @@ id: milo
 | `channels[].id` | `string` | required | This channel's id, unique within the agent. Used in session keys and delivery targets. |
 | `channels[].allowFrom` | `string[]` |  | Who may message the agent on this channel, in the channel's own sender format; `*` permits anyone. Absent or empty permits nobody. Inbound only: it has no effect on delivery. |
 | `channels[].enabled` | `boolean` | `true` | Whether the channel is started. A disabled channel is never constructed. |
-| `channels[].role` | `string` |  | A model role declared under `model` that this channel's turns run on instead of `main`. An undeclared role refuses the manifest. Experimental in 0.2.x. |
+| `channels[].role` | `string` |  | A model role declared under `model` that this channel's turns run on instead of `main`. An undeclared role refuses the manifest. Experimental. |
 
 ## delivery
 
@@ -448,7 +448,7 @@ id: milo
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `media` | `object` |  | Voice-note transcription, spoken replies and image generation. Experimental in 0.2.x. |
+| `media` | `object` |  | Voice-note transcription, spoken replies and image generation. Experimental. |
 | `media.transcription` | `object` |  | Turns voice notes on channels into text before the turn runs. |
 | `media.transcription.provider` | `string` | required | The media provider: `openai` (any compatible endpoint) is built in and `aws` comes from the media-aws package. An unknown provider refuses the load. |
 | `media.transcription.model` | `string` |  | The provider's model id, such as `whisper-1`, `gpt-image-1` or `amazon.nova-canvas-v1:0`. |
@@ -478,7 +478,7 @@ id: milo
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `standIn` | `object` |  | Answering for the assigned owner in a DM while they are offline. Experimental in 0.2.x. |
+| `standIn` | `object` |  | Answering for the assigned owner in a DM while they are offline. Experimental. |
 | `standIn.enabled` | `boolean` | `false` | Whether the agent answers for its assigned owner in a DM between two people while the owner is offline. |
 | `standIn.escalateAfterMs` | `integer` | `0` | How long in milliseconds after a message to an offline owner the agent answers for them; `0` answers at once. The owner coming online or replying first cancels it. |
 
@@ -486,7 +486,7 @@ id: milo
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `delegation` | `object` |  | Handing work to, and asking, other agents in the same silo. Experimental in 0.2.x. |
+| `delegation` | `object` |  | Handing work to, and asking, other agents in the same silo. Experimental. |
 | `delegation.offer` | `object` |  | What this agent takes on when another member's agent delegates to it: a task line and the artifact it returns. |
 | `delegation.offer.task` | `string` | required | One line saying what this agent takes on for others. |
 | `delegation.offer.artifact` | `object` | required | JSON Schema object the returned result must satisfy, through `submit_artifact`. |
@@ -523,7 +523,7 @@ id: milo
 | `limits.maxParallelTools` | `integer` | `4` | Read-only tool calls that may run at once. Mutating calls always run one at a time. |
 | `limits.maxConcurrentTurns` | `integer` |  | Turns of this agent running at once, across every session. Over it a new turn is refused, not queued. Absent, no limit. |
 | `limits.reloadHoldMs` | `integer` | `30000` | While a reload waits for running turns, how long in milliseconds new turns keep starting on the old settings before they wait for the swap. `0` holds new turns at once. |
-| `limits.maxHops` | `integer` | `4` | In a room, how many agent replies deep a message may be and still make this agent answer; a human's message is hop 0. Experimental in 0.2.x. |
+| `limits.maxHops` | `integer` | `4` | In a room, how many agent replies deep a message may be and still make this agent answer; a human's message is hop 0. Experimental. |
 | `limits.tokens` | `object` |  | A model token budget over a rolling window, checked when a turn starts, so a running turn is never cut off. Absent, no limit. |
 | `limits.tokens.max` | `integer` | required | Prompt plus output tokens, across every metered model call, allowed in one window. |
 | `limits.tokens.windowMs` | `integer` | required | The rolling window's length, in milliseconds. |

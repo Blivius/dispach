@@ -22,7 +22,7 @@ At most `skills.maxActive` (default <!-- fact:default:skills.maxActive -->1<!-- 
 
 Plugins register seven kinds of extension through the public plugin API: channels, tool providers, model transports, media providers, a script runner, HTTP routes, and middleware. Middleware wraps a turn, the context assembly, each model call, or each tool call (`wrapTurn`, `wrapContext`, `wrapModelCall`, `wrapToolCall`), and `onEvent` observes events without changing them. They run as trusted code in the runtime process. Install them at boot through the manifest; the runtime does not install packages.
 
-Writing one in 0.2.x needs a repository checkout, because the plugin types are in a private workspace package rather than the published `dispach` package.
+Writing one today needs a repository checkout, because the plugin types are in a private workspace package rather than the published `dispach` package.
 
 First-party plugins use the same public contracts as external plugins. If an integration cannot be expressed through those contracts, improve the contract instead of reaching into core internals.
 

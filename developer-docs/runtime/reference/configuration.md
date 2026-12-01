@@ -19,9 +19,9 @@
 | `delivery` | Default and named outbound routing targets |
 | `team` | Members a supervisor agent delegates to |
 | `subagents` | Throwaway children of the same agent: started for routed tool calls, or by the model with `delegate` when a child declares `spawn: true` |
-| `media` | Transcription, image generation, and spoken replies (experimental in 0.2.x) |
-| `standIn` | Answering for a member while they are away (experimental in 0.2.x) |
-| `delegation` | Delegation between members' agents (experimental in 0.2.x) |
+| `media` | Transcription, image generation, and spoken replies (experimental) |
+| `standIn` | Answering for a member while they are away (experimental) |
+| `delegation` | Delegation between members' agents (experimental) |
 | `plugins` | Packages loaded at boot and their configuration |
 | `server` | HTTP binding and server behavior for the agent runtime |
 

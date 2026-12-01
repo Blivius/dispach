@@ -42,6 +42,6 @@ included in the published `dispach` npm package. Run it from a matching reposito
 the silo image to the same version.
 
 Pre-release APIs can change between revisions. Review the notes for each one and the `Unreleased`
-section of `CHANGELOG.md` before upgrading. In 0.2.x the multiplayer surfaces (rooms, stand-ins,
+section of `CHANGELOG.md` before upgrading. The multiplayer surfaces (rooms, stand-ins,
 team memory, peer ask) are experimental: on the HTTP API and the web console, and they may change
-within 0.2.x.
+in a minor release.

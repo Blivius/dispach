@@ -173,7 +173,7 @@ and WebSocket surfaces can return:
 | `key_scope_can_invalid` | 400 | `scope.can` names something that is not one of the five capabilities (`read`, `chat`, `write`, `admin`, `peer`). |
 | `key_scope_expires_invalid` | 400 | `scope.expiresIn` is not a positive whole number of seconds. |
 | `key_scope_participant_invalid` | 400 | `scope.participant` is not a non-empty id. |
-| `sender_not_bound_participant` | 403 | **Experimental in 0.2.0.** A key bound to a participant sent `from` naming someone else, or claiming `kind: "agent"`, or a room message whose `authorId` is someone else. Refused rather than corrected, so the caller never believes a turn was attributed as they asked when it was not. Omit `from` (or `authorId`) and it is filled in. |
+| `sender_not_bound_participant` | 403 | **Experimental since 0.2.0.** A key bound to a participant sent `from` naming someone else, or claiming `kind: "agent"`, or a room message whose `authorId` is someone else. Refused rather than corrected, so the caller never believes a turn was attributed as they asked when it was not. Omit `from` (or `authorId`) and it is filled in. |
 | `participant_id_invalid` | 400 | A participant id that is empty. |
 | `participant_id_reserved` | 400 | Registering an `agent:` id. Agents are participants already. |
 | `participant_role_invalid` | 400 | A role other than `admin` or `member`. |
@@ -255,14 +255,14 @@ so it is refused with a hint naming the reason. `OPTIONS` on those paths does no
 
 ## Endpoints
 
-**Experimental in 0.2.0**: participants, conversations (rooms and DMs), presence and stand-in
+**Experimental since 0.2.0**: participants, conversations (rooms and DMs), presence and stand-in
 actions (`/v1/participants`, `/v1/conversations`, `/v1/actions`), team memory and projects
 (`/v1/memory/*`, `/v1/projects`), export and import, the assignee routes, plugin-mounted routes and
 the `peer` capability, participant-bound keys (`scope.participant`), `limits.maxHops`, personal
 tools (`tool_personal`), per-message model roles (`POST /messages {role}`), media and its events,
 and the Slack and Teams channels, threading included. Each is marked where it appears. They are complete and tested; the browser console has screens for participants, conversations,
 actions, memory and projects since 0.2.2 (no TUI screens yet), and they may change
-within 0.2.x. Everything else here is stable.
+in a minor release. Everything else here is stable.
 
 ### Health and readiness
 
@@ -704,7 +704,7 @@ a reply: chunking, retries and the dedupe key are the outbox's. `to` is the chan
 
 - The text joins the history of the conversation an inbound message from `to` resolves to
   (`{channel}:{to}`) as an assistant message, so a reply to it reads as a reply to something the
-  agent said. A threaded reply (Slack, Teams; **experimental in 0.2.0**) carries a thread segment and lands in its own session.
+  agent said. A threaded reply (Slack, Teams; **experimental since 0.2.0**) carries a thread segment and lands in its own session.
 - `key` is required. A repeated key answers `202` with `duplicate: true` and is neither sent nor
   recorded again.
 - `admin`: it speaks as the agent to any recipient with nothing in between.
@@ -738,7 +738,7 @@ turn never lands where its caller could not read it back.
 
 #### `role`: run this turn on another model role (since 0.2.0)
 
-**Experimental in 0.2.0**, and may change within 0.2.x.
+**Experimental since 0.2.0**, and may change in a minor release.
 
 ```json
 { "text": "summarise this thread", "role": "fast" }
@@ -997,7 +997,7 @@ POST /v1/keys  { "label": "web · user_8812",
 | `agents` | every agent | An id naming no agent is **reported at mint**, never silently matched against nothing. |
 | `sessions` | every session | A prefix; a trailing `*` is accepted and ignored. Not a namespace: `team_4` also matches `team_42:x`. |
 | `can` | all of them | `read`, `chat`, `write`, `admin`, and `peer`. The last reaches only a plugin route that declares it (an A2A endpoint) and no first-party route, so a remote agent's key cannot start a trusted turn. An **empty array** is honoured as written: a key that may do nothing is a coherent thing to mint. |
-| `participant` | any sender | **Experimental in 0.2.0.** The one participant this key speaks for. Every turn it starts, on `POST /messages` or the socket, has `from` set to it; a `from` naming anyone else is `403 sender_not_bound_participant`. It becomes the turn's **acting participant**, which every tool receives (below). |
+| `participant` | any sender | **Experimental since 0.2.0.** The one participant this key speaks for. Every turn it starts, on `POST /messages` or the socket, has `from` set to it; a `from` naming anyone else is `403 sender_not_bound_participant`. It becomes the turn's **acting participant**, which every tool receives (below). |
 | `expiresIn` | never expires | Seconds. Reported back as an absolute `expiresAt`. Enforced in the same query that hides a revoked key, so the two are indistinguishable. |
 
 **A scoped key manages only keys within its own scope.** `POST /v1/keys` from a scoped key refuses
@@ -1012,7 +1012,7 @@ embedder that needs them, in its own authentication. A
 scope supplies *isolation*; `from` on `POST /messages` supplies *attribution*. That pair is the whole
 contribution, and it is enough to build a collaborative app on.
 
-**The acting participant** (experimental in 0.2.0, with `scope.participant`). Who a turn acts for, handed to every tool as
+**The acting participant** (experimental since 0.2.0, with `scope.participant`). Who a turn acts for, handed to every tool as
 `ToolContext.actingParticipant` so an embedder's tool can authorise the person as well as the agent
 (member ∩ agent). Stamped by the runtime from the surface, never from model output:
 
@@ -1572,10 +1572,10 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `schedule.skipped` | occurrences passed with nothing running | `scheduleId`, `kind`, `reason`, `missed`, `missedAtLeast` |
 | `schedule.deferred` | a fire arrived mid-run | `scheduleId`, `kind` |
 | `schedule.error` | unreadable schedule, or the turn it started failed | `scheduleId`, `code`, `message`, `hint` |
-| `media.result` | a media call finished (**experimental in 0.2.0**) | `callId` (a ledger key, like `model.result`'s, and on its usage row), `kind` (`transcription` \| `image` \| `speech`), `provider`, `model`, `latencyMs`, `images?`, `audioSeconds?` (when the provider or the channel reported a duration), `characters?` (a speech call's characters spoken), `sender?` |
+| `media.result` | a media call finished (**experimental since 0.2.0**) | `callId` (a ledger key, like `model.result`'s, and on its usage row), `kind` (`transcription` \| `image` \| `speech`), `provider`, `model`, `latencyMs`, `images?`, `audioSeconds?` (when the provider or the channel reported a duration), `characters?` (a speech call's characters spoken), `sender?` |
 | `tool.usage` | a tool reported what one call spent at a third party | `slug`, `callId`, `provider` (`tavily`, `firecrawl`, …), `operation?` (`search`, `scrape`, `crawl`, `map`), `unit` (`credits` \| `requests`), `units`, `participant?` (the acting participant, whom it is billed to). Zero or more per call |
 | `conversation.message` | a message in a room or DM | `conversationId`, `messageId`, `authorId`, `origin` (`human` \| `agent`, stamped by the runtime), `text`, `mentions`, `hop`, `turnId?` (an agent's reply). A stand-in's messages carry `onBehalfOf` in the log. An agent's carries its `agentId` in the envelope; a human's carries none |
-| `conversation.skipped` | a message addressed an agent that did not answer (**experimental in 0.2.0**, as is the `limits.maxHops` ceiling) | `conversationId`, `messageId`, `reason` (`hop_limit` \| `refused` \| `failed`), `detail`, `hop`, `ceiling` (the agent's `limits.maxHops`) |
+| `conversation.skipped` | a message addressed an agent that did not answer (**experimental since 0.2.0**, as is the `limits.maxHops` ceiling) | `conversationId`, `messageId`, `reason` (`hop_limit` \| `refused` \| `failed`), `detail`, `hop`, `ceiling` (the agent's `limits.maxHops`) |
 | `agent.assigned` | an admin recorded who an agent works for | `participantId`, `assignedBy?` |
 | `action.deferred` | a stand-in queued a mutating call for its absent owner; nothing ran | `actionId`, `conversationId`, `ownerId`, `requestedBy`, `slug` |
 | `action.decided` | the owner answered it | `actionId`, `conversationId`, `status` (`done` \| `failed` \| `denied`) |
@@ -1681,7 +1681,7 @@ Refusals are reported rather than dropped silently: an allowlist that quietly di
 indistinguishable from a channel that is not receiving at all. `sender` is the handle where the
 provider exposes one and the peer id otherwise, never the message body.
 
-**The owner's apps are the owner's** (**experimental in 0.2.0**). A tool marked `personal` (every Composio tool, an
+**The owner's apps are the owner's** (**experimental since 0.2.0**). A tool marked `personal` (every Composio tool, an
 MCP server declared `personal: true`) is offered only to a turn acting for the agent's assigned owner.
 A call naming one from anyone else's turn is refused with `tool_personal`, and `tool.gated` carries
 `reason: personal`. Someone else's turn means another member asking, a delegation from their agent, a

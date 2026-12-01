@@ -142,7 +142,7 @@ The first table is the HTTP API's: each code a route can answer with, its status
 | `key_scope_can_invalid` | 400 | `scope.can` names something that is not one of the five capabilities (`read`, `chat`, `write`, `admin`, `peer`). |
 | `key_scope_expires_invalid` | 400 | `scope.expiresIn` is not a positive whole number of seconds. |
 | `key_scope_participant_invalid` | 400 | `scope.participant` is not a non-empty id. |
-| `sender_not_bound_participant` | 403 | **Experimental in 0.2.0.** A key bound to a participant sent `from` naming someone else, or claiming `kind: "agent"`, or a room message whose `authorId` is someone else. Refused rather than corrected, so the caller never believes a turn was attributed as they asked when it was not. Omit `from` (or `authorId`) and it is filled in. |
+| `sender_not_bound_participant` | 403 | **Experimental since 0.2.0.** A key bound to a participant sent `from` naming someone else, or claiming `kind: "agent"`, or a room message whose `authorId` is someone else. Refused rather than corrected, so the caller never believes a turn was attributed as they asked when it was not. Omit `from` (or `authorId`) and it is filled in. |
 | `participant_id_invalid` | 400 | A participant id that is empty. |
 | `participant_id_reserved` | 400 | Registering an `agent:` id. Agents are participants already. |
 | `participant_role_invalid` | 400 | A role other than `admin` or `member`. |

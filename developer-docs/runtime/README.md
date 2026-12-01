@@ -72,6 +72,6 @@ The `202` carries a `turnId`. [Send and stream a turn](quickstart/send-and-strea
 - **Extending it:** [plugins, tool providers and channels](extending/README.md).
 
 > [!NOTE]
-> This site documents the current 0.2.x release, and [what's new since 0.2.0](whats-new-since-0-2-0.md) lists what each release added. Experimental surfaces say so where they are described. A server reports its exact version at `GET /v1/health`.
+> This site documents the current release, and [what's new since 0.2.0](whats-new-since-0-2-0.md) lists what each release added. Experimental surfaces say so where they are described. A server reports its exact version at `GET /v1/health`.
 
 Dispach is the runtime layer: it runs the model loop, executes tools, assembles and compacts context, persists sessions, and applies control mechanisms. Your product still owns users, billing, product authorization, and the experience around the agent.
