@@ -903,7 +903,7 @@ export class Runtime {
                 providers,
                 slugs: entry?.manifest.tools.pinned ?? [],
                 bus,
-                heal: (slugs) => runtime.#heal(agentId, slugs),
+                heal: (slugs, changed) => runtime.#heal(agentId, slugs, changed),
                 providerOf: (slug) => runtime.#agents.get(agentId)?.tools.providerOf(slug),
             })
         }
@@ -1293,7 +1293,7 @@ export class Runtime {
                 providers: this.#providersByAgent.get(agent.id) ?? [],
                 slugs: entry.manifest.tools.pinned,
                 bus: this.bus,
-                heal: (slugs) => this.#heal(agent.id, slugs),
+                heal: (slugs, changed) => this.#heal(agent.id, slugs, changed),
                 providerOf: (slug) => agent.tools.providerOf(slug),
             })
         }
@@ -1372,6 +1372,28 @@ export class Runtime {
     }
 
     async replace(agentId: string): Promise<readonly Agent[]> {
+        // One at a time per agent. Two at once both pass the trial, both dispose and both adopt, and
+        // the second adopt throws "Two agents share the id" — reachable as soon as a refresh's own
+        // reload (a tool that changed schema) meets one somebody asked for (`POST …/tools/refresh`).
+        // The second waits and then runs rather than joining: it may have been asked *because* the
+        // cache or manifest changed after the first one read them.
+        const before = this.#replacing.get(agentId) ?? Promise.resolve()
+        const run = before.then(() => this.#replaceNow(agentId))
+        const settled = run.then(
+            () => {},
+            () => {},
+        )
+        this.#replacing.set(agentId, settled)
+        try {
+            return await run
+        } finally {
+            if (this.#replacing.get(agentId) === settled) this.#replacing.delete(agentId)
+        }
+    }
+
+    #replacing = new Map<string, Promise<void>>()
+
+    async #replaceNow(agentId: string): Promise<readonly Agent[]> {
         const source = this.#sources.get(agentId)
         if (source === undefined) {
             throw new HarnessError({
@@ -1742,14 +1764,29 @@ export class Runtime {
      *
      * Once per agent per slug: a slug the provider lists and the registry still cannot resolve (a
      * schema it refuses) would otherwise reload forever.
+     *
+     * A tool the agent *has* whose schema changed is the same fault, and was not covered: a reload
+     * resolves from the cache, this refresh rewrites the cache afterwards, and the instance keeps
+     * serving the arguments it loaded. Measured on a silo — `tools.refreshed` reported
+     * `changed: ["work__workspace_read"]` and the model still listed the old parameters, so it kept
+     * passing `offset` to a reader that now wanted `pages`. Once per slug as well, because a server
+     * whose schema differs on every listing would otherwise reload the agent on every refresh;
+     * `POST …/tools/refresh` still reloads for any later change.
      */
-    #heal(agentId: string, listed: readonly string[]): void {
+    #heal(agentId: string, listed: readonly string[], changed: readonly string[] = []): void {
         const agent = this.#agents.get(agentId)
         if (agent === undefined) return
         const done = this.#healed.get(agentId) ?? new Set<string>()
         const missing = listed.filter((slug) => !agent.tools.has(slug) && !done.has(slug))
-        if (missing.length === 0) return
-        for (const slug of missing) done.add(slug)
+        const stale = changed.filter(
+            (slug) =>
+                listed.includes(slug) && agent.tools.has(slug) && !done.has(`changed:${slug}`),
+        )
+        if (missing.length === 0 && stale.length === 0) return
+        // The reload that brings a missing tool in loads its current schema too, so the next
+        // instance's refresh reporting it "changed" (a cold cache reports everything) is not news.
+        for (const slug of missing) done.add(slug).add(`changed:${slug}`)
+        for (const slug of stale) done.add(`changed:${slug}`)
         this.#healed.set(agentId, done)
         const root =
             [...this.#teams].find(([, members]) => members.some((m) => m.id === agentId))?.[0] ??
@@ -1759,7 +1796,12 @@ export class Runtime {
                 "agent.warning",
                 {
                     code: "tools_heal_failed",
-                    message: `${missing.join(", ")} became available and the reload that would pick them up failed: ${
+                    message: `${[
+                        missing.length > 0 ? `${missing.join(", ")} became available` : "",
+                        stale.length > 0 ? `${stale.join(", ")} changed schema` : "",
+                    ]
+                        .filter(Boolean)
+                        .join(" and ")}, and the reload that would pick that up failed: ${
                         error instanceof Error ? error.message : String(error)
                     }`,
                     hint: `Reload the agent once the manifest loads (POST /v1/agents/${root}/reload), or restart it.`,
@@ -2761,8 +2803,11 @@ function refreshProviders(input: {
     readonly providers: readonly ToolProvider[]
     readonly slugs: readonly string[]
     readonly bus: EventBus
-    /** Told which pinned slugs the provider can now resolve; the runtime decides whether to reload. */
-    readonly heal?: (slugs: readonly string[]) => void
+    /**
+     * Told which pinned slugs the provider can now resolve, and which of them changed schema since
+     * the agent loaded; the runtime decides whether to reload.
+     */
+    readonly heal?: (slugs: readonly string[], changed: readonly string[]) => void
     /** Which provider resolved each pinned slug at load, so one is never asked about another's. */
     readonly providerOf?: (slug: string) => string | undefined
 }): void {
@@ -2809,7 +2854,7 @@ function refreshProviders(input: {
                     return
                 }
                 const available = slugs.filter((slug) => listed.has(slug))
-                if (available.length > 0) heal(available)
+                if (available.length > 0) heal(available, result.changed)
             })
             .catch((error: unknown) => {
                 bus.emit(

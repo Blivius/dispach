@@ -9,6 +9,8 @@
 ### Fixed
 
 - A request also marks two cache points in the history: the end of the history and the end of the turn before the last. Before, only the static prefix and the skill were marked, so nothing in the conversation was a prefix the next turn could read from a provider's cache. The prompt is unchanged. On Nova, no cache point is placed in a message that carries a tool result.
+- A provider tool whose schema changed is picked up after a reload. A reload resolves tools from the cache and the refresh after readiness rewrites it, and that refresh reloaded the agent only for a tool that was missing, so a tool the agent already had kept its old arguments until something else reloaded it. Now a changed schema reloads the agent once.
+- Two reloads of one agent at the same time run one after the other. Before, both adopted the agent and the second failed with "Two agents share the id".
 
 ## 0.2.14 — 2026-11-26
 

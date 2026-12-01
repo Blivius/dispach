@@ -37,6 +37,9 @@ function work(state: { slugs: string[]; next?: ToolProviderRefresh }) {
         list: async () => state.slugs,
         refresh: async () => {
             refreshes += 1
+            // A real refresh is network I/O. Resolving in a microtask would let a reload loop starve
+            // every timer, so a broken once-only guard would hang the suite instead of failing it.
+            await new Promise((done) => setTimeout(done, 1))
             return state.next ?? { fetched: state.slugs.length, changed: [], missing: [] }
         },
     })
@@ -126,6 +129,51 @@ describe("refreshing an agent's tools", () => {
             code = (error as { code?: string }).code
         }
         expect(code).toBe("tools_refresh_provider_unknown")
+        await runtime.stop()
+    })
+
+    test("a loaded tool whose schema changed reloads the agent after readiness, once", async () => {
+        // A reload resolves from the cache; the refresh after readiness rewrites it. Before, a tool
+        // the agent already had kept its old schema until something else reloaded it — measured on
+        // a silo as a model passing `offset` to a reader that now took `pages`.
+        const state = {
+            slugs: ["ticket_read", "ticket_update"],
+            next: { fetched: 2, changed: ["ticket_read"], missing: [] },
+        }
+        const provider = work(state)
+        const runtime = await Runtime.create({
+            agents: [manifest()],
+            env: { MODEL_API_KEY: "k" },
+            toolProviders: { work: provider.factory },
+        })
+        let reloads = 0
+        runtime.bus.on("agent.reloaded", () => {
+            reloads += 1
+        })
+        try {
+            const booted = runtime.agent("test")
+            const deadline = Date.now() + 2000
+            while (reloads === 0 && Date.now() < deadline) {
+                await new Promise((done) => setTimeout(done, 10))
+            }
+            expect(runtime.agent("test")).not.toBe(booted)
+            // The reloaded instance's own refresh reports the same change, as a server whose schema
+            // differs on every listing would: one reload, never a loop.
+            await new Promise((done) => setTimeout(done, 150))
+            expect(reloads).toBe(1)
+            expect(provider.refreshes()).toBeGreaterThanOrEqual(2)
+        } finally {
+            await runtime.stop()
+        }
+    })
+
+    test("two reloads at once run one after the other, never two adopts of one id", async () => {
+        // The refresh's own reload (above) and one somebody asked for can meet; before, the second
+        // adopt threw "Two agents share the id".
+        const { runtime } = await boot({ slugs: ["ticket_read", "ticket_update"] })
+        const outcomes = await Promise.all([runtime.reload("test"), runtime.reload("test")])
+        expect(outcomes.map((outcome) => outcome.status)).toEqual(["loaded", "loaded"])
+        expect(slugs(runtime)).toEqual(["ticket_read", "ticket_update"])
         await runtime.stop()
     })
 
