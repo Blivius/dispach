@@ -1829,6 +1829,10 @@ export class Runtime {
             })
         }
 
+        // A fact capture still writing after its turn's reply would otherwise be cut off mid-write by the
+        // store closing under it, and the facts that turn established lost. Bounded inside the agent.
+        for (const id of ids) await this.#agents.get(id)?.captureSettled()
+
         for (const id of ids) {
             // Channels first. The outbox loop is a `setInterval` scoped to one agent, so a delivery
             // enqueued after this point has nothing draining it until the replacement starts —
@@ -2054,6 +2058,9 @@ export class Runtime {
         // Before the channels, because a schedule firing mid-shutdown would enqueue a delivery into
         // an outbox that is about to stop draining.
         await this.scheduler.stop()
+        // A capture still writing after a delivered reply finishes before the store closes under it.
+        // Bounded per agent (`captureSettled`), so one stuck call cannot use up a supervisor's window.
+        for (const agent of this.#agents.values()) await agent.captureSettled()
         this.webhooks.stop()
         // Before the store closes, because stopping a transport can flush a final delivery and a
         // closed database would turn that into an exception during shutdown.

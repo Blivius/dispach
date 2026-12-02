@@ -15,6 +15,7 @@
 
 import { randomBytes, randomUUID } from "node:crypto"
 import { mkdirSync, statSync, writeFileSync } from "node:fs"
+import { readFile, writeFile } from "node:fs/promises"
 import { basename, isAbsolute, join, resolve } from "node:path"
 import type { InboundAudio } from "../channels/channel.ts"
 import { assembleContext, historyReport, slotReport } from "../context/assemble.ts"
@@ -28,6 +29,7 @@ import {
 import { renderCompactionNotice } from "../context/compaction-notice.ts"
 import { renderConfigSummary } from "../context/config-summary.ts"
 import { estimateMessageTokens } from "../context/tokens.ts"
+import { transcriptRequest } from "../context/transcript.ts"
 import {
     type ErrorDetail,
     envOverridden,
@@ -93,6 +95,18 @@ import {
     withDeadline,
 } from "../media/provider.ts"
 import { speakable, speechChunks } from "../media/speech.ts"
+import {
+    applyFacts,
+    CAPTURE_INPUT_TOKENS,
+    captureInstruction,
+    captureRequest,
+    FACTS_ARCHIVE_PREFIX,
+    fitTurn,
+    parseFacts,
+    pruneArchives,
+    recordedForPrompt,
+    shouldCapture,
+} from "../memory/capture.ts"
 import { forgetNotes, matchesQuery, memoryFiles, notesIn } from "../memory/forget.ts"
 import {
     enumerateFiles,
@@ -113,6 +127,7 @@ import {
     syncNotes,
     syncSessions,
 } from "../memory/index.ts"
+import { evictToBudget } from "../memory/writer.ts"
 import type { PromptStyle } from "../model/prompt-style.ts"
 import type { ChatMessage, ImageInput } from "../model/provider.ts"
 import {
@@ -152,6 +167,8 @@ import { ToolRegistry } from "../tools/registry.ts"
 import type { ForgetRequest, ForgetResult, ScriptRunner, Tool, ToolSpec } from "../tools/types.ts"
 import { activateKnowledge, type KnowledgeBase, loadKnowledge } from "../workspace/knowledge.ts"
 import {
+    type CaptureTarget,
+    captureTarget,
     loadWorkspace,
     planWorkspace,
     reloadVolatile,
@@ -192,6 +209,12 @@ const ARTIFACT_READ = "artifact_read"
  */
 const DIGEST_SPAN_SHARE = 0.6
 
+/** How long the next turn, or a shutdown, waits for a running capture before going ahead. */
+const CAPTURE_WAIT_MS = 30_000
+
+/** A capture call's own limit. A turn is waiting behind it, so it is short. */
+const CAPTURE_CALL_MS = 25_000
+
 /**
  * The newest messages of a span that fit the compactor's window, oldest dropped first.
  *
@@ -216,16 +239,31 @@ function withinWindow(messages: readonly ChatMessage[], window: number): readonl
 }
 
 const DIGEST_INSTRUCTION = [
-    "Summarise the conversation above for your own future reference. You are writing notes to yourself, not a report for a person.",
+    "Summarise the conversation in the transcript for your own future reference. You are writing notes to yourself, not a report for a person.",
     "",
     // The requests themselves are kept verbatim beside this digest, so restating them spends the word
     // budget on the one thing that did not need summarising.
     "The person's own requests are preserved verbatim below your summary, so do not restate them.",
-    "Keep: decisions taken and why, facts established by tool results, and anything still outstanding.",
     "Drop: pleasantries, your own reasoning, and anything already superseded.",
-    "Write plain prose under 300 words. No headings, no preamble, no closing summary.",
-    "End with one line naming what this summary does not cover, so a later step knows to ask rather than assume.",
+    "",
+    // Fixed sections rather than free prose (2026-12-02), after the shape Claude Code's compaction uses. Free
+    // prose kept what was *established* and lost what was *owed*: nothing asked it to say what the person
+    // still expects or what was mid-way, which is exactly what a long task needs to survive a digest. Pending
+    // and In progress are the two a later step cannot reconstruct from the requests kept beside it.
+    "Write under 400 words, in these sections, in this order. Each is a label and a few plain lines; leave out a section that has nothing in it.",
+    "Established: facts found in files, apps and tool results, with their values.",
+    "Decided: decisions taken, and why.",
+    "Produced: work you made, and where it is saved.",
+    "Pending: what the person still expects and has not had yet, including anything they asked for that you have not done.",
+    "In progress: what you were doing when this was written, and the next step.",
+    "Not covered: one line naming what this summary leaves out, so a later step asks rather than assumes.",
+    // 400 rather than 300 (2026-12-02): a span holding drafted work - a compliance matrix and three
+    // proposal sections - has more to keep than a span of questions and answers.
+    "No preamble and no closing summary.",
 ].join("\n")
+
+/** What the digest request asks after the transcript. */
+const DIGEST_ASK = "Write the summary of this transcript now, following your instructions."
 
 export interface AgentCreateOptions extends ResolveRolesOptions {
     /**
@@ -533,6 +571,10 @@ export class Agent {
               readonly budget: number
               /** Index past conversations as well as the notes. See `memory/conversation.ts`. */
               readonly includeHistory: boolean
+              /** Fact capture's file and limit, when `memory.capture` is set (decision 18.6). */
+              readonly capture:
+                  | { readonly target: CaptureTarget; readonly maxFacts: number }
+                  | undefined
           }
         | undefined
     /** Resolved once, at load. Never searched, never extended at runtime. */
@@ -548,6 +590,12 @@ export class Agent {
     readonly skills: SkillCatalogue | undefined
 
     #bus: EventBus
+    /**
+     * Fact capture runs after a turn's reply is delivered, one at a time per agent, because every run
+     * rewrites the same carried file. The next turn waits for it (`captureSettled`) so a question asked a
+     * moment later is answered from the facts the last turn established.
+     */
+    #captureQueue: Promise<void> = Promise.resolve()
     #toolRuntime: ToolRuntime | undefined
     /** `#toolRuntime` with routed slugs running their subagent. Built on first use; see `#routed`. */
     #routedToolRuntime: ToolRuntime | undefined
@@ -721,6 +769,13 @@ export class Agent {
                 throw unknownRetriever(memory.retriever)
             }
             const target = writeTarget(init.workspace)
+            // Refused at load, like every other workspace problem: a capture file that is not carried,
+            // or that the agent could write, is a configuration nobody meant (`captureTarget`).
+            const captured =
+                memory.capture === undefined
+                    ? undefined
+                    : captureTarget(init.workspace, memory.capture.file)
+            if (captured !== undefined && isHarnessError(captured)) throw captured
             this.#memory = {
                 retrieve: fts5Retriever({ store: init.store.memory, agentId: this.id }),
                 dir: isAbsolute(memory.dir) ? memory.dir : resolve(init.loaded.dir, memory.dir),
@@ -731,6 +786,10 @@ export class Agent {
                 threshold: memory.threshold,
                 budget: memory.budget,
                 includeHistory: memory.includeHistory,
+                capture:
+                    captured === undefined || memory.capture === undefined
+                        ? undefined
+                        : { target: captured, maxFacts: memory.capture.maxFacts },
             }
         }
 
@@ -1735,6 +1794,8 @@ export class Agent {
             const refusal = this.refusesImages(options.role)
             if (refusal !== undefined) throw refusal
         }
+        // Before the volatile tier is re-read, so facts the previous turn captured are in this one.
+        await this.captureSettled()
         this.#refreshVolatile()
 
         await this.store.sessions.ensure(this.id, sessionKey)
@@ -2040,6 +2101,17 @@ export class Agent {
         await this.#redactForgetConversation(sessionKey, turnId)
         await this.#indexHistory()
 
+        // After the reply is persisted, and never awaited here: capture is one more model call, and the
+        // person has their answer already. Only a private turn — a stand-in or a room must not write the
+        // owner's memory — and never a subagent's, whose parent's turn holds the same results.
+        const capture = this.#memory?.capture
+        if (capture !== undefined && plan.private && child === undefined && shouldCapture(result)) {
+            const turn = result.appended
+            this.#captureQueue = this.#captureQueue.then(() =>
+                this.#captureFacts(capture, sessionKey, turnId, turn),
+            )
+        }
+
         // `reset` replaced this session's history with a digest. Saved, so the next turn starts from it
         // instead of re-running the whole ladder and re-paying the digest (decision 15.21). Already
         // inside this key's lock, so it calls the work directly; a failure costs only the saving.
@@ -2225,6 +2297,126 @@ export class Agent {
         )
         for (const key of touched.sessions) {
             await this.store.memory.dropSource(this.id, sessionSource(key))
+        }
+    }
+
+    /**
+     * Resolves when no fact capture is running, or after `timeoutMs` — a stuck capture call must not hold
+     * the next turn or a shutdown for longer than that. Called at the start of every turn and by
+     * `Runtime.dispose`.
+     */
+    async captureSettled(timeoutMs: number = CAPTURE_WAIT_MS): Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        await Promise.race([
+            this.#captureQueue,
+            new Promise<void>((done) => {
+                timer = setTimeout(done, timeoutMs)
+                timer.unref?.()
+            }),
+        ])
+        if (timer !== undefined) clearTimeout(timer)
+    }
+
+    /**
+     * Write down what a turn established (decision 18.6, `memory/capture.ts`).
+     *
+     * One call to the compactor role over the recorded facts and the turn as a transcript; the answer's
+     * facts replace earlier ones on the same subject in the carried file and its archives, then the file
+     * is held to its budget. Every outcome is reported: `memory.captured` with counts, or a warning — a
+     * capture that fails quietly is a memory that silently stops learning.
+     */
+    async #captureFacts(
+        capture: { readonly target: CaptureTarget; readonly maxFacts: number },
+        sessionKey: string,
+        turnId: string,
+        turn: readonly ChatMessage[],
+    ): Promise<void> {
+        const memory = this.#memory
+        if (memory === undefined) return
+        const role = this.roles.compactor
+        const { target } = capture
+        try {
+            const recorded = recordedForPrompt(await readFile(target.path, "utf8"))
+            const window = role.capabilities.contextWindow
+            const fitted = fitTurn(
+                turn,
+                Math.min(CAPTURE_INPUT_TOKENS, Math.floor(window * DIGEST_SPAN_SHARE)),
+            )
+            const result = await runStep({
+                role,
+                provider: role.provider,
+                messages: [
+                    { role: "system", content: captureInstruction(capture.maxFacts) },
+                    { role: "user", content: captureRequest(recorded, fitted) },
+                ],
+                params: requestParamsFor(role, window),
+                promptTokens: 0,
+                bus: this.#bus,
+                context: { agentId: this.id, sessionKey },
+                signal: AbortSignal.timeout(CAPTURE_CALL_MS),
+                meter: this.#meter(sessionKey, turnId, undefined),
+            })
+            const { facts, rejected } = parseFacts(result.text, capture.maxFacts)
+            if (facts.length === 0) {
+                this.#bus.emit(
+                    "memory.captured",
+                    { file: target.name, added: 0, replaced: 0, rejected, evicted: 0 },
+                    { agentId: this.id, sessionKey },
+                )
+                return
+            }
+            const now = new Date()
+            // Read again just before writing: the file is ours alone (`editable: none`), but a person
+            // may have edited it by hand while the call ran, and their edit must not be written over.
+            const applied = applyFacts(await readFile(target.path, "utf8"), facts, now)
+            await writeFile(target.path, applied.text, "utf8")
+            // Before eviction, never after: at this point the archives hold only older facts, so every
+            // match is a superseded copy. After it, they also hold what this run just moved out — facts
+            // that share a subject with the new ones because they *are* the new ones — and pruning would
+            // delete them (caught by the eviction test, which found its archive empty).
+            const pruned = await pruneArchives(memory.dir, applied.keys)
+            const held = await evictToBudget({
+                path: target.path,
+                name: target.name,
+                budget: target.budget,
+                archiveDir: memory.dir,
+                now,
+                archivePrefix: FACTS_ARCHIVE_PREFIX,
+            })
+            this.#bus.emit(
+                "memory.captured",
+                {
+                    file: target.name,
+                    added: applied.added,
+                    replaced: applied.replaced + pruned,
+                    rejected,
+                    evicted: held.evicted,
+                },
+                { agentId: this.id, sessionKey },
+            )
+            if (held.shortfall !== undefined) {
+                this.#bus.emit(
+                    "agent.warning",
+                    {
+                        code: "memory_capture_over_budget",
+                        message: `${target.name} is still over its budget after moving older facts out: ${held.shortfall}.`,
+                        hint: `Raise the budget in ${target.name}'s frontmatter, or lower memory.capture.maxFacts. The next load refuses a workspace file over budget.`,
+                        field: "memory.capture.file",
+                    },
+                    { agentId: this.id, sessionKey },
+                )
+            }
+        } catch (error) {
+            this.#bus.emit(
+                "agent.warning",
+                {
+                    code: "memory_capture_failed",
+                    message: `Capturing the facts from that turn failed, so nothing was written to ${target.name}: ${error instanceof Error ? error.message : String(error)}`,
+                    hint: "The reply was delivered; only the memory of this turn is affected. Check model.compactor (or model.main when no compactor is set): it is the model capture asks.",
+                    field: "memory.capture",
+                },
+                { agentId: this.id, sessionKey },
+            )
         }
     }
 
@@ -3397,12 +3589,21 @@ export class Agent {
                           const instruction =
                               fitted.length === messages.length
                                   ? DIGEST_INSTRUCTION
-                                  : `${DIGEST_INSTRUCTION}\n\nThe oldest ${messages.length - fitted.length} message(s) of this span did not fit and are not shown. Say so in your closing line.`
+                                  : `${DIGEST_INSTRUCTION}\n\nThe oldest ${messages.length - fitted.length} message(s) of this span did not fit and are not shown. Say so under Not covered.`
                           try {
                               const result = await runStep({
                                   role: compactor,
                                   provider: compactor.provider,
-                                  messages: [{ role: "system", content: instruction }, ...fitted],
+                                  // The span as one user message of plain text, never as the messages
+                                  // themselves: those end on the agent's own reply, which is a request
+                                  // to *continue* it (`context/transcript.ts`).
+                                  messages: [
+                                      { role: "system", content: instruction },
+                                      {
+                                          role: "user",
+                                          content: transcriptRequest(fitted, DIGEST_ASK),
+                                      },
+                                  ],
                                   params: requestParamsFor(compactor, window),
                                   promptTokens: 0,
                                   bus: this.#bus,
@@ -3410,6 +3611,22 @@ export class Agent {
                                   signal,
                                   meter,
                               })
+                              // An empty answer is a failure with a 200 status. Haiku 4.5 given the old
+                              // request shape returned 3 tokens and no text, and every digest fell back
+                              // to the mechanical one with no warning anywhere.
+                              if (result.text.trim() === "" && !signal.aborted) {
+                                  this.#bus.emit(
+                                      "agent.warning",
+                                      {
+                                          code: "compactor_empty",
+                                          message:
+                                              "The compactor model answered with no text, so a plain digest was written instead.",
+                                          hint: "Check model.compactor: a model that cannot read a transcript, or a maxTokens too small for 400 words, answers this way. Until it works, compaction keeps less detail.",
+                                          field: "model.compactor",
+                                      },
+                                      { agentId: this.id, sessionKey },
+                                  )
+                              }
                               return result.text
                           } catch (error) {
                               // Every caller falls back to the mechanical digest, which is right for

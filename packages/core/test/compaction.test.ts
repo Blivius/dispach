@@ -17,7 +17,9 @@ import {
     targetFraction,
 } from "../src/context/compaction/ladder.ts"
 import {
+    checkpointMessages,
     collapse,
+    type Displaced,
     displacedId,
     historyTokens,
     mechanicalDigest,
@@ -431,7 +433,7 @@ describe("digests", () => {
         expect(text).toContain("Ask the person rather than guessing")
     })
 
-    test("reset replaces everything before the protected tail, except the requests", () => {
+    test("reset replaces everything before the protected tail, except each request and its answer", () => {
         const history = session()
         const outcome = reset({ history, target: 1, protectedTail: 1, digest: "ALL GONE" })
         expect(outcome.messages[0]?.content).toBe("ALL GONE")
@@ -441,10 +443,131 @@ describe("digests", () => {
         expect(outcome.messages.filter((m) => m.role === "user" && m.origin === undefined)).toEqual(
             history.filter((m) => m.role === "user" && m.origin === undefined),
         )
-        // Nothing else does — outside the protected tail, which is the current turn and untouchable.
+        // Each followed by the reply that answered it, so no earlier question reads as still open. The
+        // working detail between them goes: the tool call, its observation. The third question's
+        // answer is in the protected tail, so it is not repeated in the spine.
         const compacted = outcome.messages.slice(0, -1)
+        expect(compacted.filter((m) => m.origin !== "digest").map((m) => m.content)).toEqual([
+            "first question",
+            "first answer",
+            "second question, the one with tools",
+            "second answer",
+            "third question",
+        ])
         expect(compacted.some((m) => m.origin === "observation")).toBe(false)
-        expect(compacted.some((m) => m.role === "assistant")).toBe(false)
+        expect(compacted.some((m) => m.content === "ACTION exec")).toBe(false)
+    })
+})
+
+describe("a digest never leaves an earlier question looking unanswered", () => {
+    /** Three turns, the first two answered, a large attachment in the second: the VelaCrew shape. */
+    function attached(): ChatMessage[] {
+        return [
+            ask("Summarise these three documents."),
+            reply("Here are the three summaries."),
+            ask(
+                `Two more documents.\n\n${"The parties agree to the terms set out here. ".repeat(600)}\n\nWhat are the termination terms?`,
+            ),
+            reply("Ninety days' written notice."),
+            ask("What is our refund policy?"),
+        ]
+    }
+
+    test("a reset keeps the answer beside each request, and the newest question is the only open one", () => {
+        const outcome = reset({
+            history: attached(),
+            target: 1,
+            protectedTail: 1,
+            digest: "DIGEST",
+        })
+        const kept = outcome.messages.filter((m) => m.origin !== "digest")
+        expect(kept.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "user"])
+        expect(kept[1]?.content).toBe("Here are the three summaries.")
+        expect(kept[3]?.content).toBe("Ninety days' written notice.")
+        expect(kept.at(-1)?.content).toBe("What is our refund policy?")
+    })
+
+    test("a long request is cut to its opening in the prompt, and the whole of it is displaced for artifact_read", () => {
+        const history = attached()
+        const outcome = reset({ history, target: 1, protectedTail: 1, digest: "DIGEST" })
+        const index = outcome.messages.findIndex((m) => m.content.startsWith("Two more documents."))
+        const excerpt = outcome.messages[index] as ChatMessage
+        expect(excerpt.content.length).toBeLessThan(3_000)
+        const entry = outcome.displaced.get(index)
+        expect(entry?.content).toBe(history[2]?.content)
+        expect(excerpt.content).toContain(`artifact_read("${entry?.id}")`)
+        // Every displacement points at a message that names it, or a pointer would resolve to nothing.
+        for (const [at, displaced] of outcome.displaced) {
+            expect(outcome.messages[at]?.content).toContain(displaced.id)
+        }
+    })
+
+    test("a turn that ended on a tool call has no answer, and no orphaned call is kept", () => {
+        const history: ChatMessage[] = [
+            ask("Look this up."),
+            {
+                role: "assistant",
+                content: "",
+                toolCalls: [{ id: "c1", name: "web_search", arguments: "{}" }],
+            },
+            { role: "tool", content: "results", toolCallId: "c1" },
+            {
+                role: "assistant",
+                content: "",
+                toolCalls: [{ id: "c2", name: "web_search", arguments: "{}" }],
+            },
+            ask(`And this ${"x ".repeat(2000)}`),
+            reply("Done."),
+            ask("Next."),
+        ]
+        const outcome = reset({ history, target: 1, protectedTail: 1, digest: "DIGEST" })
+        expect(outcome.changed).toBe(true)
+        const kept = outcome.messages.filter((m) => m.origin !== "digest")
+        expect(kept.map((m) => m.role)).toEqual(["user", "user", "assistant", "user"])
+        expect(
+            outcome.messages.some((m) => (m.toolCalls?.length ?? 0) > 0 || m.role === "tool"),
+        ).toBe(false)
+    })
+
+    test("collapse moves an earlier stage's displacement with its message, never strands it", () => {
+        // The long request is in the span collapse digests; the tool exchange is in the two turns it keeps.
+        const history = [
+            ...attached().slice(2, 4),
+            ask("second"),
+            reply("ok"),
+            ask("third"),
+            reply("ACTION exec"),
+            observation("exec", 120),
+            reply("done"),
+            ask("now"),
+        ]
+        const snipped = snip({ history, target: 100, protectedTail: 1 })
+        const [[before, entry]] = [...snipped.displaced] as [[number, Displaced]]
+        expect(snipped.messages[before]?.content).toContain(entry.id)
+        const outcome = collapse({
+            history: snipped.messages,
+            target: 1,
+            protectedTail: 1,
+            displaced: snipped.displaced,
+            digest: "DIGEST",
+        })
+        expect(outcome.changed).toBe(true)
+        const moved = [...outcome.displaced].find(([, d]) => d.id === entry.id)
+        expect(moved).toBeDefined()
+        expect(outcome.messages[(moved as [number, Displaced])[0]]?.content).toContain(entry.id)
+    })
+
+    test("a checkpoint keeps each request's answer too, and leaves an earlier digest to the new one", () => {
+        const span: ChatMessage[] = [
+            { role: "user", content: "OLD DIGEST", origin: "digest" },
+            ...attached().slice(0, 4),
+        ]
+        const { messages, displaced } = checkpointMessages(span, "NEW DIGEST")
+        expect(messages.some((m) => m.content === "OLD DIGEST")).toBe(false)
+        const kept = messages.filter((m) => m.origin !== "digest")
+        expect(kept.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"])
+        expect(displaced.length).toBe(1)
+        expect(displaced[0]?.content).toBe(span[3]?.content)
     })
 })
 
@@ -464,7 +587,9 @@ describe("the compactor model is asked, never depended on", () => {
         // The newest turn carries the large observation, so that after `trim` has dropped everything
         // it may there is still enough left for a digest to be *smaller* than what it replaces. Both
         // digest stages refuse to grow the prompt, and on a two-message tail they correctly refuse —
-        // which is what the second failure of this helper turned out to be.
+        // which is what the second failure of this helper turned out to be. Two tool exchanges, not one:
+        // a digest keeps each turn's answer beside its request, so only the tool work is its to replace,
+        // and one exchange micro'd to a pointer costs exactly what a digest and its header do.
         const history = [
             ask("first"),
             reply("a"),
@@ -473,6 +598,8 @@ describe("the compactor model is asked, never depended on", () => {
             ask("third, the one with tools"),
             reply("ACTION exec"),
             observation("exec", 120),
+            reply("ACTION exec"),
+            observation("exec", 121),
             reply("done"),
         ]
         return runLadder({

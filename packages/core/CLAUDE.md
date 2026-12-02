@@ -584,6 +584,18 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   oldest-first *kept* while dropping the instruction. One predicate, `isTurnStart`, shared by the
   ladder's `trim` and `assembleContext`'s blunt trim — two definitions is how one path honoured the rule
   while the other, on the same session a moment later, did not. Found live, not by reading.
+- **Keeping what the person said is not enough: a digest that drops every reply leaves every earlier question
+  open.** Measured live (decision 18.7): after `reset`, each turn answered the turn *before* it — with a model's
+  digest too, and with the question placed first in the message — because the spine was a run of unanswered
+  requests and the largest, an attached document, sat right above the new one-liner. The spine pairs each request
+  with the opening of its turn's final reply (`REPLY_KEEP_TOKENS`, never a tool call) and cuts a long request to
+  its opening in the prompt as well as the checkpoint. Whole replies are not the fix: they made the next turn
+  reset again. A fixture whose only digestible content was the replies now correctly refuses to compact.
+- **The trace boundary is a position in a history the ladder can shrink, so it moves when the history is
+  replaced.** `turn.ts` measured the trace as "messages added since the turn began", which a digesting stage
+  silently falsifies: after `reset` the kept requests were counted as trace and sent *after* the current
+  question, so the model answered the previous one, and Bedrock refused outright once the spine ended on an
+  answer. Every layer was right alone — the guard reads the request body of the turn a reset fires in.
 - **The ladder is ordered by information destroyed, not bytes freed — and that ordering is forced.**
   `snip .60 → micro .70 → collapse .80 → reset .88 → trim .95`. `snip`/`micro` leave an `artifact_read`
   pointer, `collapse`/`reset` leave meaning as a digest, `trim` leaves nothing, so `trim` is last despite

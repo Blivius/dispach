@@ -492,23 +492,142 @@ function digestMessage(text: string): ChatMessage {
  * it is right there is the kind of small untruth that makes an agent hedge about what it knows.
  */
 const DIGEST_SPINE_HEADER =
-    "Earlier requests, verbatim. What happened in response is summarised above."
+    "Earlier requests and their answers. The work between them is summarised above."
 
 /**
- * The person's own messages from a span that is about to be replaced, with a header explaining them.
+ * The reply that answered the turn starting at `start` and ending before `end`: its last assistant
+ * message, when that is prose rather than a tool call. A turn that ended on a call (stopped by its step
+ * budget) has no answer, and none is invented for it.
+ */
+function finalReply(
+    history: readonly ChatMessage[],
+    start: number,
+    end: number,
+): ChatMessage | undefined {
+    for (let i = end - 1; i > start; i -= 1) {
+        const message = history[i]
+        if (message === undefined) continue
+        // Tool output after the last prose means the turn ended on tool work, whatever the call is labelled.
+        if (isObservation(message)) return undefined
+        if (message.role !== "assistant") continue
+        if (message.origin === "call" || (message.toolCalls?.length ?? 0) > 0) return undefined
+        if (message.content.trim() === "") continue
+        return message
+    }
+    return undefined
+}
+
+/**
+ * How much of an answer a digest keeps beside its request. Enough to show the question was answered and
+ * with what — most replies say so in their opening — and no more: the digest covers the detail, and a
+ * checkpoint exists to keep a long chat small. Keeping replies whole made the next turn reset again in
+ * `checkpoint.test.ts`; at 600 tokens each, a 40-turn chat would keep ~20,000 where it kept a few hundred.
+ */
+const REPLY_KEEP_TOKENS = 150
+
+/** The opening kept of a longer answer. Under the limit by more than the marker costs. */
+const REPLY_HEAD_TOKENS = 120
+
+/**
+ * An answer as its opening. No `artifact_read` pointer: the whole reply is in the stored conversation and
+ * the digest above summarises it, so a pointer would cost a stored copy to recover what is already said.
+ */
+function openingOf(message: ChatMessage): ChatMessage {
+    const tokens = estimateMessageTokens(message.content)
+    if (tokens <= REPLY_KEEP_TOKENS) return message
+    const at = Math.floor((message.content.length * REPLY_HEAD_TOKENS) / tokens)
+    const space = message.content.lastIndexOf(" ", at)
+    const head = message.content.slice(0, space > at / 2 ? space : at).trimEnd()
+    return { ...message, content: `${head} … (the rest of this answer is in the summary above)` }
+}
+
+/**
+ * The person's own messages from a span that is about to be replaced, each followed by the reply that
+ * answered it, with a header explaining them. A long one of either is cut to its opening
+ * (`excerptRequest`), and what that displaced is returned for the caller to store.
  *
- * Empty when the span holds none, so a caller never inserts a header over nothing. This is the one
+ * The replies are what stop a turn answering the turn before it. With requests alone, every earlier
+ * question reads as still open, and the largest of them — a pasted or attached document — sits directly
+ * above the new one-line question. Measured on a VelaCrew agent with three attached documents: every turn
+ * after a `reset` answered the previous turn's question, with a mechanical digest and with a model's
+ * digest alike (2026-12-02). Replies are ~13% of a history's bytes against observations' ~84%, so keeping
+ * the final one per turn costs little of what the digest frees.
+ *
+ * Empty when the span holds no request, so a caller never inserts a header over nothing. This is the one
  * mechanism behind the "no stage drops what the person said" property for the digesting stages —
- * `trim` does its own because it keeps them in place rather than lifting them out.
+ * `trim` does its own because it keeps them in place rather than lifting them out. A digest already in
+ * the span is kept as it is by the in-prompt stages and left out by a checkpoint (`withDigests`), which
+ * summarises it with the rest.
  */
 function requestSpine(
     history: readonly ChatMessage[],
     upto: number,
     header: string,
-): readonly ChatMessage[] {
-    const requests = history.slice(0, Math.max(0, upto)).filter(isTurnStart)
-    if (requests.length === 0) return []
-    return [{ role: "user", content: header, origin: "digest" }, ...requests]
+    canRead: boolean,
+    withDigests: boolean,
+): {
+    readonly messages: readonly ChatMessage[]
+    readonly displaced: readonly (Displaced | undefined)[]
+} {
+    const end = Math.max(0, Math.min(upto, history.length))
+    const starts: number[] = []
+    for (let i = 0; i < end; i += 1) {
+        const message = history[i]
+        if (message !== undefined && isTurnStart(message)) starts.push(i)
+    }
+    const messages: ChatMessage[] = []
+    const displaced: (Displaced | undefined)[] = []
+    const push = (message: ChatMessage) => {
+        const excerpt = excerptRequest(message, canRead)
+        messages.push(excerpt.message)
+        displaced.push(excerpt.displaced)
+    }
+    starts.forEach((start, n) => {
+        const message = history[start] as ChatMessage
+        if (message.origin === "digest") {
+            if (withDigests) {
+                messages.push(message)
+                displaced.push(undefined)
+            }
+            return
+        }
+        push(message)
+        const answer = finalReply(history, start, starts[n + 1] ?? end)
+        if (answer !== undefined) {
+            messages.push(openingOf(answer))
+            displaced.push(undefined)
+        }
+    })
+    if (messages.length === 0) return { messages: [], displaced: [] }
+    return {
+        messages: [{ role: "user", content: header, origin: "digest" }, ...messages],
+        displaced: [undefined, ...displaced],
+    }
+}
+
+/**
+ * A digesting stage's output: the digest, the spine of what came before `from`, then the history from
+ * `from` on, untouched. Displacements are keyed by position in the *new* list: the spine's excerpts where
+ * they land, and an earlier stage's entries in the kept part moved by the same offset as their messages —
+ * an empty map here would strand a `snip` in a kept turn with a pointer `persist()` never wrote.
+ */
+function digestAround(
+    input: StageInput & { readonly digest: string },
+    from: number,
+): {
+    readonly messages: readonly ChatMessage[]
+    readonly displaced: ReadonlyMap<number, Displaced>
+} {
+    const spine = requestSpine(input.history, from, DIGEST_SPINE_HEADER, true, true)
+    const prefix = [digestMessage(input.digest), ...spine.messages]
+    const displaced = new Map<number, Displaced>()
+    spine.displaced.forEach((entry, i) => {
+        if (entry !== undefined) displaced.set(1 + i, entry)
+    })
+    for (const [index, entry] of input.displaced ?? NO_DISPLACEMENTS) {
+        if (index >= from) displaced.set(index - from + prefix.length, entry)
+    }
+    return { messages: [...prefix, ...input.history.slice(from)], displaced }
 }
 
 /**
@@ -556,22 +675,10 @@ export function checkpointMessages(
     digest: string,
     canRead = true,
 ): { readonly messages: readonly ChatMessage[]; readonly displaced: readonly Displaced[] } {
-    const requests = span
-        .filter((message) => isTurnStart(message) && message.origin !== "digest")
-        .map((message) => excerptRequest(message, canRead))
+    const spine = requestSpine(span, span.length, DIGEST_SPINE_HEADER, canRead, false)
     return {
-        messages: [
-            digestMessage(digest),
-            ...(requests.length === 0
-                ? []
-                : [
-                      { role: "user", content: DIGEST_SPINE_HEADER, origin: "digest" } as const,
-                      ...requests.map((request) => request.message),
-                  ]),
-        ],
-        displaced: requests.flatMap((request) =>
-            request.displaced === undefined ? [] : [request.displaced],
-        ),
+        messages: [digestMessage(digest), ...spine.messages],
+        displaced: spine.displaced.filter((entry) => entry !== undefined),
     }
 }
 
@@ -592,19 +699,13 @@ export function collapse(input: StageInput & { readonly digest: string }): Stage
     if (boundaries.length <= COLLAPSE_KEEP_TURNS) return unchanged(input)
 
     const from = boundaries[boundaries.length - COLLAPSE_KEEP_TURNS] as number
-    const messages = [
-        digestMessage(input.digest),
-        ...requestSpine(input.history, from, DIGEST_SPINE_HEADER),
-        ...input.history.slice(from),
-    ]
+    const { messages, displaced } = digestAround(input, from)
     const tokens = historyTokens(messages)
     // A digest longer than what it replaced is not a compaction. It happens on a short history of
     // terse turns, and accepting it would grow the prompt at the moment the ladder was asked to
     // shrink it.
     if (tokens >= historyTokens(input.history)) return unchanged(input)
-    // Empty for the same reason `trim`'s is: a digest replaces a span of messages, so every index
-    // after it has moved and a map keyed by the old ones would point at the wrong messages.
-    return { messages, displaced: NO_DISPLACEMENTS, tokens, changed: true }
+    return { messages, displaced, tokens, changed: true }
 }
 
 /**
@@ -621,12 +722,8 @@ export function collapse(input: StageInput & { readonly digest: string }): Stage
 export function reset(input: StageInput & { readonly digest: string }): StageOutcome {
     const limit = tailStart(input)
     if (limit === 0) return unchanged(input)
-    const messages = [
-        digestMessage(input.digest),
-        ...requestSpine(input.history, limit, DIGEST_SPINE_HEADER),
-        ...input.history.slice(limit),
-    ]
+    const { messages, displaced } = digestAround(input, limit)
     const tokens = historyTokens(messages)
     if (tokens >= historyTokens(input.history)) return unchanged(input)
-    return { messages, displaced: NO_DISPLACEMENTS, tokens, changed: true }
+    return { messages, displaced, tokens, changed: true }
 }

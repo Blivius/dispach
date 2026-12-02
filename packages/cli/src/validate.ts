@@ -15,6 +15,7 @@ import {
     brokenChannels,
     buildChannels,
     buildRegistry,
+    captureTarget,
     describeWindowSource,
     EventBus,
     fallbackWarnings,
@@ -158,6 +159,13 @@ export async function validateCommand(options: ValidateOptions): Promise<number>
         const ruleFailure = ruleBudgetFailure(workspace, manifest.context.rules)
         if (ruleFailure !== undefined && manifest.context.rules.onExceed === "fail")
             throw ruleFailure
+
+        // The capture file is resolved by the function `Agent.create` calls, so a file `run` would refuse
+        // — not carried, or writable by the agent — is refused here with the same code and hint.
+        if (manifest.memory?.capture !== undefined) {
+            const captured = captureTarget(workspace, manifest.memory.capture.file)
+            if (isHarnessError(captured)) throw captured
+        }
 
         // Assembled once and rendered twice. Held apart from the findings that *fail* the load:
         // whether a recipient is reachable is a judgement about another service's addressing rules,
