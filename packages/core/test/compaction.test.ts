@@ -529,6 +529,42 @@ describe("a digest never leaves an earlier question looking unanswered", () => {
         ).toBe(false)
     })
 
+    test("a runtime note inside a turn stays inside it: the ask keeps its answer and the note is not a request", () => {
+        // ask, call, observation, repair note, answer: the repair is the runtime's, not the person's.
+        const history: ChatMessage[] = [
+            ask("What did Atlas approve?"),
+            {
+                role: "assistant",
+                content: "",
+                toolCalls: [{ id: "c1", name: "inbox_read", arguments: "{}" }],
+            },
+            {
+                role: "tool",
+                content: "M005: budget approved, EUR 56,000.",
+                toolCallId: "c1",
+                origin: "observation",
+            },
+            {
+                role: "user",
+                content: "Your last reply could not be parsed. Answer again.",
+                origin: "repair",
+            },
+            reply("Atlas approved EUR 56,000."),
+            ask("And when is the beta?"),
+            reply("31 January."),
+            ask("What is our refund policy?"),
+        ]
+        const outcome = reset({ history, target: 1, protectedTail: 1, digest: "DIGEST" })
+        const kept = outcome.messages.filter((m) => m.origin !== "digest").map((m) => m.content)
+        expect(kept).toEqual([
+            "What did Atlas approve?",
+            "Atlas approved EUR 56,000.",
+            "And when is the beta?",
+            "31 January.",
+            "What is our refund policy?",
+        ])
+    })
+
     test("collapse moves an earlier stage's displacement with its message, never strands it", () => {
         // The long request is in the span collapse digests; the tool exchange is in the two turns it keeps.
         const history = [

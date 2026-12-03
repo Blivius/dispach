@@ -229,7 +229,12 @@ function convert(node: JsonSchemaNode, value: unknown, field: string): Converted
                 "Write the items separated by commas, or one per line inside <<< >>>.",
             )
         }
-        const itemNode: JsonSchemaNode = node.items ?? { type: "string" }
+        // No `items` means items of any type, as JSON Schema has it - not a list of text. Read as text,
+        // a list of lists was refused before the tool ran: every Odoo domain an MCP tool took as an
+        // untyped array came back "expected text, got object", its repair failed the same way, and the
+        // turn stopped (VelaCrew, 2026-12-02). Text a model wrote still splits into text items.
+        if (node.items === undefined) return { ok: true, value: [...items] }
+        const itemNode: JsonSchemaNode = node.items
         const out: unknown[] = []
         for (const item of items) {
             const converted = convertOne(itemNode, item, field)

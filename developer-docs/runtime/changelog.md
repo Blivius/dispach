@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- A tool that takes a list without saying what its items are now accepts any items. Dispach read such a list as a list of text, so a list of lists (an Odoo domain such as `[["customer_rank", ">", 0]]`) was refused before the tool ran, the repair failed the same way, and the turn stopped with "used one of its tools the wrong way twice".
 - After a long conversation is compacted, the agent answers the question just asked instead of the one before it. On the turn compaction replaced the history, the earlier requests it kept were sent after the new question, so the model read the previous question last and answered it. Compaction also dropped every reply, so each earlier question read as still open. The new question now always comes last, each earlier request keeps the opening of the reply that answered it, and a long request is cut to its opening with the whole of it one `artifact_read` away.
 - Compaction and "Compact now" write a real summary on Claude models served through Bedrock. The summariser was sent the conversation ending on the agent's own reply, which Claude 5.x refuses and Haiku 4.5 answers with nothing, so every summary fell back to one that keeps no content. It now reads the conversation as one plain-text message. The summary may run to 400 words, and an empty one warns (`compactor_empty`).
 

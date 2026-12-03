@@ -44,6 +44,7 @@ import { join } from "node:path"
 import { estimateMessageTokens, estimateTokens } from "../context/tokens.ts"
 import { transcriptRequest } from "../context/transcript.ts"
 import type { ChatMessage } from "../model/provider.ts"
+import { holdsUntrusted } from "../tools/trust.ts"
 import { entriesIn, removeEntries } from "./writer.ts"
 
 /** Archive files for evicted facts: `facts-2026-12.md`, beside the notes' own archives. */
@@ -245,14 +246,19 @@ export async function pruneArchives(dir: string, keys: ReadonlySet<string>): Pro
     return removed
 }
 
-/** A turn worth capturing: outside content reached it through a tool, not only through its input. */
-export function shouldCapture(turn: {
-    readonly tainted?: true
-    readonly appended: readonly ChatMessage[]
-}): boolean {
-    return (
-        turn.tainted === true &&
-        turn.appended.some((m) => m.origin === "observation" || m.role === "tool")
+/**
+ * A turn worth capturing: a tool returned outside content in it — an observation carrying the untrusted
+ * fence (`holdsUntrusted`).
+ *
+ * Not the turn's `tainted` flag. That is also set when the *input* is untrusted, so a message from another
+ * agent that made one trusted call (`now`) was captured, and what the sender claimed was written into the
+ * volatile tier, unfenced, for every later turn to carry. The fence is applied by `renderTrusted` to every
+ * untrusted result in both dialects and cannot be forged by a payload (`neutraliseMarkers`). A result too
+ * short to be fenced (under `MIN_WRAP_CHARS`, 24 characters) holds no fact worth capturing.
+ */
+export function shouldCapture(turn: { readonly appended: readonly ChatMessage[] }): boolean {
+    return turn.appended.some(
+        (m) => (m.origin === "observation" || m.role === "tool") && holdsUntrusted(m.content),
     )
 }
 

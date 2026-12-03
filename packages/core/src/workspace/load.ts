@@ -20,7 +20,7 @@
  */
 
 import { readFileSync, statSync } from "node:fs"
-import { basename, isAbsolute, resolve } from "node:path"
+import { basename, isAbsolute, resolve, sep } from "node:path"
 import { estimateTokens } from "../context/tokens.ts"
 import {
     type ConfigError,
@@ -402,9 +402,11 @@ export interface CaptureTarget {
  *   file the runtime rewrites, and let the agent edit what the harness recorded.
  */
 export function captureTarget(workspace: Workspace, file: string): CaptureTarget | HarnessError {
-    const match = workspace.files.find(
-        (f) => f.name === file || basename(f.path) === basename(file),
-    )
+    // Compared as paths. Both names are relative to the workspace directory, so resolving each against
+    // one base compares where they point. A basename match let `notes/FACTS.md` pick `team/FACTS.md`
+    // when that was listed first: capture wrote the wrong file and `validate` passed.
+    const wanted = resolve(sep, file)
+    const match = workspace.files.find((f) => resolve(sep, f.name) === wanted)
     if (match === undefined || match.tier !== "volatile") {
         return new HarnessError({
             code: "memory_capture_target_invalid",

@@ -596,6 +596,12 @@ export class Agent {
      * moment later is answered from the facts the last turn established.
      */
     #captureQueue: Promise<void> = Promise.resolve()
+    /**
+     * Each session's latest capture, as a position in `#captureQueue`. A turn waits on its own session's
+     * only: on a team agent the queue is shared by every conversation, and B's "hi" waited up to
+     * `CAPTURE_WAIT_MS` behind a capture A's turn had started. Entries leave once settled.
+     */
+    #captureBySession = new Map<string, Promise<void>>()
     #toolRuntime: ToolRuntime | undefined
     /** `#toolRuntime` with routed slugs running their subagent. Built on first use; see `#routed`. */
     #routedToolRuntime: ToolRuntime | undefined
@@ -1794,8 +1800,9 @@ export class Agent {
             const refusal = this.refusesImages(options.role)
             if (refusal !== undefined) throw refusal
         }
-        // Before the volatile tier is re-read, so facts the previous turn captured are in this one.
-        await this.captureSettled()
+        // Before the volatile tier is re-read, so facts this conversation's previous turn captured are in
+        // this one. Only this session's: another conversation's capture is not this turn's to wait for.
+        await this.captureSettled({ sessionKey })
         this.#refreshVolatile()
 
         await this.store.sessions.ensure(this.id, sessionKey)
@@ -2107,9 +2114,17 @@ export class Agent {
         const capture = this.#memory?.capture
         if (capture !== undefined && plan.private && child === undefined && shouldCapture(result)) {
             const turn = result.appended
-            this.#captureQueue = this.#captureQueue.then(() =>
+            const run = this.#captureQueue.then(() =>
                 this.#captureFacts(capture, sessionKey, turnId, turn),
             )
+            this.#captureQueue = run
+            this.#captureBySession.set(sessionKey, run)
+            const settle = () => {
+                if (this.#captureBySession.get(sessionKey) === run) {
+                    this.#captureBySession.delete(sessionKey)
+                }
+            }
+            void run.then(settle, settle)
         }
 
         // `reset` replaced this session's history with a digest. Saved, so the next turn starts from it
@@ -2301,14 +2316,22 @@ export class Agent {
     }
 
     /**
-     * Resolves when no fact capture is running, or after `timeoutMs` — a stuck capture call must not hold
-     * the next turn or a shutdown for longer than that. Called at the start of every turn and by
-     * `Runtime.dispose`.
+     * Resolves when no fact capture is running — or, given a `sessionKey`, when that session's latest one
+     * has — or after `timeoutMs`: a stuck capture call must not hold the next turn or a shutdown for longer
+     * than that. A turn passes its session; `Runtime.dispose` and `stop` pass none and wait for all.
      */
-    async captureSettled(timeoutMs: number = CAPTURE_WAIT_MS): Promise<void> {
+    async captureSettled(
+        options: { readonly sessionKey?: string; readonly timeoutMs?: number } = {},
+    ): Promise<void> {
+        const pending =
+            options.sessionKey === undefined
+                ? this.#captureQueue
+                : this.#captureBySession.get(options.sessionKey)
+        if (pending === undefined) return
+        const timeoutMs = options.timeoutMs ?? CAPTURE_WAIT_MS
         let timer: ReturnType<typeof setTimeout> | undefined
         await Promise.race([
-            this.#captureQueue,
+            pending,
             new Promise<void>((done) => {
                 timer = setTimeout(done, timeoutMs)
                 timer.unref?.()

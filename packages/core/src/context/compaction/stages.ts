@@ -570,10 +570,17 @@ function requestSpine(
     readonly displaced: readonly (Displaced | undefined)[]
 } {
     const end = Math.max(0, Math.min(upto, history.length))
+    // A turn opens where the person spoke (or an earlier digest stands), not at every `user` message:
+    // `isTurnStart` also counts the runtime's own notes - a repair, a silence nudge, a missed-set nudge.
+    // Split on those, a turn of ask, call, observation, repair note, answer gave the ask no answer (the
+    // scan back from the note met the observation) and pinned the real answer to the note, so after a
+    // `reset` the old question read as open again - the defect this spine exists to remove.
     const starts: number[] = []
     for (let i = 0; i < end; i += 1) {
         const message = history[i]
-        if (message !== undefined && isTurnStart(message)) starts.push(i)
+        if (message !== undefined && (isPersonAuthored(message) || message.origin === "digest")) {
+            starts.push(i)
+        }
     }
     const messages: ChatMessage[] = []
     const displaced: (Displaced | undefined)[] = []
