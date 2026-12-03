@@ -807,6 +807,8 @@ export {
     loadKnowledge,
 } from "./workspace/knowledge.ts"
 export {
+    type CaptureTarget,
+    captureTarget,
     DEFAULT_WORKSPACE_BUDGETS,
     emptyWorkspace,
     loadWorkspace,

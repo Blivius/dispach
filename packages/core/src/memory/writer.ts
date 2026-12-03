@@ -100,12 +100,12 @@ export function injectedTokens(raw: string): number {
  * The index treats every source separately and re-splits a changed one wholesale, so fewer, larger files
  * mean fewer reconciliation passes — and a person browsing `memory/` gets something readable.
  */
-export function archiveNameFor(text: string, now: Date): string {
+export function archiveNameFor(text: string, now: Date, prefix = ""): string {
     const stamp = STAMP.exec(text)
-    if (stamp !== null) return `${stamp[1]}-${stamp[2]}.md`
+    if (stamp !== null) return `${prefix}${stamp[1]}-${stamp[2]}.md`
     const year = now.getUTCFullYear()
     const month = `${now.getUTCMonth() + 1}`.padStart(2, "0")
-    return `${year}-${month}.md`
+    return `${prefix}${year}-${month}.md`
 }
 
 export interface EvictionPlan {
@@ -232,6 +232,12 @@ export async function evictToBudget(input: {
     readonly budget: number
     readonly archiveDir: string
     readonly now: Date
+    /**
+     * Prepended to each archive file's name. Captured facts archive as `facts-YYYY-MM.md`, apart from the
+     * notes, so a superseded fact can be pruned from its own archives without touching what the person
+     * asked to keep (`memory/capture.ts`).
+     */
+    readonly archivePrefix?: string
 }): Promise<NoteResult> {
     const raw = await readFile(input.path, "utf8")
     const plan = planEviction(raw, input.budget)
@@ -246,7 +252,7 @@ export async function evictToBudget(input: {
 
     const grouped = new Map<string, string[]>()
     for (const entry of plan.evict) {
-        const name = archiveNameFor(entry.text, input.now)
+        const name = archiveNameFor(entry.text, input.now, input.archivePrefix)
         grouped.set(name, [...(grouped.get(name) ?? []), entry.text])
     }
 

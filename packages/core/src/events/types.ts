@@ -735,6 +735,19 @@ export interface EventDataMap {
         passages: readonly { source: string; score: number }[]
     }
     /**
+     * Fact capture ran after a turn that read outside content (decision 18.6): how many facts it added to
+     * `file`, how many earlier facts they replaced there and in the archives, how many lines of the model's
+     * answer it refused, and how many older facts moved to the archive. Counts only: the facts themselves
+     * are in the file, and repeating them here would copy private memory into every subscriber's stream.
+     */
+    "memory.captured": {
+        file: string
+        added: number
+        replaced: number
+        rejected: number
+        evicted: number
+    }
+    /**
      * `memory_forget` deleted notes (pilot.15): how many, and from which memory; `messages` counts past
      * conversation messages it redacted, when any. The notes themselves
      * are not repeated here, so an audit trail of deletions does not become a copy of what was deleted.
@@ -826,6 +839,7 @@ export const EVENT_TYPES = [
     "agent.assigned",
     "memory.read",
     "memory.recalled",
+    "memory.captured",
     "memory.forgotten",
     "turn.end",
     "error",

@@ -20,11 +20,12 @@
  */
 
 import { readFileSync, statSync } from "node:fs"
-import { basename, isAbsolute, resolve } from "node:path"
+import { basename, isAbsolute, resolve, sep } from "node:path"
 import { estimateTokens } from "../context/tokens.ts"
 import {
     type ConfigError,
     type ErrorDetail,
+    HarnessError,
     workspaceAliasConflict,
     workspaceBudgetExceeded,
     workspaceFileMissing,
@@ -379,6 +380,50 @@ export function writeTarget(workspace: Workspace): WorkspaceWriteTarget | undefi
     const first = volatiles[0]
     if (first === undefined) return undefined
     return { name: first.name, mode: "refused", reason: first.editable }
+}
+
+/** Where fact capture writes (`memory.capture.file`), resolved against the loaded workspace. */
+export interface CaptureTarget {
+    readonly path: string
+    readonly name: string
+    readonly budget: number
+}
+
+/**
+ * Resolve `memory.capture.file`, or say why it cannot be the capture file.
+ *
+ * One function for both `Agent.create` and `validate`, so the two cannot disagree (a check only `run`
+ * performs is a check `validate` reports ok on). Two refusals:
+ *
+ * - **not in `context.volatile`** — the point of capture is that every later turn carries the facts, and
+ *   only the volatile tier is re-read when its files change;
+ * - **writable by the agent** — `editable: append` or `replace` would let `memory_write` pick it as its
+ *   target (`writeTarget` prefers a file declaring `eviction: oldest`), mixing the person's notes into a
+ *   file the runtime rewrites, and let the agent edit what the harness recorded.
+ */
+export function captureTarget(workspace: Workspace, file: string): CaptureTarget | HarnessError {
+    // Compared as paths. Both names are relative to the workspace directory, so resolving each against
+    // one base compares where they point. A basename match let `notes/FACTS.md` pick `team/FACTS.md`
+    // when that was listed first: capture wrote the wrong file and `validate` passed.
+    const wanted = resolve(sep, file)
+    const match = workspace.files.find((f) => resolve(sep, f.name) === wanted)
+    if (match === undefined || match.tier !== "volatile") {
+        return new HarnessError({
+            code: "memory_capture_target_invalid",
+            message: `memory.capture.file names ${file}, which is not a file in context.volatile.`,
+            hint: `List ${file} under context.volatile so every turn carries the captured facts, and give it \`tier: volatile\`, \`editable: none\` and a \`budget\` in its frontmatter.`,
+            field: "memory.capture.file",
+        })
+    }
+    if (match.editable !== "none") {
+        return new HarnessError({
+            code: "memory_capture_target_writable",
+            message: `memory.capture.file names ${match.name}, which declares editable: ${match.editable}.`,
+            hint: `Set \`editable: none\` in ${match.name}'s frontmatter. Only the runtime writes captured facts; a writable file would also become memory_write's target and mix the person's notes into it.`,
+            field: "memory.capture.file",
+        })
+    }
+    return { path: match.path, name: match.name, budget: match.budget }
 }
 
 /** An agent with no workspace configured. Distinct from one whose workspace loaded empty. */

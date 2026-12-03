@@ -3018,6 +3018,46 @@
               "default": true,
               "description": "For an agent assigned to an owner, read and write the memory the owner's agents share (`agents:<owner>`). `false` keeps `memory_write` private and never reads the pool.",
               "type": "boolean"
+            },
+            "capture": {
+              "description": "After a turn that read a file, an app or another tool's result, write down the facts it established, so a later conversation starts from them. Uses the `compactor` model role (`main` when none is set). Omit to turn off.",
+              "anyOf": [
+                {
+                  "description": "After a turn that read a file, an app or another tool's result, write down the facts it established, so a later conversation starts from them. Uses the `compactor` model role (`main` when none is set). Omit to turn off.",
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The workspace file captured facts are written to. It must be listed in `context.volatile` (so every turn carries it) and declare `editable: none` (so only the runtime writes it). Its `budget` caps it; the oldest facts move to `facts-YYYY-MM.md` in `memory.dir`."
+                    },
+                    "maxFacts": {
+                      "default": 20,
+                      "description": "The most facts one turn may add or replace.",
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 30
+                    }
+                  },
+                  "required": [
+                    "file"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "description": "Reuse another part of this manifest by its dotted path, for example `model.main`.",
+                  "properties": {
+                    "$ref": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "$ref"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             }
           },
           "additionalProperties": false

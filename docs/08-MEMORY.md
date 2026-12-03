@@ -221,6 +221,24 @@ knowledge between agents as JSON. Notes merge one top-level item at a time, so a
 no-op. An import writes files and nothing else, so the next turn's `syncFiles` indexes it, and a rebuild
 re-reads it like any note. Decisions 14.43–14.44.
 
+## Fact capture (decision 18.6, 2026-12-02)
+
+`memory_write` keeps what the person asks the agent to keep. What the agent *reads* (a file, an email,
+a CRM record, a meeting transcript) was answered correctly in the turn that read it and was gone in the
+next conversation: nothing saved it, and `includeHistory` refuses a reply written after untrusted content.
+A later conversation then answered from an older saved note, confidently and wrong.
+
+`memory.capture` closes that: after a private turn that read outside content through a tool, the harness
+asks the `compactor` role what the turn established and writes each fact (subject, fact, source) to a
+carried `volatile` file the agent cannot write (`editable: none`). A fact on a recorded subject replaces it,
+in the file and in its `facts-YYYY-MM.md` archives, so one subject holds one value: the latest. The next
+turn waits for a running capture before it reads the volatile tier.
+
+It is not a defence against injection. Facts taken from untrusted text are carried in a trusted slot; the
+instruction asks for facts about the world and never instructions, and every entry names its source, which
+is advisory. The person's rules live in their own notes, and the write gate still governs a turn that reads
+outside content.
+
 ## What was refused
 
 - **Embeddings / a second persistent index.** Decision 5.32: prove lexical insufficient first.

@@ -660,6 +660,39 @@ async function runTools(
     return { outcome, events }
 }
 
+describe("a list with no item type takes items of any type", () => {
+    // An MCP tool's Odoo domain, declared `type: "array"` with no `items`: a list of triples, sometimes with
+    // an operator between them. Read as a list of text it was refused before the tool ran (2026-12-02).
+    const EXPORT = spec({
+        slug: "odoo_export",
+        parameters: {
+            type: "object",
+            properties: { model: { type: "string" }, domain: { type: "array" } },
+        },
+    })
+
+    test("a native list of lists is kept as written", () => {
+        const domain = [["customer_rank", ">", 0]]
+        expect(coerceArgs(EXPORT, { model: "res.partner", domain })).toEqual({
+            ok: true,
+            args: { model: "res.partner", domain },
+        })
+        const mixed = ["|", ["name", "ilike", "pharmaz"], ["email", "ilike", "pharmaz"]]
+        expect(coerceArgs(EXPORT, { domain: mixed })).toEqual({ ok: true, args: { domain: mixed } })
+    })
+
+    test("NLT's JSON text becomes the same list, and a comma list still becomes text items", () => {
+        expect(coerceArgs(EXPORT, { domain: '[["customer_rank",">",0]]' })).toEqual({
+            ok: true,
+            args: { domain: [["customer_rank", ">", 0]] },
+        })
+        expect(coerceArgs(EXPORT, { domain: "a, b" })).toEqual({
+            ok: true,
+            args: { domain: ["a", "b"] },
+        })
+    })
+})
+
 describe("a union of plain values (pilot.16)", () => {
     const CELLS = spec({
         slug: "sheet_write",
