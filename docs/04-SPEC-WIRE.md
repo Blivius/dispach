@@ -1560,7 +1560,7 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `tool.call` | before execute | `slug`, `callId`, `argsHash`, `mutating`, `args?` (only under `tools.eventDetail: redacted`: the arguments, redacted; strings over 1,024 characters are cut) |
 | `tool.result` | after execute | `slug`, `callId`, `ok`, `latencyMs`, `bytes`, `truncated`, `trust`, `output?`, `outputTruncated?` (only under `tools.eventDetail: redacted`: the first 2,048 characters of the output the model saw, redacted, and whether it was longer; `truncated` still means the model's own observation was cut) |
 | `tool.gated` | a call was blocked | `slug`, `callId`, `reason`, `policy` |
-| `tool.repair` | step unusable | `slugs[]`, `errors[]`, `withdrawn?` (`true` when the step's prose was withdrawn: drop what streamed since its `model.call`) |
+| `tool.repair` | step unusable | `slugs[]`, `errors[]`, `withdrawn?` (`true` when the step's prose was withdrawn: drop what streamed since the `model.call` with the same `stepId`) |
 | `tools.refreshed` | after `runtime.ready` | `provider`, `ok`, `fetched`, `changed[]`, `missing[]`, `latencyMs`, `error?` |
 | `agent.tools.refreshed` | `POST …/tools/refresh` finished | `added[]` (pinned tools a provider now has), `removed[]` (served tools a provider no longer has), `changed[]` (served tools whose schema moved), `reload` (`none` when nothing moved; `pending` lands when the running turn ends) (since 0.2.0) |
 | `delivery.sent` | outbox success | `channelId`, `providerMessageId?`, `chunkIndex`, `chunkTotal`, `attempts`, `uncertain` |
@@ -1712,8 +1712,10 @@ would act and made no call` (decision 14.123), or `said it was done and nothing 
 
 The third, and `said it had nothing while tool sets were not loaded` (decision 18.2), are wrong answers
 rather than missing ones: the step's prose is withdrawn, out of `turn.end`'s text and `finalText`, and the
-event carries `withdrawn: true`. A surface that streamed that prose drops it, everything since the step's
-`model.call`, so the answer written after is the only one the person reads.
+event carries `withdrawn: true` and the step's `stepId`. A surface that streamed that prose drops it,
+everything since the `model.call` with that `stepId`, so the answer written after is the only one the person
+reads. A model that then ends the turn without writing another answer ends it as `error`, code
+`reply_withdrawn`, because a withdrawn draft with nothing after it leaves the person with no reply.
 
 `turn.end.reason`: `final` \| `max_steps` \| `no_progress` \| `truncated` \| `stopped` \| `timeout` \|
 `error`. Everything that is not `final` is reported honestly rather than dressed up as a normal

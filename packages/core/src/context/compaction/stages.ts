@@ -501,8 +501,8 @@ const DIGEST_SPINE_HEADER =
 
 /**
  * The reply that answered the turn starting at `start` and ending before `end`: its last assistant
- * message, when that is prose rather than a tool call. A turn that ended on a call (stopped by its step
- * budget) has no answer, and none is invented for it.
+ * message, when that is prose rather than a tool call or a withdrawn draft. A turn that ended on a call
+ * (stopped by its step budget) has no answer, and none is invented for it.
  */
 function finalReply(
     history: readonly ChatMessage[],
@@ -515,6 +515,8 @@ function finalReply(
         // Tool output after the last prose means the turn ended on tool work, whatever the call is labelled.
         if (isObservation(message)) return undefined
         if (message.role !== "assistant") continue
+        // A withdrawn draft (`turn.ts`) is the runtime's record of a wrong answer the person never saw.
+        if (message.origin === "repair") continue
         if (message.origin === "call" || (message.toolCalls?.length ?? 0) > 0) return undefined
         if (message.content.trim() === "") continue
         return message

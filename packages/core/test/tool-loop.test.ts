@@ -394,6 +394,43 @@ describe("silence after a tool result, or a promise with no call (14.123)", () =
         await runtime.stop()
     })
 
+    test("a withdrawn claim followed by nothing ends as an error, not an empty answer", async () => {
+        // The draft was taken back and the model then stopped without a word: recorded `final`, the
+        // person got an empty reply and the turn exited 0.
+        const { result, events, runtime } = await run([
+            "ACTION: now\nEND",
+            "It is nine, and I've saved that for you.",
+            "",
+        ])
+        expect(result.reason).toBe("error")
+        expect(result.error?.code).toBe("reply_withdrawn")
+        expect((result.error?.hint ?? "").length).toBeGreaterThan(0)
+        // The withdrawn draft is not put back: it was withdrawn because it was false.
+        expect(result.text).not.toContain("saved")
+        const warning = events.find(
+            (e) =>
+                e.type === "agent.warning" &&
+                (e.data as { code?: string }).code === "reply_withdrawn",
+        )
+        expect(warning).toBeDefined()
+        await runtime.stop()
+    })
+
+    test("the repair event belongs to the step that drafted it", async () => {
+        const { events, runtime } = await run([
+            "ACTION: now\nEND",
+            "It is nine, and I've saved that for you.",
+            "ACTION: memory_write\ntext: nine\nEND",
+            "Saved.",
+        ])
+        const repair = events.find((e) => e.type === "tool.repair")
+        const calls = events.filter((e) => e.type === "model.call")
+        // A surface drops what streamed since this step's model.call, so the ids have to match.
+        expect(repair?.stepId).toBeDefined()
+        expect(repair?.stepId).toBe(calls[1]?.stepId)
+        await runtime.stop()
+    })
+
     test("the same claim after a real write is a reply", async () => {
         const { result, events, runtime } = await run([
             "ACTION: memory_write\ntext: nine\nEND",
@@ -799,7 +836,8 @@ describe("a turn that ends between a call and its result", () => {
         const wire = requests[1]?.messages ?? []
         expect(unansweredOnWire(wire)).toEqual([])
         const supplied = wire.find((message) => message.tool_call_id === "lost")
-        expect(supplied?.content).toContain("was not run")
+        // Not "was not run": a turn stopped mid-call may have done the work, so the record says it may have.
+        expect(supplied?.content).toContain("may or may not have run")
         await runtime.stop()
     })
 })

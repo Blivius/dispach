@@ -111,6 +111,17 @@ function flushLive(state: TranscriptState): TranscriptState {
     return { ...next, live: undefined }
 }
 
+/** `state` without this turn's last assistant item, a withdrawn draft; the same state when it has none. */
+function withoutLastReply(state: TranscriptState): TranscriptState {
+    const from = state.turnFrom ?? 0
+    for (let at = state.items.length - 1; at >= from; at -= 1) {
+        if (state.items[at]?.role === "assistant") {
+            return { ...state, items: state.items.filter((_, i) => i !== at) }
+        }
+    }
+    return state
+}
+
 /** `data` is typed per event in core's map; narrowing by `type` first is what makes this safe. */
 export function reduce(state: TranscriptState, action: TranscriptAction): TranscriptState {
     switch (action.kind) {
@@ -352,6 +363,16 @@ function reduceEvent(state: TranscriptState, event: AnyEvent): TranscriptState {
         case "tool.repair":
             // A silent repair is indistinguishable from a slow turn, and it costs a whole step. With no
             // slugs it is the runtime's nudge (14.123), not a tool that failed, and says so.
+            if (event.data.withdrawn === true) {
+                // The step's prose was a wrong answer and is not part of the reply: `model.result`
+                // committed it a moment ago, so it is this turn's last assistant item. Left on screen it
+                // reads as said, with the real answer under it looking like a correction.
+                return append(
+                    withoutLastReply(state),
+                    "note",
+                    `reply withdrawn (${event.data.errors.join("; ")}), asking the model to finish`,
+                )
+            }
             return append(
                 state,
                 "note",

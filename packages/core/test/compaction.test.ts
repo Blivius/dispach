@@ -533,6 +533,27 @@ describe("a digest never leaves an earlier question looking unanswered", () => {
         ).toBe(false)
     })
 
+    test("a withdrawn draft is not kept as the turn's answer", () => {
+        // The turn withdrew its draft as false and ended with nothing after it: it has no answer, and the
+        // draft the person never saw must not come back as one.
+        const history: ChatMessage[] = [
+            ask("Save this note."),
+            { role: "assistant", content: "Saved it for you.", origin: "repair" },
+            {
+                role: "user",
+                content: "Nothing that acts ran, so it was not done.",
+                origin: "repair",
+            },
+            ask(`And this ${"x ".repeat(2000)}`),
+            reply("Done."),
+            ask("Next."),
+        ]
+        const outcome = reset({ history, target: 1, protectedTail: 1, digest: "DIGEST" })
+        expect(outcome.changed).toBe(true)
+        expect(outcome.messages.some((m) => m.content === "Saved it for you.")).toBe(false)
+        expect(outcome.messages.some((m) => m.content === "Done.")).toBe(true)
+    })
+
     test("a runtime note inside a turn stays inside it: the ask keeps its answer and the note is not a request", () => {
         // ask, call, observation, repair note, answer: the repair is the runtime's, not the person's.
         const history: ChatMessage[] = [

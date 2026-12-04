@@ -436,6 +436,63 @@ describe("tool rows", () => {
         )
     })
 
+    test("a withdrawn draft leaves the screen, and only the answer after it stays", () => {
+        // The step's prose was a false claim the runtime withdrew. Left on screen it reads as said, and
+        // the real answer under it reads as a correction.
+        const stepEnd: TranscriptAction = {
+            kind: "event",
+            event: ev("model.result", {
+                callId: "mc_fixture",
+                model: "m",
+                role: "main",
+                outputTokens: 5,
+                promptTokens: 10,
+                promptTokensReported: true,
+                finishReason: "stop",
+                latencyMs: 100,
+            }),
+        }
+        const state = run([
+            { kind: "user", text: "save it" },
+            START,
+            chunk("Let me look."),
+            stepEnd,
+            chunk("I've saved it."),
+            stepEnd,
+            {
+                kind: "event",
+                event: ev("tool.repair", {
+                    slugs: [],
+                    errors: ["said it was done and nothing that acts ran"],
+                    withdrawn: true,
+                }),
+            },
+            chunk("Saved."),
+            stepEnd,
+            end("final"),
+        ])
+        const replies = state.items.filter((item) => item.role === "assistant")
+        expect(replies.map((item) => item.text)).toEqual(["Let me look.", "Saved."])
+        expect(state.items.some((item) => item.text.includes("withdrawn"))).toBe(true)
+    })
+
+    test("a withdrawal with nothing of this turn to withdraw leaves earlier turns alone", () => {
+        const state = run([
+            { kind: "user", text: "hi" },
+            START,
+            chunk("Hello."),
+            end("final"),
+            START,
+            {
+                kind: "event",
+                event: ev("tool.repair", { slugs: [], errors: ["x"], withdrawn: true }),
+            },
+        ])
+        expect(state.items.filter((item) => item.role === "assistant").map((i) => i.text)).toEqual([
+            "Hello.",
+        ])
+    })
+
     test("a blocked write is a visible note naming the policy that decided", () => {
         // Invisible would be the worst outcome here: the run did less than it was asked to, and the
         // person has to be able to see why without going looking.

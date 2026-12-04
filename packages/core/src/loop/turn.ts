@@ -712,6 +712,13 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
     let repairs = 0
     /** The silence nudge has been spent this turn: once, then the reply stands (decision 14.123). */
     let nudged = false
+    /**
+     * A draft was withdrawn and the model has said nothing since. Withdrawing takes the person's only
+     * answer away, so a turn that then ends with no new text has answered nothing, and recording it
+     * `final` is the empty-reply shape rule 8 forbids. The draft is not put back: it was withdrawn
+     * because it was wrong.
+     */
+    let withdrawnUnanswered = false
     /** A tool call of this turn succeeded, for the missed-set nudge: a turn that looked is not a miss. */
     let looked = false
     /**
@@ -1232,6 +1239,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
             const finalBefore = finalText
             if (parsed.text !== "") text = text === "" ? parsed.text : `${text}\n\n${parsed.text}`
             if (parsed.text !== "") finalText = parsed.text
+            if (parsed.text !== "") withdrawnUnanswered = false
             pendingProse = parsed.text
 
             if (step.aborted) break
@@ -1407,6 +1415,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     if (withdrawn) {
                         text = textBefore
                         finalText = finalBefore
+                        if (parsed.text !== "") withdrawnUnanswered = true
                     }
                     const said: ChatMessage[] =
                         parsed.text === ""
@@ -1442,9 +1451,21 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                                 ? { withdrawn: true as const }
                                 : {}),
                         },
-                        context,
+                        stepContext,
                     )
                     continue
+                }
+                if (withdrawnUnanswered) {
+                    reason = "error"
+                    const detail: ErrorDetail = {
+                        code: "reply_withdrawn",
+                        message:
+                            "The reply was withdrawn as wrong, and the model then ended the turn without writing another, so the person has no answer.",
+                        hint: "The model was sent back once to check its work and stopped without a word. Asking again usually gets an answer; if it keeps happening on this model, the task may need a more capable one.",
+                    }
+                    error = detail
+                    input.bus.emit("agent.warning", detail, context)
+                    break
                 }
                 // The model chose to stop. Recorded, because this is the *only* exit that means the
                 // work is finished, and it is indistinguishable afterwards from the cap being reached:
