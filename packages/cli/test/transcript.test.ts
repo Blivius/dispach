@@ -476,6 +476,113 @@ describe("tool rows", () => {
         expect(state.items.some((item) => item.text.includes("withdrawn"))).toBe(true)
     })
 
+    describe("as the chat feeds it: deltas, and no model.result", () => {
+        // `useTurn` turns `model.result` into a filter flush (a `delta`) and never passes it on, so a
+        // step's text is still in `live` when its `tool.repair` arrives. The test above sends
+        // `model.result` events, which the chat never does, and stayed green while the chat showed
+        // "I've saved it.\n\nSaved." as one reply.
+        const stepStart: TranscriptAction = {
+            kind: "event",
+            event: ev("model.call", {
+                role: "main",
+                model: "m",
+                promptTokens: 10,
+                cached: false,
+                attempt: 1,
+                callId: "mc_fixture",
+            }),
+        }
+        const text = (t: string): TranscriptAction => ({ kind: "delta", of: "text", text: t })
+        const withdraw: TranscriptAction = {
+            kind: "event",
+            event: ev("tool.repair", {
+                slugs: [],
+                errors: ["said it was done and nothing that acts ran"],
+                withdrawn: true,
+            }),
+        }
+        const replies = (state: TranscriptState) =>
+            state.items.filter((item) => item.role === "assistant").map((item) => item.text)
+
+        test("the draft leaves the reply", () => {
+            const state = run([
+                { kind: "user", text: "save it" },
+                START,
+                stepStart,
+                text("I've saved it."),
+                withdraw,
+                stepStart,
+                text("\n\nSaved."),
+                end("final"),
+            ])
+            // Exactly, untrimmed: the filter's paragraph break arrives on the front of "Saved.", and the
+            // text it was meant to follow is gone.
+            expect(replies(state)).toEqual(["Saved."])
+        })
+
+        test("a reply after a tool row does not start with the step's paragraph break", () => {
+            // The narration is committed above the tool row, so the break that followed it opens a new
+            // reply - two blank rows under the separator on every narrated tool call, withdrawn or not.
+            const state = run([
+                { kind: "user", text: "save it" },
+                START,
+                stepStart,
+                text("Let me save that."),
+                {
+                    kind: "event",
+                    event: ev("tool.call", {
+                        slug: "memory_write",
+                        callId: "k1",
+                        argsHash: "h1",
+                        mutating: true,
+                    }),
+                },
+                stepStart,
+                text("\n\n"),
+                text("Saved."),
+                end("final"),
+            ])
+            expect(replies(state)).toEqual(["Let me save that.", "Saved."])
+        })
+
+        test("an earlier step's narration still streaming in the same reply stays", () => {
+            const state = run([
+                { kind: "user", text: "save it" },
+                START,
+                stepStart,
+                text("Let me save that."),
+                // A repair for an unusable call commits nothing, so the narration is still live.
+                {
+                    kind: "event",
+                    event: ev("tool.repair", { slugs: ["memory_write"], errors: ["x"] }),
+                },
+                stepStart,
+                text("\n\nI've saved it."),
+                withdraw,
+                stepStart,
+                text("\n\nSaved."),
+                end("final"),
+            ])
+            expect(replies(state)).toEqual(["Let me save that.\n\nSaved."])
+        })
+
+        test("a source that sends no model.call loses the whole live draft, never a committed reply", () => {
+            const state = run([
+                { kind: "user", text: "hi" },
+                START,
+                text("Hello."),
+                end("final"),
+                { kind: "user", text: "save it" },
+                START,
+                text("I've saved it."),
+                withdraw,
+                text("Saved."),
+                end("final"),
+            ])
+            expect(replies(state)).toEqual(["Hello.", "Saved."])
+        })
+    })
+
     test("a withdrawal with nothing of this turn to withdraw leaves earlier turns alone", () => {
         const state = run([
             { kind: "user", text: "hi" },

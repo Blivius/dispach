@@ -143,6 +143,12 @@ export interface LiveTurn {
     readonly reasoning: string
     /** Which stream produced the most recent delta, so a view can label a switch. */
     readonly last: "text" | "reasoning" | undefined
+    /**
+     * Where the current step's text starts in `text`, marked at its `model.call`. The chat never sees
+     * `model.result` (`useTurn` hands it to the stream filter), so `live` runs across steps, and a
+     * withdrawn step is cut back to here rather than taking an earlier step's narration with it.
+     */
+    readonly stepFrom?: number
 }
 
 /** `working` is a tool running: the model is not producing tokens, so `streaming` would mislead. */
