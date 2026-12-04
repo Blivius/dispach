@@ -111,6 +111,32 @@ function flushLive(state: TranscriptState): TranscriptState {
     return { ...next, live: undefined }
 }
 
+/**
+ * `state` without the step's withdrawn draft. In the chat it is still streaming text: `useTurn` never
+ * passes `model.result` on, so nothing committed it, and it is cut from `live` back to its step's
+ * `model.call`. A caller that does pass `model.result` (the reducer's own event path) committed it as
+ * the turn's last assistant item, which goes instead.
+ */
+function withoutDraft(state: TranscriptState): TranscriptState {
+    const live = state.live
+    if (live !== undefined && live.text !== "") {
+        const text = live.text.slice(0, live.stepFrom ?? 0).trimEnd()
+        return { ...state, live: { ...live, text, stepFrom: text.length } }
+    }
+    return withoutLastReply(state)
+}
+
+/** `state` without this turn's last assistant item; the same state when it has none. */
+function withoutLastReply(state: TranscriptState): TranscriptState {
+    const from = state.turnFrom ?? 0
+    for (let at = state.items.length - 1; at >= from; at -= 1) {
+        if (state.items[at]?.role === "assistant") {
+            return { ...state, items: state.items.filter((_, i) => i !== at) }
+        }
+    }
+    return state
+}
+
 /** `data` is typed per event in core's map; narrowing by `type` first is what makes this safe. */
 export function reduce(state: TranscriptState, action: TranscriptAction): TranscriptState {
     switch (action.kind) {
@@ -162,7 +188,17 @@ function applyDelta(
     return {
         ...state,
         live: {
-            text: kind === "text" ? live.text + delta : live.text,
+            ...live,
+            // The stream filter's paragraph break between steps arrives at the front of the next step's
+            // text, and the text before it may be gone: committed above a tool row, or withdrawn. A reply
+            // starting with it drew two blank rows under the separator. The stored reply is trimmed, so
+            // the screen trims too.
+            text:
+                kind === "text"
+                    ? live.text === ""
+                        ? delta.trimStart()
+                        : live.text + delta
+                    : live.text,
             reasoning: kind === "reasoning" ? live.reasoning + delta : live.reasoning,
             last: kind,
         },
@@ -294,6 +330,12 @@ function reduceEvent(state: TranscriptState, event: AnyEvent): TranscriptState {
                 turnFrom: state.items.length,
             }
 
+        case "model.call":
+            // Where this step's text will start, so a withdrawal takes back this step's and nothing else.
+            return state.live === undefined
+                ? state
+                : { ...state, live: { ...state.live, stepFrom: state.live.text.length } }
+
         case "model.result":
             // The step boundary. `model.result` is emitted once per model call, so this is where a step's
             // reasoning and text stop growing — no new event was needed to find it.
@@ -352,6 +394,15 @@ function reduceEvent(state: TranscriptState, event: AnyEvent): TranscriptState {
         case "tool.repair":
             // A silent repair is indistinguishable from a slow turn, and it costs a whole step. With no
             // slugs it is the runtime's nudge (14.123), not a tool that failed, and says so.
+            if (event.data.withdrawn === true) {
+                // The step's prose was a wrong answer and is not part of the reply. Left on screen it
+                // reads as said, with the real answer under it looking like a correction.
+                return append(
+                    withoutDraft(state),
+                    "note",
+                    `reply withdrawn (${event.data.errors.join("; ")}), asking the model to finish`,
+                )
+            }
             return append(
                 state,
                 "note",

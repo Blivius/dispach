@@ -1232,6 +1232,15 @@ async function runPlain(wired: Wired): Promise<RunOutcome> {
                 return
 
             case "tool.repair":
+                // A withdrawn draft has already been written, and a pipe cannot take it back, so the line
+                // saying so is not gated on `showRows`: whoever reads the output must know the text above
+                // is not the answer.
+                if (event.data.withdrawn === true) {
+                    row(
+                        `  · the text above was withdrawn (${event.data.errors.join("; ")}); the answer follows`,
+                    )
+                    return
+                }
                 // Worth a line of its own: a silent repair looks like a slow turn.
                 if (showRows)
                     row(

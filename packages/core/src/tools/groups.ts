@@ -183,7 +183,7 @@ export function readsAsMissed(text: string): boolean {
 /** The note sent once when a reply reads as a miss while sets are still unloaded. */
 export function missedSetNote(notLoaded: readonly ToolGroup[]): string {
     const listed = notLoaded.map((group) => `${group.name} (${group.description})`).join("; ")
-    return `From the runtime, not the person: some of your tools are not loaded — ${listed}. If the answer could be in one of these, load it with ${TOOLS_LOAD} and look before you reply. If none of them could hold it, give the person your answer.`
+    return `From the runtime, not the person: that reply was held, so the person has not seen it. Some of your tools are not loaded — ${listed}. If the answer could be in one of these, load it with ${TOOLS_LOAD} and look before you reply. If none of them could hold it, give the person your answer. Either way, write your whole answer as the first reply they will read, and never refer to the held one.`
 }
 
 /** The slugs held back while `active` is all that is loaded, normalised (see `normaliseSlug`). */

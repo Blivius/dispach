@@ -234,6 +234,12 @@ export async function* eventStreamItems(
  *
  * `kind: "reasoning"` deltas are excluded: they are the model thinking, not the reply, and
  * concatenating them into the answer is a bug a UI would ship once and never notice in tests.
+ *
+ * **A withdrawn step is not taken back.** When `tool.repair` arrives with `withdrawn: true`, the text
+ * yielded since that step's `model.call` was a draft the runtime withdrew as wrong, and a string
+ * already yielded cannot be recalled. Use this for a live preview only, and show the turn's text from
+ * the finished turn (`GET /v1/agents/:id/turns/:turnId`) as the reply; a surface that must drop the
+ * draft as it happens reads the events and does it, the way the CLI's transcript does.
  */
 export async function* textDeltas(
     items: AsyncIterable<TurnStreamItem>,

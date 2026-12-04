@@ -58,7 +58,7 @@ export const SILENCE_NOTE: Readonly<Record<Silence, string>> = {
     empty: "From the runtime, not the person: your last response had no visible text, so nothing reached them. You have the tool result above. Answer them now, or make the call you need.",
     promise:
         "From the runtime, not the person: you said you would do that, but no tool call was made, so nothing happened. Make the call now, or tell them plainly why you cannot.",
-    claim: "From the runtime, not the person: your reply says it is done, but nothing that saves, sends or changes anything ran in this turn, so it was not done. Make the call now, or tell them it was not done.",
+    claim: "From the runtime, not the person: your reply says it is done, but nothing that saves, sends or changes anything ran in this turn, so it was not done. That reply was held: the person has not seen it. Make the call now, or tell them it was not done, writing your whole answer as the first reply they will read.",
 }
 
 /** Identical calls let past the repeat guard per signature, per turn, after a temporary failure (14.127). */

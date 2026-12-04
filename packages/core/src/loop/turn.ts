@@ -712,6 +712,13 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
     let repairs = 0
     /** The silence nudge has been spent this turn: once, then the reply stands (decision 14.123). */
     let nudged = false
+    /**
+     * A draft was withdrawn and the model has said nothing since. Withdrawing takes the person's only
+     * answer away, so a turn that then ends with no new text has answered nothing, and recording it
+     * `final` is the empty-reply shape rule 8 forbids. The draft is not put back: it was withdrawn
+     * because it was wrong.
+     */
+    let withdrawnUnanswered = false
     /** A tool call of this turn succeeded, for the missed-set nudge: a turn that looked is not a miss. */
     let looked = false
     /**
@@ -1226,9 +1233,13 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
 
             // The reply the person reads is the prose *outside* the blocks, accumulated across
             // steps: "let me check the calendar" is narration they should see, and the block that
-            // follows it is not.
+            // follows it is not. What it was before this step is kept, so a nudge that withdraws
+            // this step's wrong answer can take it back out.
+            const textBefore = text
+            const finalBefore = finalText
             if (parsed.text !== "") text = text === "" ? parsed.text : `${text}\n\n${parsed.text}`
             if (parsed.text !== "") finalText = parsed.text
+            if (parsed.text !== "") withdrawnUnanswered = false
             pendingProse = parsed.text
 
             if (step.aborted) break
@@ -1392,10 +1403,26 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     readsAsMissed(parsed.text)
                 if ((silence !== undefined || missed) && tools !== undefined) {
                     nudged = true
+                    // A draft that is a wrong answer is withdrawn: one saying it has nothing while sets
+                    // were unloaded, or that a change was made when nothing ran. It leaves the reply and
+                    // goes back as the runtime's record (`repair`), and the note says the person never
+                    // saw it. Kept, it was delivered *and* answered: live, a fresh agent listed what it
+                    // could do, loaded the CRM, then wrote "I need to correct my last answer" under it
+                    // (2026-12-04), and on a channel, which delivers the last step's prose alone, only
+                    // the correction arrived. A "let me check" lead-in (`promise`) is narration, not an
+                    // answer, and stays.
+                    const withdrawn = missed || silence === "claim"
+                    if (withdrawn) {
+                        text = textBefore
+                        finalText = finalBefore
+                        if (parsed.text !== "") withdrawnUnanswered = true
+                    }
                     const said: ChatMessage[] =
                         parsed.text === ""
                             ? []
-                            : [{ ...tools.dialect.renderCall(output), origin: "call" }]
+                            : withdrawn
+                              ? [{ role: "assistant", content: parsed.text, origin: "repair" }]
+                              : [{ ...tools.dialect.renderCall(output), origin: "call" }]
                     const note: ChatMessage = {
                         role: "user",
                         content:
@@ -1420,10 +1447,25 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                                         ? "said it was done and nothing that acts ran"
                                         : "said it would act and made no call",
                             ],
+                            ...(withdrawn && parsed.text !== ""
+                                ? { withdrawn: true as const }
+                                : {}),
                         },
-                        context,
+                        stepContext,
                     )
                     continue
+                }
+                if (withdrawnUnanswered) {
+                    reason = "error"
+                    const detail: ErrorDetail = {
+                        code: "reply_withdrawn",
+                        message:
+                            "The reply was withdrawn as wrong, and the model then ended the turn without writing another, so the person has no answer.",
+                        hint: "The model was sent back once to check its work and stopped without a word. Asking again usually gets an answer; if it keeps happening on this model, the task may need a more capable one.",
+                    }
+                    error = detail
+                    input.bus.emit("agent.warning", detail, context)
+                    break
                 }
                 // The model chose to stop. Recorded, because this is the *only* exit that means the
                 // work is finished, and it is indistinguishable afterwards from the cap being reached:
@@ -1715,6 +1757,16 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     ).toDetail()
                     error = detail
                     input.bus.emit("agent.warning", detail, context)
+                    // Every call the stored assistant message made is answered before the turn ends,
+                    // or the conversation keeps a call with no result and Bedrock refuses every later
+                    // turn in it, "hi" included (live, 2026-12-04). The tool results only: the retry
+                    // note would ask for an attempt that is not coming.
+                    const closing = tools.dialect
+                        .renderRepair(outcome.repair, output)
+                        .filter((message) => message.role === "tool")
+                        .map((message): ChatMessage => ({ ...message, origin: "repair" }))
+                    history.push(...closing)
+                    trace.push(...closing)
                     break
                 }
                 repairs += 1
