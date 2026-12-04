@@ -3097,6 +3097,14 @@
               "minLength": 1
             }
           },
+          "claim": {
+            "description": "Senders whose messages are offered first to a webhook subscription listing the `channel.claim` hook, matched like `allowFrom`; `*` offers everyone's. The hook answers handled (no turn) or pass (allowFrom and the turn as usual). Absent or empty offers nobody's.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "enabled": {
             "default": true,
             "description": "Whether the channel is started. A disabled channel is never constructed.",

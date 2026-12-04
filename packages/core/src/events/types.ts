@@ -566,6 +566,15 @@ export interface EventDataMap {
         detail: string
     }
     /**
+     * An inbound message the embedder's `channel.claim` hook handled, so no turn ran and `allowFrom`
+     * was not asked (decision 19.1). The message and any reply are in the session's history.
+     */
+    "agent.channel.claimed": {
+        channelId: string
+        /** Handle where the provider exposes one, peer id otherwise. Never the message body. */
+        sender: string
+    }
+    /**
      * One chunk reached the provider.
      *
      * `uncertain` means this row was recovered from a dead process and may be a second copy — see
@@ -809,6 +818,7 @@ export const EVENT_TYPES = [
     "agent.channel.status",
     "agent.channel.error",
     "agent.channel.rejected",
+    "agent.channel.claimed",
     "delivery.sent",
     "delivery.retry",
     "delivery.failed",

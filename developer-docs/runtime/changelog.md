@@ -4,7 +4,14 @@
 
 ## Unreleased
 
-_Nothing yet._
+## 0.3.1
+
+### Added
+
+- `channels[].claim` and the `channel.claim` webhook hook. A subscription that lists `channel.claim` is asked about each message from a sender on a channel's `claim` list, after the duplicate check and before `allowFrom`, and answers `handled` (no turn; the message and its reply are written into the session and the reply is sent) or `pass`. No answer within `DISPACH_CLAIM_TIMEOUT_MS` (5 s) is a pass, reported as `channel_claim_failed`. A new `agent.channel.claimed` event says when one was handled. A person's field: `config_set` refuses it.
+- `model.vision`: a role that reads images for one that cannot. An image sent to a blind model, through the API or a channel, is described by `vision` and the turn runs on text. Without it, the message is refused as before.
+- Amazon Ergo 1.0 on Bedrock: a registry row (1M window, 131,072 out, text only), reasoning effort sent as `reasoning.effort` with `none` left out, no `temperature`, prompt caching, and no cache point beside a tool result.
+- `media.image.options.quality` for the `openai` provider (`low`, `medium`, `high`, `auto`), passed to gpt-image models. Anything else refuses the load.
 
 ## 0.3.0 — 2026-12-01
 

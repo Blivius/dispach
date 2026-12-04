@@ -763,6 +763,9 @@ export type {
 } from "./tools/types.ts"
 export { VERSION } from "./version.ts"
 export {
+    CHANNEL_CLAIM_HOOK,
+    type ChannelClaimData,
+    type ChannelClaimOutcome,
     checkWebhookTarget,
     EMPTY_ALLOWLIST,
     type LookupLike,
@@ -770,6 +773,7 @@ export {
     parseWebhookAllowlist,
     signWebhook,
     verifyWebhook,
+    WEBHOOK_HOOKS,
     type WebhookAllowlist,
     WebhookDispatcher,
     webhookDeliverable,

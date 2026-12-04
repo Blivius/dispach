@@ -467,6 +467,18 @@ describe("Amazon Nova on Bedrock (pilot.5)", () => {
     })
 })
 
+describe("Amazon Ergo on Bedrock (decision 19.2)", () => {
+    test("the global profile reaches the Ergo row: 1M window, blind, replayed reasoning", () => {
+        const ergo = matchCapabilities("global.amazon.ergo-1.0")
+        expect(ergo.pattern).toBe("ergo*")
+        expect(ergo.capabilities.contextWindow).toBe(1_000_000)
+        expect(ergo.capabilities.maxOutput).toBe(131_072)
+        expect(ergo.capabilities.vision).toBe(false)
+        expect(ergo.capabilities.nativeTools).toBe(true)
+        expect(ergo.capabilities.thinking).toBe("anthropic")
+    })
+})
+
 describe("GLM 5.3 (benchmark, 0.2.0)", () => {
     test("GLM 5.3 resolves to its measured row, under its vendor prefix", () => {
         // Unlisted, it fell back to an 8,192 window: init's agent did not load and native was refused

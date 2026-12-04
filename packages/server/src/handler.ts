@@ -81,6 +81,7 @@ import {
     type UsageGroup,
     type UsageQuery,
     VERSION,
+    WEBHOOK_HOOKS,
     type WebhookSubscription,
     webhookDeliverable,
 } from "@dispach/core"
@@ -2842,16 +2843,19 @@ export function createHandler(options: HandlerOptions): ServerHandler {
             if (!parsed.ok) return fail(parsed.error, 400)
             const input = parsed.value
 
+            // A hook (`channel.claim`) is a type too: it is asked, never queued (decision 19.1).
             const unknown = input.types.filter(
                 (type) =>
-                    !(EVENT_TYPES as readonly string[]).includes(type) || !webhookDeliverable(type),
+                    !WEBHOOK_HOOKS.includes(type) &&
+                    (!(EVENT_TYPES as readonly string[]).includes(type) ||
+                        !webhookDeliverable(type)),
             )
             if (unknown.length > 0) {
                 return fail(
                     {
                         code: "webhook_type_invalid",
                         message: `Cannot deliver ${unknown.join(", ")}.`,
-                        hint: "Any type from the event stream except model.chunk, which is one request per token. The wire spec's event table lists them.",
+                        hint: "Any type from the event stream except model.chunk, which is one request per token, or the channel.claim hook. The wire spec's event table lists them.",
                         field: "types",
                     },
                     400,

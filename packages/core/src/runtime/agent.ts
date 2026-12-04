@@ -116,6 +116,7 @@ import {
 import type { PromptStyle } from "../model/prompt-style.ts"
 import type { ChatMessage, ImageInput } from "../model/provider.ts"
 import {
+    type ResolvedRole,
     type ResolvedRoles,
     type ResolveRolesOptions,
     requestParamsFor,
@@ -380,6 +381,17 @@ export type SessionTurn = Pick<
  * and a child, a hand-off, a schedule run and a peer ask each own the session they were given.
  */
 const KEPT_CHANNELS = new Set(["room", "subagent", "handoff", "schedule", "ask"])
+
+/** The custom model role that reads images for a role that cannot (decision 19.3). */
+export const VISION_ROLE = "vision"
+
+/**
+ * What the vision role is asked for. Faithful rather than helpful: the main model answers the
+ * person, so this one only says what is there, and text in the image matters most (a receipt, a
+ * screenshot, a whiteboard).
+ */
+const VISION_INSTRUCTION =
+    "Describe the image faithfully for someone who cannot see it. Copy every piece of visible text verbatim, including numbers, dates and amounts. Then describe the layout, the people and objects, and anything a reader would need to answer a question about it. Say only what is visible; never guess at what is not shown."
 
 /** How much of a child's prompt budget its routed call's output may take; the rest is its task. */
 const CHILD_OBSERVATION_SHARE = 0.75
@@ -1715,7 +1727,65 @@ export class Agent {
      */
     refusesImages(roleName?: string): HarnessError | undefined {
         const role = roleName === undefined ? this.roles.main : this.roles.byName(roleName)
-        return role.capabilities.vision === true ? undefined : modelNoVision(role.config.id)
+        if (role.capabilities.vision === true || this.#visionRole() !== undefined) return undefined
+        return modelNoVision(role.config.id)
+    }
+
+    /** Whether this role needs the `vision` role to read its images for it (decision 19.3). */
+    readsImagesThroughVision(roleName?: string): boolean {
+        const role = roleName === undefined ? this.roles.main : this.roles.byName(roleName)
+        return role.capabilities.vision !== true && this.#visionRole() !== undefined
+    }
+
+    /** `model.vision`, when declared and able to see. Absent otherwise: a blind one stands in for nobody. */
+    #visionRole(): ResolvedRole | undefined {
+        const role = this.roles.custom.get(VISION_ROLE)
+        return role?.capabilities.vision === true ? role : undefined
+    }
+
+    /**
+     * What the `vision` role sees in each image, one call per image, as `[Image <n>: …]` lines for a
+     * role that cannot read them itself (decision 19.3). Each call is an ordinary model call with its
+     * own `model.result`, so it is billed like any other. Throws `model_no_vision` when there is no
+     * seeing vision role or a description fails — the refusal a blind role gave before this existed.
+     */
+    async describeImages(
+        images: readonly ImageInput[],
+        options: { readonly sessionKey: string; readonly signal?: AbortSignal },
+    ): Promise<string> {
+        const vision = this.#visionRole()
+        if (vision === undefined) throw modelNoVision(this.roles.main.config.id)
+        const lines: string[] = []
+        for (const [index, image] of images.entries()) {
+            let text = ""
+            try {
+                const result = await runStep({
+                    role: vision,
+                    provider: vision.provider,
+                    messages: [
+                        { role: "system", content: VISION_INSTRUCTION },
+                        {
+                            role: "user",
+                            content: "Describe this image.",
+                            images: [image],
+                            turnInput: true,
+                        },
+                    ],
+                    params: requestParamsFor(vision, vision.capabilities.contextWindow),
+                    promptTokens: 0,
+                    bus: this.#bus,
+                    context: { agentId: this.id, sessionKey: options.sessionKey },
+                    signal:
+                        options.signal ?? AbortSignal.timeout(this.manifest.limits.toolTimeoutMs),
+                })
+                text = result.text.trim()
+            } catch {
+                text = ""
+            }
+            if (text === "") throw modelNoVision(this.roles.main.config.id)
+            lines.push(`[Image ${index + 1}: ${text}]`)
+        }
+        return lines.join("\n")
     }
 
     async #send(input: string, options: AgentSendOptions & ChildTurn): Promise<TurnResult> {
@@ -1734,6 +1804,15 @@ export class Agent {
         if ((options.images?.length ?? 0) > 0) {
             const refusal = this.refusesImages(options.role)
             if (refusal !== undefined) throw refusal
+            // A blind role reads them through `model.vision` (decision 19.3): the descriptions go
+            // in front of the text and the images go nowhere near the role that cannot read them.
+            if (this.readsImagesThroughVision(options.role)) {
+                const described = await this.describeImages(options.images ?? [], {
+                    sessionKey: options.sessionKey ?? Agent.DEFAULT_SESSION,
+                    ...(options.signal === undefined ? {} : { signal: options.signal }),
+                })
+                return this.#send(`${described}\n\n${input}`, { ...options, images: [] })
+            }
         }
         this.#refreshVolatile()
 

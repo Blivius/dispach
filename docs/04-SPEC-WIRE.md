@@ -135,7 +135,7 @@ and WebSocket surfaces can return:
 | `webhook_target_refused` | 400 | The URL resolves to an address webhooks may not reach: private, loopback or CGNAT the operator has not allowed, or link-local, which is never allowed. Names the address. |
 | `webhook_target_unresolved` | 400 | The host does not resolve from this server, so it cannot be checked. |
 | `webhook_types_required` | 400 | `types` is missing or empty. |
-| `webhook_type_invalid` | 400 | A type that is not an event, or `model.chunk`, which is one request per token. |
+| `webhook_type_invalid` | 400 | A type that is neither an event nor the `channel.claim` hook, or `model.chunk`, which is one request per token. |
 | `webhook_scope_invalid` | 400 | `agents` names one this credential cannot reach or this server does not hold. |
 | `webhook_not_found` | 404 | No such subscription, or one outside this credential's reach; the two are indistinguishable. |
 | `agent_at_capacity` | 429 | The agent is already running `limits.maxConcurrentTurns` turns. Nothing was recorded; retry when one ends. |
@@ -573,6 +573,26 @@ webhook-signature: v1,<base64 HMAC-SHA256 of "{id}.{timestamp}.{body}", keyed by
   `consecutiveFailures` and `lastError`, so a hook nobody is receiving says so where you look.
 - **One sender.** Deliveries are sent by the process hosting the agent, so two processes on one
   store never send the same one.
+
+**`channel.claim` is a hook, not an event** (decision 19.1). A subscription that lists it in `types`
+is asked, synchronously, about each inbound message from a sender on a channel's `claim` list
+(`docs/02-SPEC-MANIFEST.md`), after the duplicate check and before `allowFrom`. The oldest such
+subscription in the agent's scope is asked; it is never queued and never retried. Signed with the same
+headers as a delivery; `webhook-id` is derived from the subscription, the channel and the provider's
+message id. The body:
+
+```
+{ "type": "channel.claim", "v": 1, "agentId": "…", "at": "…",
+  "data": { "channelId", "channelType", "peerId", "sessionKey", "text",
+            "senderId"?, "senderHandle"?, "senderName"?, "providerMessageId"?, "group"? } }
+```
+
+The answer is a 2xx with `{ "action": "handled", "reply"?: "…" }` (no turn runs and `allowFrom` is not
+asked; the message, and the reply if any, are written into `sessionKey`'s history and the reply is
+sent through the outbox; `agent.channel.claimed` fires) or `{ "action": "pass" }` (the message goes on
+exactly as it would without the hook). Anything else, or no answer within `<PREFIX>CLAIM_TIMEOUT_MS`
+(default 5000), is a pass, reported as `agent.channel.error` with code `channel_claim_failed`: a
+receiver that is down never swallows a message.
 
 **Usage is metered per model call, not read off the turn.** `turns.promptTokens` is the prompt the
 turn *ended* at, the last step's, which is a context-size figure: a five-step turn is billed five
@@ -1538,6 +1558,7 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `agent.channel.status` | connect/disconnect, or a channel now waiting on a person | `channelId`, `channelType`, `status` (`starting` \| `connected` \| `disconnected` \| `error` \| `needs_input`), `detail?`, `input?` (`{kind, payload, issuedAt, expiresAt?}`, present only with `needs_input`) |
 | `agent.channel.error` | channel failure that did not stop the channel | `channelId`, `code`, `message`, `hint` |
 | `agent.channel.rejected` | inbound not turned into a turn | `channelId`, `reason` (`duplicate` \| `denied`), `sender`, `detail` |
+| `agent.channel.claimed` | inbound the `channel.claim` hook handled; no turn ran | `channelId`, `sender` |
 | `handoff.start` | a delegation began | `member`, `task`, `sessionKey`, `kind` (`member` or `self` for a subagent), `name?` (the subagent's), `callId?` (the parent's tool call), `index?` and `label?` (a `delegate` task's position in its call, from 0, and the label the model gave it) |
 | `handoff.result` | how it ended | `member`, `sessionKey`, `kind`, `name?`, `callId?`, `index?`, `label?`, `outcome`, `steps`, `tokens`, `errorCode?` |
 | `peer.ask` | an `ask_agent` call began (`24-SPEC-PEER-ASK.md`) | `askId`, `peer`, `remote`, `sessionKey`, `callId?` |

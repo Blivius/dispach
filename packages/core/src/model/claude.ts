@@ -49,8 +49,14 @@ function claudeVersion(
  * a budget through 4.5; Haiku 5.5 is adaptive and refuses a budget (pilot.17: `"thinking.type.enabled"
  * is not supported for this model. Use "thinking.type.adaptive" and "output_config.effort"`).
  */
+/** An Amazon Ergo model id, bare, cross-region (`global.`) or as part of an ARN. */
+const ERGO = /(^|[./])amazon\.ergo/
+
 export function thinkingStyle(modelId: string): "budget" | "adaptive" | "openai" | undefined {
     if (/(^|[./])openai\./.test(modelId)) return "openai"
+    // Amazon Ergo takes OpenAI's nested `reasoning.effort` on Converse and refuses `none` (probed
+    // 2026-12-04, decision 19.2), so it is spelt like a GPT on Bedrock.
+    if (ERGO.test(modelId)) return "openai"
     const claude = claudeVersion(modelId)
     if (claude === undefined) return undefined
     if (claude.family === "fable" || claude.family === "mythos") return "adaptive"
@@ -79,7 +85,12 @@ export function thinkingOff(modelId: string): "disabled" | "between_tools" | "lo
  * both.
  */
 export function refusesSampling(modelId: string): boolean {
-    return thinkingStyle(modelId) === "adaptive" || /(^|[./])openai\.gpt-6/.test(modelId)
+    return (
+        thinkingStyle(modelId) === "adaptive" ||
+        /(^|[./])openai\.gpt-6/.test(modelId) ||
+        // "This model doesn't support the temperature field" (Converse, 2026-12-04, decision 19.2).
+        ERGO.test(modelId)
+    )
 }
 
 /**

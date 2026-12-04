@@ -683,7 +683,13 @@ export class Runtime {
             ),
         )
 
-        const hub = new ChannelHub({ bus, outboxStore: store.outbox })
+        // The claim hook is the webhook dispatcher's, built below: read lazily, and only ever called
+        // once channels have started, which is after it exists (decision 19.1).
+        const hub = new ChannelHub({
+            bus,
+            outboxStore: store.outbox,
+            claim: (agentId, data) => webhooks.claim(agentId, data),
+        })
         // Reads the runtime's own map lazily, for the reason the scheduler's closures below do: the
         // agents hosted now, not the ones this boot loaded.
         const conversations: ConversationHub = new ConversationHub({
@@ -740,6 +746,7 @@ export class Runtime {
             fetch: options.fetch ?? globalThis.fetch,
             allow,
             agents: () => runtime.all().map((agent) => agent.id),
+            ...claimTimeout(options.env ?? process.env, bus),
             userAgent: `${BRAND.name}/${VERSION}`,
         })
         await webhooks.attach()
@@ -2963,6 +2970,7 @@ export function buildChannels(
             type: _type,
             id: _id,
             allowFrom: _allowFrom,
+            claim: _claim,
             enabled: _enabled,
             ...config
         } = channel
@@ -3015,6 +3023,7 @@ export function buildChannels(
                 bindings.push({
                     transport,
                     ...(channel.allowFrom === undefined ? {} : { allowFrom: channel.allowFrom }),
+                    ...(channel.claim === undefined ? {} : { claim: channel.claim }),
                     enabled: true,
                 })
                 return undefined
@@ -3030,6 +3039,7 @@ export function buildChannels(
             bindings.push({
                 transport: brokenTransport(channel.id, channel.type, detail),
                 ...(channel.allowFrom === undefined ? {} : { allowFrom: channel.allowFrom }),
+                ...(channel.claim === undefined ? {} : { claim: channel.claim }),
                 enabled: true,
                 broken: detail,
             })
@@ -3082,4 +3092,25 @@ async function openStore(options: RuntimeOptions): Promise<{ store: Store; ownsS
     }
 
     return { store: await SqliteStore.open({ path }), ownsStore: true }
+}
+
+/**
+ * `<PREFIX>CLAIM_TIMEOUT_MS`: how long a `channel.claim` hook may take before the message passes
+ * (decision 19.1). Unset is the dispatcher's 5 s; an unreadable value is a warning and the default.
+ */
+function claimTimeout(
+    env: Readonly<Record<string, string | undefined>>,
+    bus: EventBus,
+): { readonly claimTimeoutMs?: number } {
+    const name = `${BRAND.envPrefix}CLAIM_TIMEOUT_MS`
+    const raw = env[name]
+    if (raw === undefined || raw.trim() === "") return {}
+    const ms = Number(raw)
+    if (Number.isInteger(ms) && ms > 0) return { claimTimeoutMs: ms }
+    bus.emit("agent.warning", {
+        code: "claim_timeout_invalid",
+        message: `${name}=${raw} is not a positive whole number of milliseconds.`,
+        hint: `Set ${name} to a number such as 5000, or unset it for the 5 s default.`,
+    })
+    return {}
 }

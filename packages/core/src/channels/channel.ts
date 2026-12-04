@@ -374,6 +374,8 @@ export interface ChannelBinding {
     readonly transport: ChannelTransport
     /** Inbound allowlist. Absent or empty permits nobody; `"*"` permits anyone. **Inbound only.** */
     readonly allowFrom?: readonly string[]
+    /** Senders offered to the embedder's `channel.claim` hook before `allowFrom` (decision 19.1). */
+    readonly claim?: readonly string[]
     readonly enabled: boolean
     /**
      * Why this channel could not be built, when it could not be.

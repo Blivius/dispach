@@ -211,6 +211,12 @@ function floorRefusal(path: string, value?: unknown): string | undefined {
     // allowFrom could ride along in.
     if (key.split(".").includes("allowfrom")) return ALLOW_FROM
     if (key === "channels" && containsKey(value, "allowfrom")) return ALLOW_FROM
+    // `claim` decides whose messages an embedder answers before the gate (decision 19.1): an agent
+    // that could add a sender could route someone else's messages past its own allowFrom.
+    const CLAIM =
+        "whose messages your embedder answers before you see them is not yours to decide. A person sets a channel's claim list"
+    if (key.startsWith("channels") && key.split(".").includes("claim")) return CLAIM
+    if (key === "channels" && containsKey(value, "claim")) return CLAIM
     // `server` is not settable as a whole — only `enabled` and `port` — but the floor names the two
     // fields rather than relying on that, so moving one into a settable parent later cannot open it.
     if (key === "server.host" || key === "server.tokenenv") return SERVER_REACH
@@ -401,7 +407,7 @@ export function configReadHandler(options: ConfigOptions): ToolHandler {
             ...contextFiles(doc),
             "Anything not on this list is not settable from a conversation. A change takes effect when the agent next starts, not in the current conversation.",
             "",
-            "Some edits are refused whatever the rules say. Removing a check: replacing tools.policy.deny, or setting tools.untrusted.onMutate to allow. Deciding reach: a writeRoots list anywhere, the system provider's env, confineReads or confine, any provider's baseUrl or personal flag, a channel's allowFrom, and server.host or server.tokenEnv. Enabling a capability is what a person asks you for; where you may write, who may talk to you, and what address you listen on are theirs — name what you need and why, and let them add it.",
+            "Some edits are refused whatever the rules say. Removing a check: replacing tools.policy.deny, or setting tools.untrusted.onMutate to allow. Deciding reach: a writeRoots list anywhere, the system provider's env, confineReads or confine, any provider's baseUrl or personal flag, a channel's allowFrom or claim, and server.host or server.tokenEnv. Enabling a capability is what a person asks you for; where you may write, who may talk to you, and what address you listen on are theirs — name what you need and why, and let them add it.",
             "",
             // Hidden (pilot.15): pointing at the raw file would point past the redaction above.
             ...(hidden(doc)

@@ -31,6 +31,11 @@ export interface InboxOptions {
     readonly channelType: string
     /** Absent or empty permits nobody; containing `"*"` permits anyone. */
     readonly allowFrom?: readonly string[]
+    /**
+     * Senders whose messages are offered to the embedder's `channel.claim` hook before `allowFrom`
+     * is asked. Matched exactly like `allowFrom`. Absent or empty claims nobody.
+     */
+    readonly claim?: readonly string[]
     /** How many recent provider message ids to remember. See `Inbox` for why this is bounded. */
     readonly dedupeWindow?: number
 }
@@ -53,6 +58,7 @@ export class Inbox {
     readonly channelType: string
 
     readonly #allowFrom: readonly string[] | undefined
+    readonly #claim: readonly string[] | undefined
     readonly #seen = new Set<string>()
     readonly #window: number
 
@@ -60,16 +66,37 @@ export class Inbox {
         this.channelId = options.channelId
         this.channelType = options.channelType
         this.#allowFrom = options.allowFrom
+        this.#claim = options.claim
         this.#window = options.dedupeWindow ?? DEFAULT_DEDUPE_WINDOW
     }
 
     accept(raw: RawInbound): InboundDecision {
-        const id = raw.providerMessageId
-        if (id !== undefined && id !== "") {
-            if (this.#seen.has(id)) return { kind: "duplicate", providerMessageId: id }
-            this.#remember(id)
-        }
+        return this.duplicate(raw) ?? this.authorise(raw)
+    }
 
+    /**
+     * Step 1 alone: the refusal when the provider replayed this message, else `undefined` — and the
+     * id is remembered, so call it once per message. Split from `authorise` because a claim runs
+     * between the two (decision 19.1): a replay must never reach the embedder twice, and a claimed
+     * sender is one `allowFrom` never sees.
+     */
+    duplicate(
+        raw: RawInbound,
+    ): Extract<InboundDecision, { readonly kind: "duplicate" }> | undefined {
+        const id = raw.providerMessageId
+        if (id === undefined || id === "") return undefined
+        if (this.#seen.has(id)) return { kind: "duplicate", providerMessageId: id }
+        this.#remember(id)
+        return undefined
+    }
+
+    /** Whether this sender's message is offered to the `channel.claim` hook first. */
+    claims(raw: RawInbound): boolean {
+        return isAllowed(raw, this.#claim)
+    }
+
+    /** Steps 2 and 3: `allowFrom`, then the session key. */
+    authorise(raw: RawInbound): InboundDecision {
         const sender = raw.senderHandle ?? raw.peerId
         if (!isAllowed(raw, this.#allowFrom)) {
             // The unconfigured case names the sender that was just refused, so the fix is a copy

@@ -53,7 +53,16 @@ type Document = NonNullable<ToolUseBlock["input"]>
 
 /** Families whose Bedrock models take `cachePoint` blocks. Anything else is sent none. */
 export function cachesPrompts(modelId: string): boolean {
-    return /(^|[./])anthropic\.claude|(^|[./])amazon\.nova/.test(modelId)
+    return /(^|[./])anthropic\.claude|(^|[./])amazon\.(nova|ergo)/.test(modelId)
+}
+
+/**
+ * Models that refuse a `cachePoint` in a message holding a tool result. Nova (pilot.13: "extraneous
+ * key [cachePoint] is not permitted") and Ergo ("Cache point cannot be inserted after the preceding
+ * content block for this model", decision 19.2). Claude takes one anywhere.
+ */
+export function refusesToolResultCachePoint(modelId: string): boolean {
+    return /(^|[./])amazon\.(nova|ergo)/.test(modelId)
 }
 
 /** Anthropic models on Bedrock take extended thinking through `additionalModelRequestFields`. */
@@ -160,7 +169,7 @@ export function converseInput(
     // Nova refuses a cachePoint in any message carrying a tool result (see the tail below). The
     // history's breakpoints can land on one — an observation, or a turn's input merged into it — so
     // the rule covers them too. Claude takes the point anywhere.
-    const nova = /(^|[./])amazon\.nova/.test(request.model)
+    const nova = refusesToolResultCachePoint(request.model)
     const holdsToolResult = (blocks: readonly ContentBlock[] | undefined) =>
         (blocks ?? []).some((block) => block.toolResult !== undefined)
     let leading = true
@@ -203,7 +212,7 @@ export function converseInput(
     // the tail of a turn's first call.
     const tail = messages.at(-1)
     const novaToolResult =
-        /(^|[./])amazon\.nova/.test(request.model) &&
+        refusesToolResultCachePoint(request.model) &&
         (tail?.content ?? []).some((block) => block.toolResult !== undefined)
     if (
         caching &&

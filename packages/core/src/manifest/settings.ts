@@ -308,6 +308,12 @@ export const SETTINGS: readonly Setting[] = [
         via: "config allow",
     },
     {
+        path: "channels[].claim",
+        means: "senders whose messages a webhook listing the channel.claim hook answers before allowFrom and the turn. Matched like allowFrom",
+        agentListed: false,
+        via: "PATCH /v1/agents/:id/config with the whole channels list",
+    },
+    {
         path: "server.host",
         means: "the address the HTTP API binds. 127.0.0.1 is local only; anything else is reachable from the network",
         agentListed: false,

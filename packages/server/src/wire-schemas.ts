@@ -678,7 +678,7 @@ export const WebhookBody = z.object({
     }),
     types: refuse(z.array(z.string()).min(1), {
         code: "webhook_types_required",
-        hint: 'Send { "types": ["turn.end", "approval.requested"] }. Any event type except model.chunk; the wire spec lists them.',
+        hint: 'Send { "types": ["turn.end", "approval.requested"] }. Any event type except model.chunk, or the channel.claim hook; the wire spec lists them.',
         description: "The event types to deliver. `model.chunk` is not deliverable.",
     }),
     agents: refuse(z.array(z.string()).min(1).optional(), {

@@ -223,6 +223,9 @@ async function failure(response: Response, what: string, field: string): Promise
  * speaks them — OpenAI, Groq, a gateway fronting Deepgram or a local Whisper server. Speech takes
  * `options.voice` (default `alloy`) and asks for `opus`, which OpenAI answers as Ogg/Opus.
  */
+/** What OpenAI's gpt-image models take as `quality`. */
+const IMAGE_QUALITIES: readonly string[] = ["low", "medium", "high", "auto"]
+
 export const OPENAI_MEDIA_PROVIDER: MediaProviderFactory = {
     create(context) {
         const { config, field } = context
@@ -239,6 +242,17 @@ export const OPENAI_MEDIA_PROVIDER: MediaProviderFactory = {
         }
         const doFetch = context.fetch ?? ((input, init) => fetch(input, init))
         const authorization = `Bearer ${key}`
+        // gpt-image's `quality` (decision 19.4): passed through when set, refused at load when it is
+        // not one OpenAI takes, so a typo fails the manifest rather than every image request.
+        const quality = ((config.options ?? {}) as { quality?: unknown }).quality
+        if (quality !== undefined && !IMAGE_QUALITIES.includes(String(quality))) {
+            throw new ConfigError({
+                code: "media_option_invalid",
+                message: `${field}.options.quality is "${String(quality)}", which the image endpoint does not take.`,
+                hint: `Use one of ${IMAGE_QUALITIES.join(", ")}, or leave it out for the endpoint's default.`,
+                field: `${field}.options.quality`,
+            })
+        }
         return {
             async transcribe(audio, signal) {
                 const form = new FormData()
@@ -290,6 +304,8 @@ export const OPENAI_MEDIA_PROVIDER: MediaProviderFactory = {
                         prompt: request.prompt,
                         size: request.size,
                         n: 1,
+                        // Never `response_format`: gpt-image models refuse it and answer b64_json.
+                        ...(quality === undefined ? {} : { quality: String(quality) }),
                     }),
                     signal,
                 })

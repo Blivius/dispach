@@ -29,7 +29,7 @@ import type {
     WebhookDelivery,
     WebhookOutcome,
 } from "../channels/channel.ts"
-import { Inbox } from "../channels/inbox.ts"
+import { type InboundDecision, Inbox } from "../channels/inbox.ts"
 import { Outbox } from "../channels/outbox.ts"
 import { type ErrorDetail, GovernorError, imageRefused, isHarnessError } from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
@@ -38,6 +38,7 @@ import type { EnvSource } from "../manifest/env.ts"
 import { imageFromBytes, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "../media/image-input.ts"
 import type { ImageInput } from "../model/provider.ts"
 import type { DeliveryAttachment, OutboxStore } from "../store/store.ts"
+import type { ChannelClaimData, ChannelClaimOutcome } from "../webhooks/webhooks.ts"
 import type { Agent } from "./agent.ts"
 
 /**
@@ -67,6 +68,11 @@ const PHOTO_FETCH_MS = 30_000
 export interface ChannelHubOptions {
     readonly bus: EventBus
     readonly outboxStore: OutboxStore
+    /**
+     * The embedder's `channel.claim` hook (decision 19.1), asked before `allowFrom` for a sender on a
+     * channel's `claim` list. The webhook dispatcher's `claim` in a runtime; absent claims nothing.
+     */
+    readonly claim?: (agentId: string, data: ChannelClaimData) => Promise<ChannelClaimOutcome>
     /** How long a delivery may sit unsent before the poll loop notices. */
     readonly pollIntervalMs?: number
 }
@@ -95,6 +101,7 @@ interface Bound {
 export class ChannelHub {
     readonly #bus: EventBus
     readonly #outboxStore: OutboxStore
+    readonly #claim: ChannelHubOptions["claim"]
     readonly #pollIntervalMs: number | undefined
     readonly #agents = new Map<string, Bound>()
     /** One promise chain per session key. See the file comment. */
@@ -105,6 +112,7 @@ export class ChannelHub {
     constructor(options: ChannelHubOptions) {
         this.#bus = options.bus
         this.#outboxStore = options.outboxStore
+        this.#claim = options.claim
         this.#pollIntervalMs = options.pollIntervalMs
     }
 
@@ -148,6 +156,7 @@ export class ChannelHub {
                         const merged = [...listed, ...vouched]
                         return merged.length === 0 ? {} : { allowFrom: merged }
                     })(),
+                    ...(binding.claim === undefined ? {} : { claim: binding.claim }),
                 }),
             )
         }
@@ -500,39 +509,135 @@ export class ChannelHub {
         const inbox = bound.inboxes.get(transport.id)
         if (inbox === undefined) return
 
-        const decision = inbox.accept(raw)
-        if (decision.kind !== "accept") {
-            this.#bus.emit(
-                "agent.channel.rejected",
-                {
-                    channelId: transport.id,
-                    reason: decision.kind === "duplicate" ? "duplicate" : "denied",
-                    sender:
-                        decision.kind === "duplicate"
-                            ? (raw.senderHandle ?? raw.peerId)
-                            : decision.sender,
-                    detail:
-                        decision.kind === "duplicate"
-                            ? `Provider message ${decision.providerMessageId} was already handled.`
-                            : decision.reason,
-                },
-                { agentId },
-            )
+        // Dedupe first and outside the queue: a provider replay must never reach the claim hook, a
+        // turn or the queue a second time.
+        const duplicate = inbox.duplicate(raw)
+        if (duplicate !== undefined) {
+            this.#reject(agentId, transport, raw, duplicate)
             return
         }
 
-        const message = decision.message
         // One chain per session: a second message waits for the first turn rather than racing it
-        // through the same history.
-        const key = `${agentId}␟${message.sessionKey}`
+        // through the same history. The claim runs inside it, so a "Done" and the message after it
+        // reach the hook and the agent in the order they were sent.
+        const key = `${agentId}␟${inbox.normalise(raw).sessionKey}`
         const previous = this.#queues.get(key) ?? Promise.resolve()
-        const next = previous.catch(() => {}).then(() => this.#runTurn(bound, transport, message))
+        const next = previous.catch(() => {}).then(() => this.#admit(bound, transport, inbox, raw))
         this.#queues.set(key, next)
         // Cleared only if nothing else has queued behind it, so the map does not grow per session.
         void next.finally(() => {
             if (this.#queues.get(key) === next) this.#queues.delete(key)
         })
         await next
+    }
+
+    /** Claim, then `allowFrom`, then the turn: the order decision 19.1 sets. */
+    async #admit(bound: Bound, transport: ChannelTransport, inbox: Inbox, raw: RawInbound) {
+        if (await this.#claimed(bound, transport, inbox, raw)) return
+        const decision = inbox.authorise(raw)
+        if (decision.kind !== "accept") {
+            this.#reject(bound.agent.id, transport, raw, decision)
+            return
+        }
+        await this.#runTurn(bound, transport, decision.message)
+    }
+
+    #reject(
+        agentId: string,
+        transport: ChannelTransport,
+        raw: RawInbound,
+        decision: Exclude<InboundDecision, { kind: "accept" }>,
+    ): void {
+        this.#bus.emit(
+            "agent.channel.rejected",
+            {
+                channelId: transport.id,
+                reason: decision.kind === "duplicate" ? "duplicate" : "denied",
+                sender:
+                    decision.kind === "duplicate"
+                        ? (raw.senderHandle ?? raw.peerId)
+                        : decision.sender,
+                detail:
+                    decision.kind === "duplicate"
+                        ? `Provider message ${decision.providerMessageId} was already handled.`
+                        : decision.reason,
+            },
+            { agentId },
+        )
+    }
+
+    /**
+     * Offer the message to the embedder's `channel.claim` hook when its sender is on the channel's
+     * `claim` list. True when the hook handled it: no turn runs and `allowFrom` is not asked, the
+     * message (and the hook's reply, which goes out through the outbox) is written into the
+     * session's history so a later turn there sees it. Any failure is reported and passes.
+     */
+    async #claimed(
+        bound: Bound,
+        transport: ChannelTransport,
+        inbox: Inbox,
+        raw: RawInbound,
+    ): Promise<boolean> {
+        const text = raw.text.trim()
+        if (
+            this.#claim === undefined ||
+            text === "" ||
+            raw.audio !== undefined ||
+            raw.senderKind === "agent" ||
+            !inbox.claims(raw)
+        ) {
+            return false
+        }
+        const agentId = bound.agent.id
+        const message = inbox.normalise(raw)
+        const outcome = await this.#claim(agentId, {
+            channelId: transport.id,
+            channelType: transport.type,
+            peerId: raw.peerId,
+            sessionKey: message.sessionKey,
+            text,
+            ...(raw.senderId === undefined ? {} : { senderId: raw.senderId }),
+            ...(raw.senderHandle === undefined ? {} : { senderHandle: raw.senderHandle }),
+            ...(raw.senderName === undefined ? {} : { senderName: raw.senderName }),
+            ...(raw.providerMessageId === undefined
+                ? {}
+                : { providerMessageId: raw.providerMessageId }),
+            ...(raw.group === true ? { group: true } : {}),
+        })
+        if (outcome.kind === "failed") {
+            this.#bus.emit(
+                "agent.channel.error",
+                { ...outcome.detail, channelId: transport.id },
+                { agentId },
+            )
+        }
+        if (outcome.kind !== "handled") return false
+
+        const sender = raw.senderHandle ?? raw.peerId
+        this.#bus.emit("agent.channel.claimed", { channelId: transport.id, sender }, { agentId })
+        await bound.agent.observe(raw.text, {
+            sessionKey: message.sessionKey,
+            from: {
+                id: `${transport.type}:${raw.senderId ?? raw.peerId}`,
+                kind: "user",
+                ...(raw.senderName === undefined ? {} : { name: raw.senderName }),
+            },
+        })
+        if (outcome.reply === undefined) return true
+        await bound.agent.recordDelivered(outcome.reply, { sessionKey: message.sessionKey })
+        await bound.outbox.enqueue({
+            agentId,
+            sessionKey: message.sessionKey,
+            channelId: transport.id,
+            recipient: raw.peerId,
+            text: outcome.reply,
+            // The hook answered this one message: keyed by it, so a replay that slipped past the
+            // dedupe window cannot send the acknowledgement twice.
+            key: `claim:${raw.providerMessageId ?? message.sessionKey}:${raw.receivedAt}`,
+            ...(raw.thread === undefined ? {} : { thread: raw.thread }),
+        })
+        await bound.outbox.drain(agentId)
+        return true
     }
 
     async #runTurn(
@@ -561,14 +666,31 @@ export class ChannelHub {
             }
             images = seen
         }
+        // The channel's own model role, when its manifest entry names one (pilot.14). Read from
+        // the agent each time, never captured at registration.
+        const role = bound.agent.manifest.channels?.find((entry) => entry.id === transport.id)?.role
+        // A blind role reads photos through `model.vision` (decision 19.3), here rather than inside
+        // `send` so a failure gets the same reply a blind agent always gave the sender.
+        if (images.length > 0 && bound.agent.readsImagesThroughVision(role)) {
+            try {
+                input = `${await bound.agent.describeImages(images, { sessionKey: message.sessionKey })}\n\n${input}`
+                images = []
+            } catch (cause) {
+                await this.#unanswered(bound, transport, message, {
+                    key: "unseen",
+                    reply: "I can't see photos here yet. Could you describe it in words instead?",
+                    code: "model_no_vision",
+                    what: "A photo",
+                    failed: "was not read",
+                    cause,
+                })
+                stopTyping()
+                return
+            }
+        }
 
         try {
             const senderId = `${message.channelType}:${message.senderId ?? message.peerId}`
-            // The channel's own model role, when its manifest entry names one (pilot.14). Read from
-            // the agent each time, never captured at registration.
-            const role = bound.agent.manifest.channels?.find(
-                (entry) => entry.id === transport.id,
-            )?.role
             // In a group the model hears several people in one history, so each message says who.
             if (message.group === true) {
                 input = `${message.senderName ?? message.senderHandle ?? message.senderId ?? "Someone"}: ${input}`

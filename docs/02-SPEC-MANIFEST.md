@@ -162,6 +162,11 @@ the default role for a sub-agent (see `subagents`). Beyond those, any key under 
 role** a schedule may name with `role:` (as may a channel, a sub-agent or an API message). A role
 nothing references is warned about, because that is also what a misspelled `compactor` looks like.
 
+`vision`, when declared and its model reads images, reads them for a role that cannot (decision 19.3):
+an image sent to a blind role, through the API or a channel, is described by `vision` (one call per
+image, each with its own `model.result`) and the turn runs on text with `[Image <n>: …]` in front of
+the input. Without it, or if a description fails, the message is refused as before (`model_no_vision`).
+
 `compactor` writes the compaction digests. `selector` is accepted and not yet used: it was reserved for a
 cheap tool-selection model, and nothing in this release calls it unless a schedule, channel or
 sub-agent names it with `role:`, as it would any custom role.
@@ -495,6 +500,7 @@ put the security fields out of reach; and these edits are refused whatever the p
 | the system provider's `env`, by path or nested inside a `tools.providers` value | what a command can see of the environment is containment; an agent that could set `inherit` back could hand its shell every secret the scrub keeps out |
 | `skills.trusted`, by path or nested inside a `skills` value | which skills may run code is the person's; an agent that could add a name could make any skill it was handed run its scripts |
 | any `allowFrom`, by path or nested inside a `channels` value | it is the inbound gate; an agent that could widen it could be talked into widening it by the message it is reading |
+| any `claim`, by path or nested inside a `channels` value | it routes a sender's messages to the embedder before the gate; an agent that could add one could send someone else's messages past its own `allowFrom` |
 | `server.host` and `server.tokenEnv`, by path or nested inside a `server` value | where the API listens and what authenticates it are the person's; enabling it on `127.0.0.1` is settable |
 | replacing `tools.policy.deny` | its only purpose is removing a restriction someone set deliberately |
 | `tools.untrusted.onMutate: allow` | it turns off the check on outside content driving a write |
@@ -853,6 +859,7 @@ Common fields; type-specific fields are validated by the channel's own schema.
 | `type` | Registered channel type. **A type nothing supplies is a warning, not a load failure** (0.1.3): the channel is reported broken on every surface and the agent starts, because nothing about taking a turn depends on a channel. The same is true of a factory that refuses (a `tokenEnv` naming an unset variable), which used to make the whole agent unstartable. |
 | `id` | Unique within the agent. Used in session keys and delivery targets. |
 | `allowFrom` | Inbound allowlist. `["*"]` permits anyone. **Inbound only**: it has no effect on outbound delivery. |
+| `claim` | Senders whose messages are offered first to the embedder's `channel.claim` webhook hook (decision 19.1), matched like `allowFrom`; `["*"]` offers everyone's. Asked after the duplicate check and **before** `allowFrom`, for a text message with no voice note from a person. The hook answers `handled` (no turn, `allowFrom` not asked, the message and any reply written into the session) or `pass` (`allowFrom` and the turn as before); no answer within `<PREFIX>CLAIM_TIMEOUT_MS` (default 5000) is a `pass` with `agent.channel.error` `channel_claim_failed`. Nothing is asked unless a webhook subscription in the agent's scope lists `channel.claim`. A person's field: `config_set` refuses it. |
 | `enabled` | Default true. |
 | `role` | **Experimental since 0.2.0**; it may change in a minor release. A model role declared under `model:` that this channel's turns run on, e.g. WhatsApp on a cheaper role than the web chat. Absent is `main`. A role that is not declared refuses the manifest, in `validate`, at load and in a `config_set` edit, rather than falling back. An API turn picks a role per message with `POST …/messages {role}`. |
 
@@ -1011,7 +1018,9 @@ images to another. `aws` takes `options: {region, profile?, languageCode?, sampl
 engine?}` and the default AWS credential chain. Transcribe streaming reads OGG/Opus (Telegram,
 WhatsApp) and FLAC as they are; anything else, Slack's WebM clips and Teams' M4A memos among them, is
 decoded to 16 kHz PCM by `ffmpeg` first, which the image carries. Without `ffmpeg` on the
-PATH those notes are refused with a hint naming it. `openai` takes every format directly.
+PATH those notes are refused with a hint naming it. `openai` takes every format directly. For an
+image, `openai` takes `options.quality` (`low`, `medium`, `high` or `auto`, passed to gpt-image models;
+anything else refuses the load) and never sends `response_format`, which gpt-image models refuse.
 
 **A spoken reply** (`speech`) follows the text reply to a turn that began as a voice note,
 and only such a turn: a typed message is never answered in audio. The text is delivered first, so

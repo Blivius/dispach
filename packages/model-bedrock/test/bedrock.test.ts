@@ -249,6 +249,16 @@ describe("request mapping", () => {
             })
         })
 
+        test("Ergo: effort as reasoning.effort, none omitted, never a temperature (decision 19.2)", () => {
+            // Probed on Converse 2026-12-04: `none` and `temperature` are each a 400.
+            const ERGO = "global.amazon.ergo-1.0"
+            expect(fields(ERGO, "medium").additionalModelRequestFields).toEqual({
+                reasoning: { effort: "medium" },
+            })
+            expect(fields(ERGO, "none").additionalModelRequestFields).toBeUndefined()
+            expect(fields(ERGO, undefined, 0.3).inferenceConfig).toBeUndefined()
+        })
+
         test("what cannot be honoured is said at load", () => {
             const codes = (id: string, extra: Record<string, unknown>) =>
                 roleWarnings({ id, api: "bedrock-converse", ...extra }, "model.main").map(
@@ -353,6 +363,10 @@ describe("request mapping", () => {
         expect(JSON.stringify(step(MODEL).messages?.at(-1)?.content?.at(-1))).toBe(
             JSON.stringify({ cachePoint: { type: "default" } }),
         )
+        // Ergo refuses it the same way (decision 19.2) and caches otherwise.
+        const ergo = JSON.stringify(step("global.amazon.ergo-1.0").messages)
+        expect(ergo).toContain("toolResult")
+        expect(ergo).not.toContain("cachePoint")
         // A Nova turn's first call still gets its tail point.
         expect(
             JSON.stringify(

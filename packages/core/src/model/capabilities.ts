@@ -366,6 +366,29 @@ export const CAPABILITY_REGISTRY: readonly CapabilityEntry[] = [
         capabilities: { ...NOVA_BASE, contextWindow: 300_000, vision: true },
     },
 
+    // ── Amazon Ergo, on Bedrock only (global and US cross-region profiles) ──────────────────
+    //
+    // Probed on Converse, eu-west-2, 2026-12-04 (decision 19.2): reasoning is always on and arrives
+    // only as `reasoningContent.redactedContent`, which must go back with the tool result — so
+    // `thinking: anthropic`, the replay protocol, though the request side is OpenAI's
+    // `reasoning.effort` (`thinkingStyle`). `none` and `temperature` are each a 400. A cache point
+    // in the system prompt caches (1,292 written, then read on step 2); one in a message holding a
+    // tool result is refused, as Nova's is. Text in only. Window and output from the model card.
+    {
+        pattern: "ergo*",
+        capabilities: {
+            vision: false,
+            nativeTools: true,
+            strictSchema: false,
+            thinking: "anthropic",
+            promptCache: "none",
+            parallelToolCalls: false,
+            contextWindow: 1_000_000,
+            maxOutput: 131_072,
+        },
+        note: "Reasoning cannot be turned off, and temperature is refused. Text input only: give it a model.vision role to read images.",
+    },
+
     // ── Google, via its OpenAI-compatible endpoint ─────────────────────────────────────────
     {
         pattern: "gemini*",

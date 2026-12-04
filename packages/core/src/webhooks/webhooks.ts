@@ -29,7 +29,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import { lookup as dnsLookup } from "node:dns/promises"
 import { BRAND } from "../brand.ts"
-import { HarnessError } from "../errors.ts"
+import { type ErrorDetail, HarnessError } from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
 import type { AnyEvent } from "../events/types.ts"
 import type { FetchLike } from "../model/provider.ts"
@@ -264,12 +264,59 @@ export function webhookHears(subscription: WebhookSubscription, event: AnyEvent)
     return inScope(subscription.scope, event)
 }
 
-function inScope(scope: WebhookScope | undefined, event: AnyEvent): boolean {
+function inScope(
+    scope: WebhookScope | undefined,
+    event: { readonly agentId?: string; readonly sessionKey?: string },
+): boolean {
     if (scope?.agents !== undefined && !scope.agents.includes(event.agentId ?? "")) return false
     if (scope?.sessionPrefix !== undefined) {
         return (event.sessionKey ?? "").startsWith(scope.sessionPrefix)
     }
     return true
+}
+
+// ─── hooks: called, never queued ──────────────────────────────────────────────────────────
+
+/**
+ * Names a subscription may list in `types` beside event types. A hook is a synchronous request whose
+ * answer the runtime acts on, not a notification: it is never enqueued, never retried, and a hook that
+ * does not answer in time is treated as the safe default (decision 19.1).
+ */
+export const CHANNEL_CLAIM_HOOK = "channel.claim"
+export const WEBHOOK_HOOKS: readonly string[] = [CHANNEL_CLAIM_HOOK]
+
+/** What `channel.claim` is told about an inbound message. Never the audio or the images. */
+export interface ChannelClaimData {
+    readonly channelId: string
+    readonly channelType: string
+    readonly peerId: string
+    readonly sessionKey: string
+    readonly text: string
+    readonly senderId?: string
+    readonly senderHandle?: string
+    readonly senderName?: string
+    readonly providerMessageId?: string
+    readonly group?: boolean
+}
+
+/**
+ * `none`: no subscription in scope lists the hook, so nothing was asked. `failed`: one was asked and
+ * gave no usable answer — the caller reports it and carries on as `pass`.
+ */
+export type ChannelClaimOutcome =
+    | { readonly kind: "none" }
+    | { readonly kind: "handled"; readonly reply?: string }
+    | { readonly kind: "pass" }
+    | { readonly kind: "failed"; readonly detail: ErrorDetail }
+
+const DEFAULT_CLAIM_TIMEOUT_MS = 5_000
+
+function claimFailed(url: string, why: string): ErrorDetail {
+    return {
+        code: "channel_claim_failed",
+        message: `The channel.claim hook at ${url} gave no usable answer (${why}), so the message went on to allowFrom and a turn as if it had passed.`,
+        hint: 'Answer within the claim timeout with a 2xx and {"action":"handled","reply":"…"} or {"action":"pass"}. Check the receiver is up and reachable from the runtime.',
+    }
 }
 
 // ─── the dispatcher ───────────────────────────────────────────────────────────────────────
@@ -295,6 +342,8 @@ export interface WebhookDispatcherOptions {
     readonly backoffMs?: readonly number[]
     readonly pollIntervalMs?: number
     readonly timeoutMs?: number
+    /** How long a `channel.claim` hook may take before the message passes. */
+    readonly claimTimeoutMs?: number
     readonly userAgent: string
 }
 
@@ -370,6 +419,87 @@ export class WebhookDispatcher {
         const due = await this.#options.store.claimDue(this.#options.agents(), this.#iso(), BATCH)
         await Promise.all(due.map((row) => this.#attempt(row)))
         return due.length
+    }
+
+    /**
+     * Offer an inbound message to the oldest subscription in scope that lists `channel.claim`, signed
+     * like a delivery, and read its answer. Never throws: anything other than a clean answer is
+     * `failed`, which the caller treats as `pass` — a receiver that is down must never swallow
+     * messages (decision 19.1).
+     */
+    async claim(agentId: string, data: ChannelClaimData): Promise<ChannelClaimOutcome> {
+        const subscription = this.#subscriptions
+            .filter(
+                (candidate) =>
+                    candidate.types.includes(CHANNEL_CLAIM_HOOK) &&
+                    inScope(candidate.scope, { agentId, sessionKey: data.sessionKey }),
+            )
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]
+        if (subscription === undefined) return { kind: "none" }
+        const failed = (why: string): ChannelClaimOutcome => ({
+            kind: "failed",
+            detail: claimFailed(subscription.url, why),
+        })
+        const controller = new AbortController()
+        const timer = setTimeout(
+            () => controller.abort(),
+            this.#options.claimTimeoutMs ?? DEFAULT_CLAIM_TIMEOUT_MS,
+        )
+        try {
+            const secret = await this.#options.store.secretOf(subscription.subscriptionId)
+            if (secret === undefined) return failed("the subscription has no secret")
+            await checkWebhookTarget(subscription.url, {
+                allow: this.#options.allow,
+                ...(this.#options.lookup === undefined ? {} : { lookup: this.#options.lookup }),
+            })
+            const body = JSON.stringify({
+                type: CHANNEL_CLAIM_HOOK,
+                v: 1,
+                agentId,
+                at: this.#iso(),
+                data,
+            })
+            // Derived like a delivery's, so a provider replay the dedupe window missed carries the
+            // same id and the receiver's own dedupe catches it.
+            const id = `msg_${createHash("sha256")
+                .update(
+                    `${subscription.subscriptionId}\n${CHANNEL_CLAIM_HOOK}\n${data.channelId}\n${data.providerMessageId ?? body}`,
+                )
+                .digest("hex")
+                .slice(0, 32)}`
+            const timestamp = Math.floor(this.#now() / 1000)
+            const response = await this.#options.fetch(subscription.url, {
+                method: "POST",
+                redirect: "manual",
+                signal: controller.signal,
+                headers: {
+                    "content-type": "application/json",
+                    "user-agent": this.#options.userAgent,
+                    "webhook-id": id,
+                    "webhook-timestamp": String(timestamp),
+                    "webhook-signature": signWebhook({ secret, id, timestamp, body }),
+                },
+                body,
+            })
+            if (response.status < 200 || response.status >= 300) {
+                await response.body?.cancel()
+                return failed(`HTTP ${response.status}`)
+            }
+            const answer: unknown = await response.json()
+            const record =
+                typeof answer === "object" && answer !== null
+                    ? (answer as Record<string, unknown>)
+                    : {}
+            if (record.action === "pass") return { kind: "pass" }
+            if (record.action !== "handled") return failed("no action of handled or pass")
+            return typeof record.reply === "string" && record.reply.trim() !== ""
+                ? { kind: "handled", reply: record.reply }
+                : { kind: "handled" }
+        } catch (error) {
+            return failed(controller.signal.aborted ? "timed out" : messageOf(error))
+        } finally {
+            clearTimeout(timer)
+        }
     }
 
     #enqueue(event: AnyEvent): void {

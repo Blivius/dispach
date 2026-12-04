@@ -250,6 +250,44 @@ describe("the openai media provider", () => {
         expect(spoken?.bytes.byteLength).toBe(3)
     })
 
+    test("gpt-image: quality and size pass through, no response_format, b64 read (decision 19.4)", async () => {
+        const bodies: Record<string, unknown>[] = []
+        const image = (options: Record<string, unknown>) =>
+            OPENAI_MEDIA_PROVIDER.create({
+                field: "media.image",
+                config: {
+                    provider: "openai",
+                    model: "gpt-image-2.6",
+                    timeoutMs: 1000,
+                    size: "1024x1024",
+                    options,
+                },
+                options,
+                env: { OPENAI_API_KEY: "sk-test" },
+                fetch: async (_url, init) => {
+                    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+                    return Response.json({
+                        data: [{ b64_json: Buffer.from(PNG).toString("base64") }],
+                    })
+                },
+            })
+        const made = await image({ quality: "medium" }).generateImage?.(
+            { prompt: "a lighthouse", size: "1024x1024" },
+            new AbortController().signal,
+        )
+        expect(bodies[0]).toEqual({
+            model: "gpt-image-2.6",
+            prompt: "a lighthouse",
+            size: "1024x1024",
+            n: 1,
+            quality: "medium",
+        })
+        expect(made?.bytes).toEqual(Buffer.from(PNG))
+        expect((await refusal(async () => image({ quality: "ultra" }))).code).toBe(
+            "media_option_invalid",
+        )
+    })
+
     test("a missing key, an unknown provider and a provider that cannot do the job are refused at load", async () => {
         const manifest = (media: object) => ({ media }) as Parameters<typeof resolveMedia>[0]
         expect(

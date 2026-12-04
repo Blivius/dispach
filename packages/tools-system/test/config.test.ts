@@ -577,6 +577,21 @@ test("allowFrom hidden inside a channels write is refused too", async () => {
     ).rejects.toThrow(/not yours to decide/)
 })
 
+test("claim is refused, by path and inside a channels write", async () => {
+    // A claim routes a sender's messages to the embedder before allowFrom (decision 19.1): an agent
+    // that could add one could route someone else's messages past its own gate.
+    const { set } = fixture()
+    await expect(
+        set({ path: "channels[0].claim", value: '["*"]' }, toolContext({})),
+    ).rejects.toThrow(/not yours to decide/)
+    await expect(
+        set(
+            { path: "channels", value: '[{"type":"telegram","id":"tg","claim":["*"]}]' },
+            toolContext({}),
+        ),
+    ).rejects.toThrow(/not yours to decide/)
+})
+
 test("the agent may enable the API on loopback but not move it", async () => {
     const { set, file } = fixture()
     await set({ path: "server.enabled", value: "true" }, toolContext({}))

@@ -878,6 +878,14 @@ export const ChannelSchema = z
             description:
                 "Who may message the agent on this channel, in the channel's own sender format; `*` permits anyone. Absent or empty permits nobody. Inbound only: it has no effect on delivery.",
         }),
+        /**
+         * Senders whose messages go to the embedder's `channel.claim` webhook hook before `allowFrom`
+         * is asked (decision 19.1). A person's field, floored like `allowFrom`.
+         */
+        claim: z.array(z.string().min(1)).optional().meta({
+            description:
+                "Senders whose messages are offered first to a webhook subscription listing the `channel.claim` hook, matched like `allowFrom`; `*` offers everyone's. The hook answers handled (no turn) or pass (allowFrom and the turn as usual). Absent or empty offers nobody's.",
+        }),
         enabled: z.boolean().default(true).meta({
             description: "Whether the channel is started. A disabled channel is never constructed.",
         }),

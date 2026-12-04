@@ -792,6 +792,8 @@ export function validateSchedules(
 
     // A child's role is a reference too, and `subagent` is the one its children use by default.
     for (const child of manifest.subagents ?? []) referencedRoles.add(child.model ?? "subagent")
+    // `vision` is read by the runtime whenever a blind role is sent an image (decision 19.3).
+    referencedRoles.add("vision")
 
     for (const name of customRoleNames(manifest.model)) {
         if (referencedRoles.has(name)) continue
