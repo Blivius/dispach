@@ -397,6 +397,67 @@ describe("request mapping", () => {
         expect(input.messages?.[3]?.content?.at(-1)).toEqual({ cachePoint: { type: "default" } })
     })
 
+    test("Ergo: no cache point on an assistant message; it moves to the next user message", () => {
+        const ergo = "global.amazon.ergo-1.0"
+        const request: ChatRequest = {
+            model: ergo,
+            messages: [
+                { role: "system", content: "soul and tools", cacheBreakpoint: true },
+                { role: "user", content: "list my projects" },
+                { role: "assistant", content: "apollo and gemini", cacheBreakpoint: true },
+                { role: "user", content: "which is late?" },
+                { role: "assistant", content: "gemini", cacheBreakpoint: true },
+                { role: "user", content: "and the other?", turnInput: true },
+            ],
+        }
+        const input = converseInput(request, { ...CONFIG, id: ergo })
+        const messages = input.messages ?? []
+        for (const message of messages.filter((m) => m.role === "assistant")) {
+            expect((message.content ?? []).some((block) => block.cachePoint !== undefined)).toBe(
+                false,
+            )
+        }
+        // Each reply's mark is on the user message after it; the last one is also the rolling tail.
+        expect(messages[2]?.content?.at(-1)).toEqual({ cachePoint: { type: "default" } })
+        expect(messages[4]?.content?.at(-1)).toEqual({ cachePoint: { type: "default" } })
+        expect(input.system?.at(-1)).toEqual({ cachePoint: { type: "default" } })
+        expect(JSON.stringify(input).split('"cachePoint"').length - 1).toBe(3)
+        // Claude keeps its marks where they were.
+        const claude = converseInput({ ...request, model: MODEL }, CONFIG).messages ?? []
+        expect(claude[1]?.content?.at(-1)).toEqual({ cachePoint: { type: "default" } })
+    })
+
+    test("Ergo: a moved mark skips a user message holding a tool result", () => {
+        const ergo = "global.amazon.ergo-1.0"
+        const request: ChatRequest = {
+            model: ergo,
+            messages: [
+                { role: "user", content: "list my projects" },
+                {
+                    role: "assistant",
+                    content: "",
+                    origin: "call",
+                    toolCalls: [{ id: "t1", name: "list", arguments: "{}" }],
+                    cacheBreakpoint: true,
+                },
+                { role: "tool", content: "[a, b]", toolCallId: "t1" },
+                { role: "assistant", content: "two projects" },
+                { role: "user", content: "thanks", turnInput: true },
+            ],
+        }
+        const messages = converseInput(request, { ...CONFIG, id: ergo }).messages ?? []
+        for (const message of messages) {
+            const content = message.content ?? []
+            const point = content.some((block) => block.cachePoint !== undefined)
+            if (
+                message.role === "assistant" ||
+                content.some((block) => block.toolResult !== undefined)
+            )
+                expect(point).toBe(false)
+        }
+        expect(messages.at(-1)?.content?.at(-1)).toEqual({ cachePoint: { type: "default" } })
+    })
+
     test("Nova: a history mark on a tool result is not sent, nor one a tool result merges into", () => {
         const nova = "amazon.nova-lite-v1:0"
         const request: ChatRequest = {

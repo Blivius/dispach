@@ -65,6 +65,17 @@ export function refusesToolResultCachePoint(modelId: string): boolean {
     return /(^|[./])amazon\.(nova|ergo)/.test(modelId)
 }
 
+/**
+ * Models that refuse a `cachePoint` in an assistant message. Ergo ("This model doesn't support the
+ * cachePoint field for assistant messages", VelaCrew dev, 2026-12-04: every chat's second turn).
+ * The history's breakpoints sit on assistant replies, so for these one moves to the end of the next
+ * user message that holds no tool result: the cached prefix is the same reply plus that message, and
+ * the point lands in the same place every turn, so the next request reads it.
+ */
+export function refusesAssistantCachePoint(modelId: string): boolean {
+    return /(^|[./])amazon\.ergo/.test(modelId)
+}
+
 /** Anthropic models on Bedrock take extended thinking through `additionalModelRequestFields`. */
 export function thinksWithBudget(modelId: string): boolean {
     return thinkingStyle(modelId) === "budget"
@@ -172,6 +183,9 @@ export function converseInput(
     const nova = refusesToolResultCachePoint(request.model)
     const holdsToolResult = (blocks: readonly ContentBlock[] | undefined) =>
         (blocks ?? []).some((block) => block.toolResult !== undefined)
+    const noAssistantPoint = refusesAssistantCachePoint(request.model)
+    // An assistant breakpoint waiting for the next user message that may take it (Ergo).
+    let carried = false
     let leading = true
     for (const message of conversationOrder(request.messages)) {
         if (leading && message.role === "system") {
@@ -184,12 +198,19 @@ export function converseInput(
         if (content.length === 0) continue
         const last = messages.at(-1)
         const merging = last !== undefined && last.role === role
-        if (
+        const refusesHere =
+            (nova && (holdsToolResult(content) || (merging && holdsToolResult(last.content)))) ||
+            (noAssistantPoint && role === "assistant")
+        if (caching && (message.cacheBreakpoint === true || carried) && !refusesHere) {
+            content.push(CACHE_POINT)
+            carried = false
+        } else if (
             caching &&
             message.cacheBreakpoint === true &&
-            !(nova && (holdsToolResult(content) || (merging && holdsToolResult(last.content))))
+            noAssistantPoint &&
+            role === "assistant"
         ) {
-            content.push(CACHE_POINT)
+            carried = true
         }
         if (merging) {
             // A tool result arriving into a Nova message that already holds a point takes it out again.
