@@ -236,9 +236,12 @@ export {
 } from "./media/image-tool.ts"
 export {
     type AudioInput,
+    aspectOfSize,
     audioExtension,
     BUILT_IN_MEDIA_PROVIDERS,
     type GeneratedImage,
+    IMAGE_ASPECTS,
+    type ImageAspect,
     type ImageRequest,
     MediaError,
     type MediaProvider,
@@ -248,6 +251,7 @@ export {
     OPENAI_MEDIA_PROVIDER,
     type ResolvedMedia,
     resolveMedia,
+    sizeForAspect,
     type Transcript,
     withDeadline,
 } from "./media/provider.ts"

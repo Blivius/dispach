@@ -473,7 +473,7 @@ id: milo
 | `media.image.apiKeyEnv` | `string` |  | The NAME of the environment variable holding the provider's key, never the key itself. |
 | `media.image.options` | `map of any` |  | Provider-specific settings, checked by that provider (for `aws`: `region`, `languageCode`, `voiceId` and others). |
 | `media.image.timeoutMs` | `integer` | `120000` | Time limit in milliseconds for generating one image. |
-| `media.image.size` | `string` | `"1024x1024"` | Image size in pixels as `WIDTHxHEIGHT`, passed to the provider. |
+| `media.image.size` | `string` | `"1024x1024"` | Image size in pixels as `WIDTHxHEIGHT`: the default shape, used when `image_generate` is not asked for an `aspect`. |
 
 ## standIn
 

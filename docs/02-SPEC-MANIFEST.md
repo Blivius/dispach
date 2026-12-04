@@ -1007,9 +1007,9 @@ media:
     maxCharacters: 3000          # a longer reply becomes several notes, split at sentences
   image:                         # declaring it registers the image_generate tool
     provider: aws
-    model: amazon.nova-canvas-v1:0
+    model: amazon.nova-canvas-v1:0  # or stability.stable-image-ultra-v1:1 (us-west-2)
     options: { region: eu-west-1 }
-    size: 1024x1024
+    size: 1024x1024              # the default shape; image_generate may ask for another
     timeoutMs: 120000
 ```
 
@@ -1039,7 +1039,10 @@ download or the provider fails, or the deadline passes, the sender gets a short 
 `agent.channel.error` carries the cause and its hint. No turn runs. A provider that never answers is
 abandoned at `timeoutMs`, so the conversation is never stuck behind it.
 
-**`image_generate`** takes one argument, `prompt`, saves a PNG under the agent's `media/` and attaches
+**`image_generate`** takes `prompt` and an optional `aspect` (`1:1`, `16:9`, `9:16`, `3:2`, `2:3`, `4:5`,
+`5:4`, `21:9`, `9:21`; absent is `size` as configured). Stable Image takes the ratio as it is; Nova Canvas
+gets `size`'s area in that shape, sides a multiple of 64; gpt-image the nearest of its three sizes. It
+saves a PNG under the agent's `media/` and attaches
 it to the reply: Telegram, WhatsApp and Slack send it after the text; on Teams (which shows only
 images at a URL it can fetch) and on any channel without attachments, the reply names the file.
 `turn.end` lists it for an API client. It is `mutating`, so it serialises and is never retried.

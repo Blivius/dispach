@@ -1232,14 +1232,14 @@ export const MediaSchema = z
                 timeoutMs: z.number().int().positive().default(120_000).meta({
                     description: "Time limit in milliseconds for generating one image.",
                 }),
-                /** `WIDTHxHEIGHT`, passed to the provider. */
+                /** `WIDTHxHEIGHT`, the default shape; an `aspect` keeps its area (decision 19.5). */
                 size: z
                     .string()
                     .regex(/^[0-9]+x[0-9]+$/)
                     .default("1024x1024")
                     .meta({
                         description:
-                            "Image size in pixels as `WIDTHxHEIGHT`, passed to the provider.",
+                            "Image size in pixels as `WIDTHxHEIGHT`: the default shape, used when `image_generate` is not asked for an `aspect`.",
                     }),
             })
             .strict()

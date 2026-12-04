@@ -7,14 +7,17 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+    aspectOfSize,
     BRAND,
     type ChannelFactory,
     type ChannelHost,
     type ChatChunk,
     type ErrorDetail,
     editManifest,
+    type ImageRequest,
     type InboundAudio,
     type InboundImage,
+    imageGenerateTool,
     isHarnessError,
     type MediaProviderFactory,
     type ModelTransport,
@@ -22,6 +25,8 @@ import {
     type OutboundMessage,
     Runtime,
     resolveMedia,
+    sizeForAspect,
+    type ToolContext,
     withDeadline,
 } from "../src/index.ts"
 import { speakable, speechChunks } from "../src/media/speech.ts"
@@ -288,6 +293,41 @@ describe("the openai media provider", () => {
         )
     })
 
+    test("gpt-image: a wide or tall shape becomes its nearest size, square keeps the configured one (decision 19.5)", async () => {
+        const sizes: unknown[] = []
+        const image = OPENAI_MEDIA_PROVIDER.create({
+            field: "media.image",
+            config: {
+                provider: "openai",
+                model: "gpt-image-2.6",
+                timeoutMs: 1000,
+                size: "1024x1024",
+            },
+            options: undefined,
+            env: { OPENAI_API_KEY: "sk-test" },
+            fetch: async (_url, init) => {
+                sizes.push((JSON.parse(String(init?.body)) as { size: unknown }).size)
+                return Response.json({ data: [{ b64_json: Buffer.from(PNG).toString("base64") }] })
+            },
+        })
+        for (const aspect of ["16:9", "9:16", "1:1", undefined] as const) {
+            await image.generateImage?.(
+                { prompt: "x", size: "1024x1024", ...(aspect === undefined ? {} : { aspect }) },
+                new AbortController().signal,
+            )
+        }
+        expect(sizes).toEqual(["1536x1024", "1024x1536", "1024x1024", "1024x1024"])
+    })
+
+    test("sizing a shape keeps the area; a size maps back to its nearest shape", () => {
+        expect(sizeForAspect("1024x1024", undefined)).toEqual({ width: 1024, height: 1024 })
+        expect(sizeForAspect("1024x1024", "9:16")).toEqual({ width: 768, height: 1344 })
+        expect(sizeForAspect("1024x1024", "1:1")).toEqual({ width: 1024, height: 1024 })
+        expect(aspectOfSize("1024x1024")).toBe("1:1")
+        expect(aspectOfSize("1792x1024")).toBe("16:9")
+        expect(aspectOfSize("832x1216")).toBe("2:3")
+    })
+
     test("a missing key, an unknown provider and a provider that cannot do the job are refused at load", async () => {
         const manifest = (media: object) => ({ media }) as Parameters<typeof resolveMedia>[0]
         expect(
@@ -508,6 +548,37 @@ describe("image_generate", () => {
             /^Here it is\.\n\n\(.+\.png is in my workspace; this channel cannot carry files\.\)$/,
         )
         await runtime.stop()
+    })
+
+    test("passes the shape it was asked for, and refuses one it does not make (decision 19.5)", async () => {
+        const asked: ImageRequest[] = []
+        const tool = imageGenerateTool({
+            provider: {
+                generateImage: async (request) => {
+                    asked.push(request)
+                    return { bytes: PNG, mimeType: "image/png" }
+                },
+            },
+            config: { provider: "fake", timeoutMs: 1000, size: "1024x1024" },
+            record: () => {},
+        })
+        const context = {
+            dir: mkdtempSync(join(tmpdir(), "img-")),
+            signal: new AbortController().signal,
+            deadlineMs: 1000,
+            now: () => new Date(),
+            sessionKey: "s",
+            turnId: "t",
+        } as unknown as ToolContext
+        await tool.handler({ prompt: "a banner", aspect: "16:9" }, context)
+        await tool.handler({ prompt: "a cube" }, context)
+        expect(asked).toEqual([
+            { prompt: "a banner", size: "1024x1024", aspect: "16:9" },
+            { prompt: "a cube", size: "1024x1024" },
+        ])
+        expect(
+            (await refusal(() => tool.handler({ prompt: "x", aspect: "4:3" }, context))).code,
+        ).toBe("image_aspect_invalid")
     })
 
     test("is not in the catalogue unless media.image is declared", async () => {

@@ -36,10 +36,58 @@ export interface Transcript {
     readonly durationS?: number
 }
 
+/**
+ * The shapes `image_generate` offers (decision 19.5): Stable Image Ultra's own list, which every
+ * other provider can be sized to. Width first.
+ */
+export const IMAGE_ASPECTS = [
+    "1:1",
+    "16:9",
+    "9:16",
+    "3:2",
+    "2:3",
+    "4:5",
+    "5:4",
+    "21:9",
+    "9:21",
+] as const
+export type ImageAspect = (typeof IMAGE_ASPECTS)[number]
+
 export interface ImageRequest {
     readonly prompt: string
-    /** `WIDTHxHEIGHT`. */
+    /** `WIDTHxHEIGHT`: `media.image.size`, the default when no aspect is asked for. */
     readonly size: string
+    /** The shape the model asked for; absent means `size` as configured. */
+    readonly aspect?: ImageAspect
+}
+
+/**
+ * `size`'s area in `aspect`'s shape, each side a multiple of 64, for a provider that takes pixels.
+ * Without an aspect, `size` itself.
+ */
+export function sizeForAspect(
+    size: string,
+    aspect: ImageAspect | undefined,
+): { width: number; height: number } {
+    const [width = 1024, height = 1024] = size.split("x").map(Number)
+    if (aspect === undefined) return { width, height }
+    const [w = 1, h = 1] = aspect.split(":").map(Number)
+    const side = Math.sqrt((width * height) / (w * h))
+    const snap = (n: number) => Math.max(64, Math.round(n / 64) * 64)
+    return { width: snap(side * w), height: snap(side * h) }
+}
+
+/** The offered aspect nearest `size`'s own shape, for a provider that takes a ratio. */
+export function aspectOfSize(size: string): ImageAspect {
+    const { width, height } = sizeForAspect(size, undefined)
+    const ratio = Math.log(width / height)
+    const distance = (aspect: ImageAspect) => {
+        const [w = 1, h = 1] = aspect.split(":").map(Number)
+        return Math.abs(Math.log(w / h) - ratio)
+    }
+    return IMAGE_ASPECTS.reduce((best, aspect) =>
+        distance(aspect) < distance(best) ? aspect : best,
+    )
 }
 
 export interface GeneratedImage {
@@ -223,6 +271,16 @@ async function failure(response: Response, what: string, field: string): Promise
  * speaks them — OpenAI, Groq, a gateway fronting Deepgram or a local Whisper server. Speech takes
  * `options.voice` (default `alloy`) and asks for `opus`, which OpenAI answers as Ogg/Opus.
  */
+/**
+ * gpt-image takes three sizes; an asked-for shape becomes the nearest (decision 19.5). Square, or
+ * no aspect, keeps `media.image.size`.
+ */
+function openaiSize(request: ImageRequest): string {
+    const { width, height } = sizeForAspect(request.size, request.aspect)
+    if (request.aspect === undefined || width === height) return request.size
+    return width > height ? "1536x1024" : "1024x1536"
+}
+
 /** What OpenAI's gpt-image models take as `quality`. */
 const IMAGE_QUALITIES: readonly string[] = ["low", "medium", "high", "auto"]
 
@@ -302,7 +360,7 @@ export const OPENAI_MEDIA_PROVIDER: MediaProviderFactory = {
                     body: JSON.stringify({
                         model: config.model ?? "gpt-image-1",
                         prompt: request.prompt,
-                        size: request.size,
+                        size: openaiSize(request),
                         n: 1,
                         // Never `response_format`: gpt-image models refuse it and answer b64_json.
                         ...(quality === undefined ? {} : { quality: String(quality) }),

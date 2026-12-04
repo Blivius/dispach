@@ -1,5 +1,6 @@
 /**
- * `@dispach/media-aws` — Amazon Transcribe and Nova Canvas as the `aws` media provider.
+ * `@dispach/media-aws` — Amazon Transcribe, Polly, and Nova Canvas or Stable Image (Bedrock) as the
+ * `aws` media provider.
  *
  * ```yaml
  * media:
@@ -8,7 +9,7 @@
  *     options: { region: eu-west-2, languageCode: en-GB }
  *   image:
  *     provider: aws
- *     model: amazon.nova-canvas-v1:0
+ *     model: amazon.nova-canvas-v1:0     # or stability.stable-image-ultra-v1:1 in us-west-2
  *     options: { region: eu-west-1 }
  * ```
  *
@@ -34,11 +35,13 @@ import type {
     TranscriptResultStream,
 } from "@aws-sdk/client-transcribe-streaming"
 import {
+    aspectOfSize,
     ConfigError,
     MediaError,
     type MediaProvider,
     type MediaProviderFactory,
     type Plugin,
+    sizeForAspect,
 } from "@dispach/core"
 import { CredentialsRefusedError, containerCredentials } from "@dispach/model-bedrock"
 
@@ -295,7 +298,10 @@ function deniedHint(field: string): string {
     return `This agent's AWS credentials do not allow ${what}. Whoever runs the agent grants ${permission} to its AWS role.`
 }
 
-function refused(cause: unknown, field: string): MediaError {
+/** Stability AI's Bedrock models (`stability.…`, or a `us.stability.…` profile) take a ratio, not pixels. */
+export const isStability = (model: string) => /(^|\.)stability\./.test(model)
+
+function refused(cause: unknown, field: string, model?: string): MediaError {
     // The credentials endpoint said no, and why: its own code (`credit_exhausted`) is the error's, so an
     // embedder that stopped a user's credit sees that rather than an AWS refusal (pilot.15).
     if (cause instanceof CredentialsRefusedError) {
@@ -322,7 +328,9 @@ function refused(cause: unknown, field: string): MediaError {
             name === "AccessDeniedException" || name === "UnrecognizedClientException"
                 ? deniedHint(field)
                 : name === "ValidationException"
-                  ? "Nova Canvas takes a prompt of at most 1,024 characters and a size whose sides are multiples of 16 between 320 and 4096."
+                  ? model !== undefined && isStability(model)
+                      ? "Stable Image takes a prompt of at most 10,000 characters."
+                      : "Nova Canvas takes a prompt of at most 1,024 characters and a size whose sides are multiples of 16 between 320 and 4096."
                   : name === "TextLengthExceededException"
                     ? "Lower media.speech.maxCharacters; each voice note is one Polly request."
                     : "AWS's own words are above.",
@@ -338,7 +346,7 @@ export function awsMedia(clients: AwsClients = sdkClients): MediaProviderFactory
                 throw new ConfigError({
                     code: "media_aws_region_missing",
                     message: `${context.field}.options.region is required for the aws provider.`,
-                    hint: "Name the region, e.g. options: { region: eu-west-2 }. Nova Canvas is in us-east-1, eu-west-1 and ap-northeast-1.",
+                    hint: "Name the region, e.g. options: { region: eu-west-2 }. Nova Canvas is in us-east-1, eu-west-1 and ap-northeast-1; Stable Image Ultra in us-west-2.",
                     field: `${context.field}.options`,
                 })
             }
@@ -431,34 +439,52 @@ export function awsMedia(clients: AwsClients = sdkClients): MediaProviderFactory
                     }
                 },
                 async generateImage(request, signal) {
-                    const [width, height] = request.size.split("x").map(Number)
+                    const model = context.config.model ?? "amazon.nova-canvas-v1:0"
+                    const stability = isStability(model)
+                    const { width, height } = sizeForAspect(request.size, request.aspect)
                     invoker ??= clients.invoke(options)
                     let answer: string
                     try {
                         const send = await invoker
                         answer = await send(
                             {
-                                modelId: context.config.model ?? "amazon.nova-canvas-v1:0",
-                                body: JSON.stringify({
-                                    taskType: "TEXT_IMAGE",
-                                    textToImageParams: { text: request.prompt },
-                                    imageGenerationConfig: { numberOfImages: 1, width, height },
-                                }),
+                                modelId: model,
+                                body: JSON.stringify(
+                                    stability
+                                        ? {
+                                              prompt: request.prompt,
+                                              aspect_ratio:
+                                                  request.aspect ?? aspectOfSize(request.size),
+                                              output_format: "png",
+                                          }
+                                        : {
+                                              taskType: "TEXT_IMAGE",
+                                              textToImageParams: { text: request.prompt },
+                                              imageGenerationConfig: {
+                                                  numberOfImages: 1,
+                                                  width,
+                                                  height,
+                                              },
+                                          },
+                                ),
                             },
                             signal,
                         )
                     } catch (cause) {
-                        throw refused(cause, context.field)
+                        throw refused(cause, context.field, model)
                     }
                     const body = JSON.parse(answer) as {
                         images?: readonly string[]
                         error?: string
+                        /** Stability: null per image, or why its filter replaced it. */
+                        finish_reasons?: readonly (string | null)[]
                     }
                     const image = body.images?.[0]
-                    if (image === undefined) {
+                    const reason = body.finish_reasons?.[0] ?? body.error ?? undefined
+                    if (image === undefined || (stability && reason !== undefined)) {
                         throw new MediaError({
                             code: "media_provider_empty",
-                            message: `Nova Canvas returned no image${body.error === undefined ? "" : `: ${body.error}`}.`,
+                            message: `${stability ? "Stable Image" : "Nova Canvas"} returned no image${reason === undefined ? "" : `: ${reason}`}.`,
                             hint: "A prompt its content filter refused comes back this way. Rephrasing it is usually what works.",
                             field: context.field,
                         })

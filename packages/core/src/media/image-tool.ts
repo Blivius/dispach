@@ -1,9 +1,9 @@
 /**
  * `image_generate`: a prompt in, a PNG in the agent's `media/` and on the reply.
  *
- * Registered by declaring `media.image`, the way `team` registers `handoff`. One argument, and no
- * file name: naming the file would be a second decision on every call, which is the shape
- * `memory_write` refuses for the same reason. The file is timestamped under `media/`, where the
+ * Registered by declaring `media.image`, the way `team` registers `handoff`. A prompt and an optional
+ * shape (decision 19.5), and no file name: naming the file would be a second decision on every call,
+ * which is the shape `memory_write` refuses for the same reason. The file is timestamped under `media/`, where the
  * embedder's file browser and a later `file_read` both find it.
  *
  * `mutating`, because it writes a file and spends money: serialised, never retried by the harness.
@@ -15,7 +15,7 @@ import { join, relative } from "node:path"
 import { HarnessError } from "../errors.ts"
 import type { ImageConfig } from "../manifest/schema.ts"
 import type { Tool } from "../tools/types.ts"
-import { type MediaProvider, withDeadline } from "./provider.ts"
+import { IMAGE_ASPECTS, type ImageAspect, type MediaProvider, withDeadline } from "./provider.ts"
 
 export const IMAGE_GENERATE = "image_generate"
 export const MEDIA_DIR = "media"
@@ -69,6 +69,12 @@ export function imageGenerateTool(init: {
                         description:
                             "What the image shows, in one or two plain sentences: subject, setting, style. The image model sees only this, never the conversation.",
                     },
+                    aspect: {
+                        type: "string",
+                        enum: [...IMAGE_ASPECTS],
+                        description:
+                            "The shape, width:height. Leave it out for the usual square; 16:9 for a banner or slide, 9:16 for a phone screen or story, 4:5 for a social post, 3:2 for a photo.",
+                    },
                 },
                 required: ["prompt"],
             },
@@ -83,6 +89,15 @@ export function imageGenerateTool(init: {
                     field: "prompt",
                 })
             }
+            const aspect = args.aspect === undefined ? undefined : String(args.aspect)
+            if (aspect !== undefined && !(IMAGE_ASPECTS as readonly string[]).includes(aspect)) {
+                throw new HarnessError({
+                    code: "image_aspect_invalid",
+                    message: `image_generate does not make a ${aspect} image.`,
+                    hint: `Use one of ${IMAGE_ASPECTS.join(", ")}, or leave aspect out for a square.`,
+                    field: "aspect",
+                })
+            }
             const started = performance.now()
             const image = await withDeadline(
                 // Under the tool deadline too: the harness abandons a handler at `deadlineMs`, and a
@@ -90,7 +105,15 @@ export function imageGenerateTool(init: {
                 Math.min(init.config.timeoutMs, context.deadlineMs),
                 "Generating the image",
                 (signal) =>
-                    generate.call(init.provider, { prompt, size: init.config.size }, signal),
+                    generate.call(
+                        init.provider,
+                        {
+                            prompt,
+                            size: init.config.size,
+                            ...(aspect === undefined ? {} : { aspect: aspect as ImageAspect }),
+                        },
+                        signal,
+                    ),
                 context.signal,
             )
             const stamp = context.now().toISOString().replace(/[-:]/g, "").slice(0, 15)

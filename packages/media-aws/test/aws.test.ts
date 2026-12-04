@@ -278,6 +278,79 @@ describe("Nova Canvas", () => {
         const parsed = awsMedia().optionsSchema?.safeParse({ regoin: "eu-west-2" })
         expect(parsed?.success).toBe(false)
     })
+    test("an asked-for shape keeps the configured area, sides a multiple of 64 (decision 19.5)", async () => {
+        const bodies: { imageGenerationConfig: unknown }[] = []
+        const images = provider({
+            invoke: async () => async (input) => {
+                bodies.push(JSON.parse(input.body))
+                return JSON.stringify({ images: [Buffer.from([1]).toString("base64")] })
+            },
+        })
+        await images.generateImage?.({ prompt: "x", size: "1024x1024", aspect: "16:9" }, signal)
+        expect(bodies[0]?.imageGenerationConfig).toEqual({
+            numberOfImages: 1,
+            width: 1344,
+            height: 768,
+        })
+    })
+})
+
+describe("Stable Image Ultra (decision 19.5)", () => {
+    const ULTRA = "stability.stable-image-ultra-v1:1"
+
+    test("asks for a ratio and a PNG, never pixels, and decodes the answer", async () => {
+        const bodies: { modelId: string; body: unknown }[] = []
+        const images = provider(
+            {
+                invoke: async () => async (input) => {
+                    bodies.push({ modelId: input.modelId, body: JSON.parse(input.body) })
+                    return JSON.stringify({
+                        images: [Buffer.from([7, 8]).toString("base64")],
+                        finish_reasons: [null],
+                        seeds: [42],
+                    })
+                },
+            },
+            ULTRA,
+            "media.image",
+        )
+        const wide = await images.generateImage?.(
+            { prompt: "a lighthouse", size: "1024x1024", aspect: "16:9" },
+            signal,
+        )
+        await images.generateImage?.({ prompt: "a cube", size: "1024x1024" }, signal)
+        expect([...(wide?.bytes ?? [])]).toEqual([7, 8])
+        expect(wide?.mimeType).toBe("image/png")
+        expect(bodies).toEqual([
+            {
+                modelId: ULTRA,
+                body: { prompt: "a lighthouse", aspect_ratio: "16:9", output_format: "png" },
+            },
+            {
+                modelId: ULTRA,
+                body: { prompt: "a cube", aspect_ratio: "1:1", output_format: "png" },
+            },
+        ])
+    })
+
+    test("an image its filter replaced is a refusal carrying the reason", async () => {
+        const images = provider(
+            {
+                invoke: async () => async () =>
+                    JSON.stringify({
+                        images: [Buffer.from([0]).toString("base64")],
+                        finish_reasons: ["Filter reason: prompt"],
+                    }),
+            },
+            `us.${ULTRA}`,
+            "media.image",
+        )
+        const error = await refusal(async () =>
+            images.generateImage?.({ prompt: "x", size: "1024x1024" }, signal),
+        )
+        expect(error.code).toBe("media_provider_empty")
+        expect(error.message).toContain("Stable Image returned no image: Filter reason: prompt")
+    })
 })
 
 describe("speech (pilot.15)", () => {
