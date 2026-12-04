@@ -453,7 +453,7 @@ describe("readsAsMissed", () => {
 })
 
 describe("a reply that reads as a miss while a set is unloaded", () => {
-    const NOTE = "some of your tools are not loaded"
+    const NOTE = "Some of your tools are not loaded"
     const carries = (request: ChatRequest | undefined, text: string) =>
         (request?.messages ?? []).some((message) => message.content.includes(text))
 
@@ -470,14 +470,18 @@ describe("a reply that reads as a miss while a set is unloaded", () => {
                     : { text: "John said yes." },
         )
         const result = await send("what did John say yesterday?")
-        // The answer alone is the one that looked; `text` keeps the earlier prose as well, because it
-        // streamed to the screen as it was written and a stored turn must match what was shown.
+        // The reply that did not look is withdrawn: it is in neither the answer nor the turn's text.
+        // Kept, it was delivered and then corrected in front of the person ("I need to correct my last
+        // answer", live 2026-12-04).
         expect(result.finalText).toBe("John said yes.")
-        expect(result.text.endsWith("John said yes.")).toBe(true)
+        expect(result.text).toBe("John said yes.")
         expect(carries(requests[0], NOTE)).toBe(false)
-        // The second request carries the runtime's note naming both unloaded sets.
+        // The second request carries the runtime's note naming both unloaded sets, says the person
+        // never saw the held reply, and still shows the model what it wrote.
         expect(carries(requests[1], NOTE)).toBe(true)
         expect(carries(requests[1], "gmail (")).toBe(true)
+        expect(carries(requests[1], "the person has not seen it")).toBe(true)
+        expect(carries(requests[1], "I don't have anything from John")).toBe(true)
         expect(ran).toEqual(["gmail_fetch"])
         await runtime.stop()
     })

@@ -302,6 +302,9 @@ describe("snip cuts the middle and keeps the whole thing", () => {
         const cut = outcome.messages[4] as ChatMessage
         expect(cut.content.length).toBeLessThan(original.content.length)
         expect(cut.content).toContain("cut by compaction")
+        // A value out of view is not a value without a source: the marker says so and says when to read.
+        expect(cut.content).toContain("from this prompt only")
+        expect(cut.content).toContain("before you use or question a value from it")
         // The id, in the marker. Without it the marker invites a retrieval the runtime cannot
         // honour — found live: the model reported there was no id to pass and answered from the
         // fragment instead.
@@ -338,6 +341,7 @@ describe("micro points at the original, even after a snip", () => {
         const outcome = micro({ history, target: 100, protectedTail: 0 })
         const replaced = outcome.messages[4] as ChatMessage
         expect(replaced.content).toContain("compacted exec observation")
+        expect(replaced.content).toContain("before you use or question a value from it")
         expect(replaced.content).toContain("artifact_read")
         const entry = [...outcome.displaced.values()][0]
         expect(entry).toBeDefined()

@@ -351,6 +351,11 @@ describe("silence after a tool result, or a promise with no call (14.123)", () =
         expect(
             requests[1]?.messages.some((m) => m.content.includes("you said you would do that")),
         ).toBe(true)
+        // A lead-in is narration, not a wrong answer: it stays, and nothing is withdrawn.
+        expect(
+            payload<{ withdrawn?: true }>(events.find((e) => e.type === "tool.repair")).withdrawn,
+        ).toBeUndefined()
+        expect(result.text.startsWith("I'll check the clock for you.")).toBe(true)
         await runtime.stop()
     })
 
@@ -377,6 +382,15 @@ describe("silence after a tool result, or a promise with no call (14.123)", () =
             true,
         )
         expect(result.reason).toBe("final")
+        // The claim was false, so it is withdrawn: the person reads only the answer written after, and a
+        // surface that streamed it is told to drop it.
+        expect(result.text).toBe("Saved.")
+        expect(
+            payload<{ withdrawn?: true }>(events.find((e) => e.type === "tool.repair")).withdrawn,
+        ).toBe(true)
+        expect(
+            requests[2]?.messages.some((m) => m.content.includes("the person has not seen it")),
+        ).toBe(true)
         await runtime.stop()
     })
 
@@ -725,6 +739,67 @@ describe("a native tool turn", () => {
         const call = events.find((event) => event.type === "tool.call")
         expect(payload<{ slug: string }>(call).slug).toBe("now")
         expect(result.reason).toBe("final")
+        await runtime.stop()
+    })
+})
+
+/** Call ids on the wire that no `tool` message answers. */
+function unansweredOnWire(messages: readonly WireMessage[]): string[] {
+    const answered = new Set(messages.map((message) => message.tool_call_id))
+    return messages
+        .flatMap((message) => message.tool_calls ?? [])
+        .map((call) => call.id)
+        .filter((id) => !answered.has(id))
+}
+
+describe("a turn that ends between a call and its result", () => {
+    const bad = (id: string): NativeStep => ({
+        calls: [{ id, name: "now", arguments: '{"timezone":"Euro' }],
+    })
+
+    test("a second unusable call is answered before the turn ends, and the next turn runs", async () => {
+        // Live (2026-12-04): the retry's calls were stored with no result, and Bedrock refused every
+        // later turn of the conversation with a ValidationException, "hi" included. A failed turn is
+        // stored only when something changed (live, `crm_connect`), so one change runs first.
+        const { result, requests, runtime } = await runNative([
+            { calls: [{ id: "w1", name: "memory_write", arguments: '{"text":"Likes tea."}' }] },
+            bad("c1"),
+            bad("c2"),
+            { text: "Hello." },
+        ])
+        expect(result.error?.code).toBe("tool_repair_failed")
+        const sessionKey = String(result.sessionKey)
+        // The store itself: `history()` is the screen's view and carries no call ids.
+        const stored = await runtime.agent("test").store.messages.history("test", sessionKey)
+        const results = new Set(stored.map((message) => message.toolCallId))
+        const calls = stored.flatMap((message) => message.toolCalls ?? []).map((call) => call.id)
+        expect(calls).toEqual(["w1", "c1", "c2"])
+        expect(calls.filter((id) => !results.has(id))).toEqual([])
+        // And the retry note is not left asking for an attempt that is not coming.
+        expect(stored.filter((m) => m.role === "user").length).toBe(2)
+
+        const next = await runtime.agent("test").send("hi", { sessionKey })
+        expect(next.reason).toBe("final")
+        expect(unansweredOnWire(requests[3]?.messages ?? [])).toEqual([])
+        await runtime.stop()
+    })
+
+    test("a call already stored with no result is answered in the next prompt", async () => {
+        const { result, requests, runtime } = await runNative([{ text: "Hi." }])
+        const agent = runtime.agent("test")
+        const sessionKey = String(result.sessionKey)
+        await agent.store.messages.append("test", sessionKey, [
+            {
+                role: "assistant",
+                content: "",
+                toolCalls: [{ id: "lost", name: "now", arguments: "{}" }],
+            },
+        ])
+        await agent.send("hi", { sessionKey })
+        const wire = requests[1]?.messages ?? []
+        expect(unansweredOnWire(wire)).toEqual([])
+        const supplied = wire.find((message) => message.tool_call_id === "lost")
+        expect(supplied?.content).toContain("was not run")
         await runtime.stop()
     })
 })

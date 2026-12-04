@@ -1226,7 +1226,10 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
 
             // The reply the person reads is the prose *outside* the blocks, accumulated across
             // steps: "let me check the calendar" is narration they should see, and the block that
-            // follows it is not.
+            // follows it is not. What it was before this step is kept, so a nudge that withdraws
+            // this step's wrong answer can take it back out.
+            const textBefore = text
+            const finalBefore = finalText
             if (parsed.text !== "") text = text === "" ? parsed.text : `${text}\n\n${parsed.text}`
             if (parsed.text !== "") finalText = parsed.text
             pendingProse = parsed.text
@@ -1392,10 +1395,25 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     readsAsMissed(parsed.text)
                 if ((silence !== undefined || missed) && tools !== undefined) {
                     nudged = true
+                    // A draft that is a wrong answer is withdrawn: one saying it has nothing while sets
+                    // were unloaded, or that a change was made when nothing ran. It leaves the reply and
+                    // goes back as the runtime's record (`repair`), and the note says the person never
+                    // saw it. Kept, it was delivered *and* answered: live, a fresh agent listed what it
+                    // could do, loaded the CRM, then wrote "I need to correct my last answer" under it
+                    // (2026-12-04), and on a channel, which delivers the last step's prose alone, only
+                    // the correction arrived. A "let me check" lead-in (`promise`) is narration, not an
+                    // answer, and stays.
+                    const withdrawn = missed || silence === "claim"
+                    if (withdrawn) {
+                        text = textBefore
+                        finalText = finalBefore
+                    }
                     const said: ChatMessage[] =
                         parsed.text === ""
                             ? []
-                            : [{ ...tools.dialect.renderCall(output), origin: "call" }]
+                            : withdrawn
+                              ? [{ role: "assistant", content: parsed.text, origin: "repair" }]
+                              : [{ ...tools.dialect.renderCall(output), origin: "call" }]
                     const note: ChatMessage = {
                         role: "user",
                         content:
@@ -1420,6 +1438,9 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                                         ? "said it was done and nothing that acts ran"
                                         : "said it would act and made no call",
                             ],
+                            ...(withdrawn && parsed.text !== ""
+                                ? { withdrawn: true as const }
+                                : {}),
                         },
                         context,
                     )
@@ -1715,6 +1736,16 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     ).toDetail()
                     error = detail
                     input.bus.emit("agent.warning", detail, context)
+                    // Every call the stored assistant message made is answered before the turn ends,
+                    // or the conversation keeps a call with no result and Bedrock refuses every later
+                    // turn in it, "hi" included (live, 2026-12-04). The tool results only: the retry
+                    // note would ask for an attempt that is not coming.
+                    const closing = tools.dialect
+                        .renderRepair(outcome.repair, output)
+                        .filter((message) => message.role === "tool")
+                        .map((message): ChatMessage => ({ ...message, origin: "repair" }))
+                    history.push(...closing)
+                    trace.push(...closing)
                     break
                 }
                 repairs += 1
