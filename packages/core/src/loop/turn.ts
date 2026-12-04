@@ -803,11 +803,17 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
         /**
          * Where the current turn's trace begins — the protected tail's boundary.
          *
-         * Fixed before the loop, because `history` grows during the turn as calls and observations are
+         * Set before the loop, because `history` grows during the turn as calls and observations are
          * pushed onto it. Without this a stage firing at step three could replace the observation the
          * model is about to reason over: a compaction that breaks the turn it was called to rescue.
+         *
+         * And moved when the ladder replaces the history, because a digesting stage changes how many
+         * messages come *before* the trace. Left fixed, the difference was read as trace: under
+         * `traceAfterInput` the earlier requests a `reset` kept were placed after the current input, so
+         * the model saw the previous question last and answered it (measured on Bedrock, decision 18.7),
+         * and once the kept spine ended on an answer, Converse refused the request as assistant prefill.
          */
-        const initialHistoryLength = history.length
+        let traceStart = history.length
         // The active skills' script tools, layered on for this turn only. `withTools` returns a new
         // registry and leaves the one slot 1 was rendered from untouched, which is what keeps the cached
         // prefix out of reach — `tools.blocks` is still the catalogue built at load.
@@ -936,7 +942,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     // The current turn's trace, which the blunt trim may not cut. Derived from the
                     // messages it is handed rather than from `history`, because the ladder may have
                     // replaced that array by the time this runs.
-                    protectedTail: Math.max(0, messages.length - initialHistoryLength),
+                    protectedTail: Math.max(0, messages.length - traceStart),
                     // On for every model since 0.2.0. Behind the input, the person's request reads as
                     // unanswered and finished calls are re-issued into the repeat guard; Claude's signed
                     // thinking also needs it, and a cached prefix is only reused if each step appends.
@@ -972,7 +978,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
 
                 const result = await runLadder({
                     history,
-                    protectedTail: history.length - initialHistoryLength,
+                    protectedTail: history.length - traceStart,
                     budget: assembled.promptBudget,
                     fixed,
                     thresholds: input.compaction.thresholds,
@@ -1071,8 +1077,12 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     // emptied the turn's whole history (since d1deecb). The model then lost its own
                     // call and result, repeated the call, and the turn ended in `no_progress`.
                     const compacted = [...result.history]
+                    // No stage alters the protected tail, so the trace is the same messages at the
+                    // new end of a history that may now hold fewer, or more, before it.
+                    const trace = history.length - traceStart
                     history.length = 0
                     history.push(...compacted)
+                    traceStart = Math.max(0, history.length - trace)
                     assembled = assembleWith(history)
                 }
             }

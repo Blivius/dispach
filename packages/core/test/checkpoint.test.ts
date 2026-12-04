@@ -30,6 +30,9 @@ ${context}`,
     return join(dir, "agent.yaml")
 }
 
+/** The whole of the n-th reply at the default detail, to tell a kept reply from its opening. */
+const whole = (n: number) => `REPLY-${n} ${"and some detail about it ".repeat(100)}`.trimEnd()
+
 /** Replies `REPLY-<n>` to the n-th request and keeps every request body. */
 function model(detail: number) {
     const bodies: string[] = []
@@ -74,10 +77,13 @@ describe("compactSession", () => {
         await agent.send("QUESTION-6", { sessionKey: "api:c" })
         const next = bodies.at(-1) ?? ""
         expect(next).toContain("Earlier in this conversation")
-        // The person's requests survive verbatim; the replies to the folded turns do not.
+        // The person's requests survive verbatim. A folded turn's reply survives as its opening only, so
+        // the question reads as answered without the detail the digest exists to replace.
         expect(next).toContain("QUESTION-1")
-        expect(next).not.toContain("REPLY-1")
-        expect(next).not.toContain("REPLY-3")
+        expect(next).toContain("REPLY-1 and some detail")
+        expect(next).toContain("the rest of this answer is in the summary above")
+        expect(next).not.toContain(whole(1))
+        expect(next).not.toContain(whole(3))
         // The kept turns are verbatim.
         expect(next).toContain("REPLY-4")
         expect(next).toContain("REPLY-5")
@@ -97,10 +103,10 @@ describe("compactSession", () => {
         await agent.compactSession("api:d", { keepTurns: 1 })
         await agent.send("QUESTION-8", { sessionKey: "api:d" })
         const next = bodies.at(-1) ?? ""
-        // One digest, not two stacked, and only the last kept turn's reply.
+        // One digest, not two stacked, and only the last kept turn's reply whole.
         expect(next.split("Earlier in this conversation").length - 1).toBe(1)
-        expect(next).not.toContain("REPLY-6")
-        expect(next).toContain("REPLY-7")
+        expect(next).not.toContain(whole(6))
+        expect(next).toContain(whole(7))
         await runtime.stop()
     })
 
@@ -164,6 +170,49 @@ describe("the automatic reset", () => {
         const after = events.length
         await agent.send(`QUESTION-${n + 1}`, { sessionKey: "api:r" })
         expect(resetIn(after)).toBe(false)
+        await runtime.stop()
+    })
+})
+
+describe("the turn a reset fires in", () => {
+    test("asks the current question last, after every earlier request and its answer", async () => {
+        // Read off the request body, because every layer was right on its own: the ladder kept the
+        // trace, assembly placed it after the input, and the loop told assembly the trace was however
+        // many messages the history had grown by. A reset shrinks the history, so kept requests were
+        // counted as trace and sent after the current question — and the model answered the old one.
+        const { runtime, agent, events, bodies } = await boot(
+            `context:
+  window: 4000
+  reserveOutput: 500
+`,
+            200,
+        )
+        let n = 0
+        let seen = 0
+        const resetIn = (from: number) =>
+            events
+                .slice(from)
+                .some(
+                    (event) =>
+                        event.type === "compaction.stage" &&
+                        (event.data as { stage: string; changed: boolean }).stage === "reset" &&
+                        (event.data as { changed: boolean }).changed,
+                )
+        do {
+            seen = events.length
+            n += 1
+            await agent.send(`QUESTION-${n}`, { sessionKey: "api:o" })
+        } while (!resetIn(seen) && n < 10)
+        expect(resetIn(seen)).toBe(true)
+        const body = JSON.parse(bodies.at(-1) ?? "{}") as {
+            messages: { role: string; content: string }[]
+        }
+        const turns = body.messages.filter((m) => m.role !== "system")
+        expect(turns.at(-1)?.role).toBe("user")
+        expect(turns.at(-1)?.content).toContain(`QUESTION-${n}`)
+        const at = (text: string) => turns.findIndex((m) => m.content.includes(text))
+        expect(at(`QUESTION-${n - 1}`)).toBeGreaterThan(-1)
+        expect(at(`QUESTION-${n - 1}`)).toBeLessThan(at(`QUESTION-${n}`))
         await runtime.stop()
     })
 })

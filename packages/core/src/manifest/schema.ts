@@ -836,6 +836,27 @@ export const MemorySchema = z
             description:
                 "For an agent assigned to an owner, read and write the memory the owner's agents share (`agents:<owner>`). `false` keeps `memory_write` private and never reads the pool.",
         }),
+        /**
+         * Fact capture (decision 18.6): after a turn that read outside content through a tool, the
+         * harness records what the turn established in `file`, replacing an earlier fact on the same
+         * subject. Absent means off. `memory/capture.ts` has the reasoning and the limits.
+         */
+        capture: z
+            .object({
+                file: z.string().min(1).meta({
+                    description:
+                        "The workspace file captured facts are written to. It must be listed in `context.volatile` (so every turn carries it) and declare `editable: none` (so only the runtime writes it). Its `budget` caps it; the oldest facts move to `facts-YYYY-MM.md` in `memory.dir`.",
+                }),
+                maxFacts: z.number().int().min(1).max(30).default(20).meta({
+                    description: "The most facts one turn may add or replace.",
+                }),
+            })
+            .strict()
+            .optional()
+            .meta({
+                description:
+                    "After a turn that read a file, an app or another tool's result, write down the facts it established, so a later conversation starts from them. Uses the `compactor` model role (`main` when none is set). Omit to turn off.",
+            }),
     })
     .strict()
 
