@@ -28,6 +28,7 @@ import {
 } from "../context/compaction/stages.ts"
 import { renderCompactionNotice } from "../context/compaction-notice.ts"
 import { renderConfigSummary } from "../context/config-summary.ts"
+import { answerUnansweredCalls } from "../context/pairing.ts"
 import { estimateMessageTokens } from "../context/tokens.ts"
 import { transcriptRequest } from "../context/transcript.ts"
 import {
@@ -2237,17 +2238,20 @@ export class Agent {
     /**
      * What a turn starts from: the session's checkpoint and every message after it, or the whole
      * stored history when it was never compacted (decision 15.21). The store keeps every message either
-     * way; `history()` still reads them all, for a screen.
+     * way; `history()` still reads them all, for a screen. A call stored with no result gets one
+     * (`answerUnansweredCalls`), or one broken pair refuses every later turn in the conversation.
      */
     async #promptHistory(sessionKey: string): Promise<readonly ChatMessage[]> {
         const checkpoint = await this.store.sessions.checkpoint(this.id, sessionKey)
-        if (checkpoint === undefined) return this.store.messages.history(this.id, sessionKey)
+        if (checkpoint === undefined) {
+            return answerUnansweredCalls(await this.store.messages.history(this.id, sessionKey))
+        }
         const after = await this.store.messages.historySince(
             this.id,
             sessionKey,
             checkpoint.throughId,
         )
-        return [...checkpoint.messages, ...after.map(chatOf)]
+        return answerUnansweredCalls([...checkpoint.messages, ...after.map(chatOf)])
     }
 
     /**

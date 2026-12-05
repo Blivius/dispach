@@ -333,6 +333,11 @@ const SNIP_FLOOR_TOKENS = 200
  * correctly reported that there was no id to pass and then answered from the visible fragment. An
  * invitation the runtime cannot honour is worse than no invitation: it spends a step and teaches the
  * model that the mechanism does not work.
+ *
+ * The marker also says the cut is the prompt's, not the result's, and when to follow it. Live (2026-12-04): an
+ * agent copying records from a result compaction had cut checked its writes against what it could still see,
+ * found values missing, reported them as made up, and deleted 50 correct records on that false finding. The
+ * pointer was there; nothing said that a value out of view is not a value without a source.
  */
 function cutMiddle(content: string, id: string): string {
     const lines = content.split("\n")
@@ -368,7 +373,7 @@ function cutMiddle(content: string, id: string): string {
     if (removed <= 0) return content
     return [
         ...headLines,
-        `… ${removed} line${removed === 1 ? "" : "s"} cut by compaction — the whole observation is still readable with artifact_read("${id}") …`,
+        `… ${removed} line${removed === 1 ? "" : "s"} cut by compaction from this prompt only, nothing lost — read the whole observation with artifact_read("${id}") before you use or question a value from it …`,
         ...tailLines,
     ].join("\n")
 }
@@ -419,7 +424,7 @@ export function snip(input: StageInput): StageOutcome {
  */
 function pointer(displaced: Displaced): string {
     const what = displaced.slug === undefined ? "observation" : `${displaced.slug} observation`
-    return `[compacted ${what}, ${displaced.tokens} tokens — read it in full with artifact_read("${displaced.id}")]`
+    return `[compacted ${what}, ${displaced.tokens} tokens, from this prompt only — read it in full with artifact_read("${displaced.id}") before you use or question a value from it]`
 }
 
 export function micro(input: StageInput): StageOutcome {
@@ -496,8 +501,8 @@ const DIGEST_SPINE_HEADER =
 
 /**
  * The reply that answered the turn starting at `start` and ending before `end`: its last assistant
- * message, when that is prose rather than a tool call. A turn that ended on a call (stopped by its step
- * budget) has no answer, and none is invented for it.
+ * message, when that is prose rather than a tool call or a withdrawn draft. A turn that ended on a call
+ * (stopped by its step budget) has no answer, and none is invented for it.
  */
 function finalReply(
     history: readonly ChatMessage[],
@@ -510,6 +515,8 @@ function finalReply(
         // Tool output after the last prose means the turn ended on tool work, whatever the call is labelled.
         if (isObservation(message)) return undefined
         if (message.role !== "assistant") continue
+        // A withdrawn draft (`turn.ts`) is the runtime's record of a wrong answer the person never saw.
+        if (message.origin === "repair") continue
         if (message.origin === "call" || (message.toolCalls?.length ?? 0) > 0) return undefined
         if (message.content.trim() === "") continue
         return message

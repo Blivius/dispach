@@ -491,8 +491,12 @@ export interface EventDataMap {
      * A step's tool calls could not be used as written. The first occurrence is followed by one
      * correction request; a second in a row ends the turn with `tool_repair_failed` rather than
      * asking again. Two of these back to back is the signal that a catalogue needs work.
+     *
+     * `withdrawn`: the step's prose was withdrawn rather than kept, because it answered wrongly (it
+     * said it had nothing while tool sets were unloaded, or that something was done when nothing ran).
+     * A surface that streamed it drops it: everything since the step's `model.call`.
      */
-    "tool.repair": { slugs: string[]; errors: string[] }
+    "tool.repair": { slugs: string[]; errors: string[]; withdrawn?: true }
     /**
      * A remote tool provider caught its cached catalogue up, **after** `runtime.ready`.
      *

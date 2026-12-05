@@ -302,6 +302,9 @@ describe("snip cuts the middle and keeps the whole thing", () => {
         const cut = outcome.messages[4] as ChatMessage
         expect(cut.content.length).toBeLessThan(original.content.length)
         expect(cut.content).toContain("cut by compaction")
+        // A value out of view is not a value without a source: the marker says so and says when to read.
+        expect(cut.content).toContain("from this prompt only")
+        expect(cut.content).toContain("before you use or question a value from it")
         // The id, in the marker. Without it the marker invites a retrieval the runtime cannot
         // honour — found live: the model reported there was no id to pass and answered from the
         // fragment instead.
@@ -338,6 +341,7 @@ describe("micro points at the original, even after a snip", () => {
         const outcome = micro({ history, target: 100, protectedTail: 0 })
         const replaced = outcome.messages[4] as ChatMessage
         expect(replaced.content).toContain("compacted exec observation")
+        expect(replaced.content).toContain("before you use or question a value from it")
         expect(replaced.content).toContain("artifact_read")
         const entry = [...outcome.displaced.values()][0]
         expect(entry).toBeDefined()
@@ -527,6 +531,27 @@ describe("a digest never leaves an earlier question looking unanswered", () => {
         expect(
             outcome.messages.some((m) => (m.toolCalls?.length ?? 0) > 0 || m.role === "tool"),
         ).toBe(false)
+    })
+
+    test("a withdrawn draft is not kept as the turn's answer", () => {
+        // The turn withdrew its draft as false and ended with nothing after it: it has no answer, and the
+        // draft the person never saw must not come back as one.
+        const history: ChatMessage[] = [
+            ask("Save this note."),
+            { role: "assistant", content: "Saved it for you.", origin: "repair" },
+            {
+                role: "user",
+                content: "Nothing that acts ran, so it was not done.",
+                origin: "repair",
+            },
+            ask(`And this ${"x ".repeat(2000)}`),
+            reply("Done."),
+            ask("Next."),
+        ]
+        const outcome = reset({ history, target: 1, protectedTail: 1, digest: "DIGEST" })
+        expect(outcome.changed).toBe(true)
+        expect(outcome.messages.some((m) => m.content === "Saved it for you.")).toBe(false)
+        expect(outcome.messages.some((m) => m.content === "Done.")).toBe(true)
     })
 
     test("a runtime note inside a turn stays inside it: the ask keeps its answer and the note is not a request", () => {
