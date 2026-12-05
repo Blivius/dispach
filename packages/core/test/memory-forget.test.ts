@@ -88,11 +88,24 @@ const ARCHIVE = `# Archive
 - **2026-08-01T10:00:00Z** The Acme contract renews in March.
 `
 
-async function boot() {
+const FACTS = `---
+tier: volatile
+editable: none
+budget: 1500
+---
+
+# Facts I captured
+
+- **2026-10-03T10:00:00Z** _(captured · crm/Acme)_ **Acme Ltd — renewal date:** 1 March.
+- **2026-10-03T10:00:00Z** _(captured · crm/Initech)_ **Initech — owner:** Bill.
+`
+
+async function boot(options: { readonly capture?: boolean } = {}) {
     const dir = mkdtempSync(join(tmpdir(), "forget-"))
     mkdirSync(join(dir, "workspace"), { recursive: true })
     mkdirSync(join(dir, "memory"), { recursive: true })
     writeFileSync(join(dir, "workspace", "MEMORY.md"), CARRIED)
+    if (options.capture === true) writeFileSync(join(dir, "workspace", "FACTS.md"), FACTS)
     writeFileSync(join(dir, "memory", "2026-08.md"), ARCHIVE)
     writeFileSync(
         join(dir, "agent.yaml"),
@@ -108,10 +121,10 @@ context:
   workspace: ./workspace
   volatile:
     - MEMORY.md
-memory:
+${options.capture === true ? "    - FACTS.md\n" : ""}memory:
   dir: ./memory
   threshold: 0.01
-tools:
+${options.capture === true ? "  capture:\n    file: FACTS.md\n" : ""}tools:
   dialect: native
   pinned: [memory_write, memory_forget]
   policy:
@@ -135,6 +148,7 @@ standIn:
     const files = {
         carried: () => readFileSync(join(dir, "workspace", "MEMORY.md"), "utf8"),
         archive: () => readFileSync(join(dir, "memory", "2026-08.md"), "utf8"),
+        facts: () => readFileSync(join(dir, "workspace", "FACTS.md"), "utf8"),
     }
     return { runtime, agent, observations, events, files }
 }
@@ -165,6 +179,21 @@ describe("memory_forget", () => {
         // Recall reconciles against the files, so nothing indexed can bring them back.
         const search = await agent.searchMemory({ query: "acme contract renewal" })
         expect(search.hits.some((hit) => hit.passage.text.includes("Acme"))).toBe(false)
+        await runtime.stop()
+    })
+
+    test("a captured fact is listed and forgotten like a note", async () => {
+        const { runtime, agent, observations, files } = await boot({ capture: true })
+
+        await agent.send("forget acme")
+        expect(observations[0]).toContain("renewal date")
+        expect(files.facts()).toBe(FACTS)
+
+        await agent.send("confirm")
+        expect(files.facts()).not.toContain("Acme")
+        expect(files.facts()).toContain("Initech — owner")
+        expect(files.facts()).toContain("# Facts I captured")
+        expect(files.carried()).not.toContain("Acme")
         await runtime.stop()
     })
 

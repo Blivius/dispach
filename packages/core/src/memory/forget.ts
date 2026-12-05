@@ -44,9 +44,14 @@ export interface ForgettableNote {
     readonly text: string
 }
 
-/** The carried file, then every archive in the memory directory. */
+/**
+ * The carried file, the capture file (`memory.capture`), then every archive in the memory directory.
+ * A captured fact is an entry like a note, so a person who asks to forget it gets it forgotten, not only
+ * its archived copies.
+ */
 export function memoryFiles(input: {
     readonly carried?: MemoryFile
+    readonly captured?: MemoryFile
     readonly archiveDir: string
 }): readonly MemoryFile[] {
     let names: string[] = []
@@ -59,6 +64,7 @@ export function memoryFiles(input: {
     }
     return [
         ...(input.carried === undefined ? [] : [input.carried]),
+        ...(input.captured === undefined ? [] : [input.captured]),
         ...names.map((name) => ({ source: name, path: join(input.archiveDir, name) })),
     ]
 }

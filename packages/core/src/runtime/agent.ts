@@ -3189,10 +3189,14 @@ export class Agent {
         }
 
         const target = writeTarget(this.workspace)
+        const capture = this.#memory?.capture
         const files = memoryFiles({
             ...(target?.path === undefined || target.mode === "refused"
                 ? {}
                 : { carried: { source: target.name, path: target.path } }),
+            ...(capture === undefined
+                ? {}
+                : { captured: { source: capture.target.name, path: capture.target.path } }),
             archiveDir: this.#memory?.dir ?? join(this.dir, MEMORY_DIR),
         })
         const reach = context.reach ?? {}

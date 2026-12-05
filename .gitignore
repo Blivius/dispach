@@ -62,3 +62,4 @@ control.db*
 dist-standalone/
 .vercel
 .env*
+.claude/settings.local.json

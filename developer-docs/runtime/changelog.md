@@ -6,7 +6,13 @@
 
 ### Added
 
-- `memory.capture`: after a turn that read a file, an app or another tool's result, the harness writes down the facts it established in a carried workspace file, with their source, replacing an earlier fact on the same subject. A later conversation starts from them, where before only what the agent had been asked to save survived. Opt-in; the file must be `context.volatile` and `editable: none`. Emits `memory.captured`.
+- `channels[].claim` and the `channel.claim` webhook hook. A subscription that lists `channel.claim` is asked about each message from a sender on a channel's `claim` list, after the duplicate check and before `allowFrom`, and answers `handled` (no turn; the message and its reply are written into the session and the reply is sent) or `pass`. No answer within `DISPACH_CLAIM_TIMEOUT_MS` (5 s) is a pass, reported as `channel_claim_failed`. A new `agent.channel.claimed` event says when one was handled. A person's field: `config_set` refuses it.
+- `model.vision`: a role that reads images for one that cannot. An image sent to a blind model, through the API or a channel, is described by `vision` and the turn runs on text. Without it, the message is refused as before.
+- Amazon Ergo 1.0 on Bedrock: a registry row (1M window, 131,072 out, text only), reasoning effort sent as `reasoning.effort` with `none` left out, no `temperature`, prompt caching, and no cache point beside a tool result.
+- Stable Image Ultra (`stability.stable-image-ultra-v1:1`, Bedrock us-west-2) as an `aws` image model: asked for a ratio and a PNG; an image its filter replaced is refused with the reason.
+- `image_generate` takes an optional `aspect` (`1:1`, `16:9`, `9:16`, `3:2`, `2:3`, `4:5`, `5:4`, `21:9`, `9:21`). Stable Image takes it as it is, Nova Canvas keeps `media.image.size`'s area in that shape, gpt-image gets the nearest of its sizes. Without it, `size` as before.
+- `media.image.options.quality` for the `openai` provider (`low`, `medium`, `high`, `auto`), passed to gpt-image models. Anything else refuses the load.
+- `memory.capture`: after a turn that read a file, an app or another tool's result, the harness writes down the facts it established in a carried workspace file, with their source, replacing an earlier fact on the same subject. A later conversation starts from them, where before only what the agent had been asked to save survived. Opt-in; the file must be `context.volatile` and `editable: none`. Emits `memory.captured`. `memory_forget` lists and deletes a captured fact like a note.
 
 ### Changed
 
@@ -22,17 +28,6 @@
 - After a long conversation is compacted, the agent answers the question just asked instead of the one before it. On the turn compaction replaced the history, the earlier requests it kept were sent after the new question, so the model read the previous question last and answered it. Compaction also dropped every reply, so each earlier question read as still open. The new question now always comes last, each earlier request keeps the opening of the reply that answered it, and a long request is cut to its opening with the whole of it one `artifact_read` away.
 - Compaction and "Compact now" write a real summary on Claude models served through Bedrock. The summariser was sent the conversation ending on the agent's own reply, which Claude 5.x refuses and Haiku 4.5 answers with nothing, so every summary fell back to one that keeps no content. It now reads the conversation as one plain-text message. The summary may run to 400 words, and an empty one warns (`compactor_empty`).
 - The chat no longer opens a reply with two blank lines. The paragraph break between one step's text and the next arrived at the front of the next step's reply whenever the text before it was gone - written above a tool row, or withdrawn - so most answers after a tool call sat under an extra gap.
-
-## 0.3.1
-
-### Added
-
-- `channels[].claim` and the `channel.claim` webhook hook. A subscription that lists `channel.claim` is asked about each message from a sender on a channel's `claim` list, after the duplicate check and before `allowFrom`, and answers `handled` (no turn; the message and its reply are written into the session and the reply is sent) or `pass`. No answer within `DISPACH_CLAIM_TIMEOUT_MS` (5 s) is a pass, reported as `channel_claim_failed`. A new `agent.channel.claimed` event says when one was handled. A person's field: `config_set` refuses it.
-- `model.vision`: a role that reads images for one that cannot. An image sent to a blind model, through the API or a channel, is described by `vision` and the turn runs on text. Without it, the message is refused as before.
-- Amazon Ergo 1.0 on Bedrock: a registry row (1M window, 131,072 out, text only), reasoning effort sent as `reasoning.effort` with `none` left out, no `temperature`, prompt caching, and no cache point beside a tool result.
-- Stable Image Ultra (`stability.stable-image-ultra-v1:1`, Bedrock us-west-2) as an `aws` image model: asked for a ratio and a PNG; an image its filter replaced is refused with the reason.
-- `image_generate` takes an optional `aspect` (`1:1`, `16:9`, `9:16`, `3:2`, `2:3`, `4:5`, `5:4`, `21:9`, `9:21`). Stable Image takes it as it is, Nova Canvas keeps `media.image.size`'s area in that shape, gpt-image gets the nearest of its sizes. Without it, `size` as before.
-- `media.image.options.quality` for the `openai` provider (`low`, `medium`, `high`, `auto`), passed to gpt-image models. Anything else refuses the load.
 
 ## 0.3.0 — 2026-12-01
 
