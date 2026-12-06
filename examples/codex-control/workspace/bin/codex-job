@@ -11,14 +11,14 @@ if [ "$#" -ne 2 ]; then
 fi
 repo=$1
 task=$2
-here=$(cd "$(dirname "$0")" && pwd)
-. "$here/codex-env.sh"
 case "$repo" in
     -*)
         echo "codex-job: a repo path cannot start with \"-\". hint: give the repo's absolute path." >&2
         exit 2
         ;;
 esac
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/codex-env.sh"
 if [ ! -d "$repo" ]; then
     echo "codex-job: $repo is not a directory. hint: give the repo's absolute path." >&2
     exit 2
