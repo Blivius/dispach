@@ -90,6 +90,7 @@ import {
     KeyList,
     KeyMinted,
     KeyRecord,
+    McpResponse,
     MembersBody,
     MemoryNote,
     MemoryReads,
@@ -890,6 +891,23 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary: "Answer one blocked tool call.",
         body: ApprovalBody,
         example: { granted: true },
+    },
+    "POST /v1/agents/:id/mcp": {
+        summary: "This agent as an MCP server: one JSON-RPC 2.0 request per POST.",
+        responses: { 200: McpResponse, 400: McpResponse },
+        statuses: [
+            {
+                code: 200,
+                when: "a JSON-RPC response: a result, or an error such as an unknown method",
+            },
+            { code: 202, when: "a JSON-RPC notification, accepted with no body" },
+            {
+                code: 400,
+                when: "not one JSON-RPC request, a batch, an unsupported protocol version, or headers that disagree with the body",
+            },
+        ],
+        description:
+            "Streamable HTTP for MCP clients such as Codex and Claude Code. An encoding of this API: every tool runs the matching route as the same key, and tools/list shows only what the key's capabilities allow. See the MCP section of the wire spec.",
     },
     "POST /v1/keys": {
         summary: "Mint an operator key. The secret is returned once and never again.",

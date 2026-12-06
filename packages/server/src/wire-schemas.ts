@@ -1318,6 +1318,16 @@ export const ApprovalList = z.looseObject({
 })
 export const ApprovalDecided = z.looseObject({ approvalId: str, granted: z.boolean() })
 
+/** One JSON-RPC 2.0 response from the MCP endpoint: a `result` or an `error`, never both. */
+export const McpResponse = z.looseObject({
+    jsonrpc: z.literal("2.0"),
+    id: z.union([z.string(), z.number(), z.null()]),
+    result: z.record(z.string(), z.unknown()).optional(),
+    error: z
+        .looseObject({ code: z.number(), message: str, data: z.unknown().optional() })
+        .optional(),
+})
+
 /** `WebhookSubscription` in core, plus `failing`. Never the secret, except once on create. */
 const Webhook = z.looseObject({
     subscriptionId: str,
