@@ -17,7 +17,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { isAbsolute, join, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { BRAND, HarnessError, nearest, readManifestHeader } from "@dispach/core"
 import { readDotEnv } from "#lib/ambient"
 import { readEnv } from "#lib/env"
@@ -167,6 +167,22 @@ export function insideSandbox(
     const base = resolve(agentsDir(env))
     const target = resolve(targetDir)
     return target === base || target.startsWith(base + sep)
+}
+
+/**
+ * What to type for this agent in a command: its directory name inside the sandbox, its path outside.
+ *
+ * A hint that names the manifest `id` is a dead end whenever the id and the directory differ, and
+ * an agent outside the sandbox has no bare name at all.
+ */
+export function agentRefOf(
+    manifestPath: string,
+    env?: Readonly<Record<string, string | undefined>>,
+): string {
+    const dir = dirname(resolve(manifestPath))
+    return insideSandbox(dir, env) && dirname(dir) === resolve(agentsDir(env))
+        ? basename(dir)
+        : resolve(manifestPath)
 }
 
 /**

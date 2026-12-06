@@ -30,6 +30,7 @@ import {
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { BRAND, HarnessError, processAlive, readManifestHeader, SqliteStore } from "@dispach/core"
+import { realpathOr, selfInvocation } from "#lib/binary"
 import { EXIT_FAILURE, EXIT_OK, LOG_POLL_MS } from "#lib/const"
 import {
     type Attention,
@@ -291,19 +292,9 @@ async function serverInstallAction(
  * is a fact the person installing deserves to be told (see `daemon_binary_in_checkout`).
  */
 function binaryFacts(): BinaryFacts {
-    const execPath = realpathOr(process.execPath)
-    const scriptPath = realpathOr(process.argv[1] ?? "")
+    const { execPath, scriptPath } = selfInvocation()
     const gitRoot = findGitRoot(dirname(scriptPath))
     return { execPath, scriptPath, ...(gitRoot === undefined ? {} : { gitRoot }) }
-}
-
-function realpathOr(path: string): string {
-    try {
-        // Imported lazily so the pure-module boundary stays obvious: this file is the impure one.
-        return require("node:fs").realpathSync(path) as string
-    } catch {
-        return path
-    }
 }
 
 function findGitRoot(from: string): string | undefined {

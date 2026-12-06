@@ -156,6 +156,16 @@ export function SiteFooter() {
                                     Control plane (FSL-1.1)
                                 </Link>
                             </li>
+                            <li>
+                                <Link href="/privacy" className="hover:text-fd-foreground">
+                                    Privacy
+                                </Link>
+                            </li>
+                            <li>
+                                <Link href="/terms" className="hover:text-fd-foreground">
+                                    Terms
+                                </Link>
+                            </li>
                         </ul>
                     </div>
                 </div>

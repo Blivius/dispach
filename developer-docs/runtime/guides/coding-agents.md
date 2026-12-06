@@ -85,6 +85,7 @@ One question is open per agent at a time; another waits behind it. Your answer s
 | Antigravity | `agy plugin install https://github.com/blivius/dispach-plugins/tree/main/plugins/dispach-agent`, then `agy plugin enable dispach-agent`, which asks for the URL and token |
 | Codex | `codex mcp add dispach --url http://127.0.0.1:7420/v1/agents/<agent-id>/mcp --bearer-token-env-var DISPACH_TOKEN`, with the key in `DISPACH_TOKEN` |
 | Gemini CLI | Add the server under `mcpServers` in `settings.json`, as below |
+| Any client that launches a command | `dispach mcp-config <agent>` prints its configuration, as below |
 
 ```json
 {
@@ -96,6 +97,23 @@ One question is open per agent at a time; another waits behind it. Your answer s
   }
 }
 ```
+
+A client that starts its servers as commands (stdio), such as Claude Desktop or a desktop plugin, runs `dispach mcp`. It relays to the endpoint of an agent served on the same machine and finds the token there itself, so the client's configuration holds no secret. With no agent named it uses the one agent being served, and keeps it until the client closes; with several, it names them and you pick one.
+
+Get the configuration from `dispach mcp-config <agent>`, or `/mcp-config` in a session. It prints the `claude mcp add` and `codex mcp add` lines and an `mcpServers` block with every path absolute:
+
+```json
+{
+  "mcpServers": {
+    "dispach": {
+      "command": "/opt/homebrew/bin/node",
+      "args": ["/opt/homebrew/lib/node_modules/dispach/dist/index.js", "mcp", "/Users/you/.dispach/agents/milo/agent.yaml"]
+    }
+  }
+}
+```
+
+Absolute, because a desktop app on macOS starts with launchd's `PATH`, which has no `node` and no `dispach`: `"command": "dispach"` works from a terminal and fails in the app. Run `mcp-config` again after changing Node versions or moving the install. `mcp-config --json` gives the same facts for a script.
 
 `codex exec` with `approval_policy = "never"` refuses a tool that is not read-only unless the server allows it. For headless Codex runs, add this under `[mcp_servers.dispach]` in `~/.codex/config.toml`:
 

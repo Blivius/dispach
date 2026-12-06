@@ -520,6 +520,34 @@ export const COMMANDS: readonly CommandSpec[] = [
         flags: [STORE, JSON_FLAG],
     },
     {
+        // The agent's own MCP endpoint over stdio, for clients that launch a command rather than call
+        // a URL. `hidden`: it owns stdin and stdout until the client closes them.
+        name: "mcp",
+
+        inSession: "hidden",
+        needsServer: false,
+        summary: "serve an agent's MCP endpoint over stdio, for clients that launch a command",
+        // Optional: a plugin cannot name the user's agent, so none means the one served here.
+        args: [
+            {
+                ...MANIFEST,
+                required: false,
+                help: "the agent to bridge (default: the one agent served on this machine)",
+            },
+        ],
+        flags: [STORE],
+    },
+    {
+        // The readable half of `mcp`: what to paste into a client, with every path absolute. A
+        // session cannot run `mcp` (it owns stdio), so this is how one is connected from inside it.
+        name: "mcp-config",
+        inSession: "output",
+        needsServer: false,
+        summary: "print how to connect an MCP client to an agent, with absolute paths",
+        args: [MANIFEST],
+        flags: [STORE, JSON_FLAG],
+    },
+    {
         name: "validate",
 
         inSession: "output",
