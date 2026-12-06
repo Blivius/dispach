@@ -380,7 +380,7 @@ id: milo
 | `delivery` | `object` |  | How replies reach a channel. |
 | `delivery.default` | `string` |  | A channel id for turns with no originating channel. Checked against the declared channels; nothing in this release routes by it, since a schedule names its recipient in `deliver`. |
 | `delivery.reply` | `"all" \| "final"` | `"all"` | What a channel reply carries: every step's prose joined, or only the last step's, so a lead-in repeated before each tool call reaches the person once. |
-| `delivery.targets` | `map of object` | `{}` | Named delivery targets. Reserved: each entry's `channel` is checked against the declared channels, and nothing in this release reads the map. |
+| `delivery.targets` | `map of object` | `{}` | Named delivery targets. Each entry's `channel` is checked against the declared channels. `owner` is the one name the runtime reads: where `notify_owner` and `ask_owner` reach the agent's owner over MCP. |
 | `delivery.targets.<name>.channel` | `string` | required | The id of a channel this agent declares. |
 | `delivery.targets.<name>.to` | `string` | required | The address the channel sends to, in that channel's format, such as a Telegram chat id. Not the same vocabulary as `allowFrom`. |
 

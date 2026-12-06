@@ -4,6 +4,9 @@
 
 ### Added
 
+- An MCP endpoint on every served agent, `POST /v1/agents/{id}/mcp` (Streamable HTTP, bearer auth, capability `chat`). Codex, Claude Code or any MCP client can `ask` the agent, read a turn, and list and decide approvals. With an owner target (`delivery.targets.owner`), it can also `notify_owner` and `ask_owner`, the second answered by the owner's next message in that chat (`get_reply`). A scoped key sees only the tools its capabilities allow.
+- `examples/codex-control`: steer Codex from Telegram. The agent starts `codex exec` jobs through two wrappers with fixed flags, Codex asks you in the chat when it needs a decision, its report arrives when it finishes, and your reply continues the same Codex session.
+- The official Dispach plugin, [blivius/dispach-plugins](https://github.com/blivius/dispach-plugins): seven skills that teach Claude Code, Codex, Antigravity, Gemini CLI and any skills.sh agent to set up, run and call Dispach agents.
 - `channels[].claim` and the `channel.claim` webhook hook. A subscription that lists `channel.claim` is asked about each message from a sender on a channel's `claim` list, after the duplicate check and before `allowFrom`, and answers `handled` (no turn; the message and its reply are written into the session and the reply is sent) or `pass`. No answer within `DISPACH_CLAIM_TIMEOUT_MS` (5 s) is a pass, reported as `channel_claim_failed`. A new `agent.channel.claimed` event says when one was handled. A person's field: `config_set` refuses it.
 - `model.vision`: a role that reads images for one that cannot. An image sent to a blind model, through the API or a channel, is described by `vision` and the turn runs on text. Without it, the message is refused as before.
 - Amazon Ergo 1.0 on Bedrock: a registry row (1M window, 131,072 out, text only), reasoning effort sent as `reasoning.effort` with `none` left out, no `temperature`, prompt caching, and no cache point beside a tool result.
@@ -14,10 +17,14 @@
 
 ### Changed
 
+- The client's `turn.text()` throws a `DispachError` with the turn's own code and hint when the turn ended with an error, `turn_stopped` included, where before it returned `""`. A stopped turn's partial text is still on `get()`.
 - A compaction summary is written in fixed sections: what was established, decided and produced, what the person is still owed, what was in progress with its next step, and what the summary leaves out. A task held for the person's answer is now named in the summary, so the conversation picks it up after compaction instead of losing it.
 
 ### Fixed
 
+- Questions to the owner and notices sent to them land in the owner's own conversation when `sessions.scope` is `owner`, where before they were stored under the raw chat key, so the agent never saw them.
+- `channels list` reports a channel token that is only exported in the environment as set, as `validate` and `serve` already did, instead of `NOT SET`.
+- `status` reports a disabled channel as `disabled` instead of `undefined`.
 - On Amazon Ergo, a conversation's second message no longer fails with a Bedrock `ValidationException`. Ergo refuses a cache point on an assistant message, which is where the history's cache points sat; for Ergo each one now moves to the end of the next user message that holds no tool result, so the history still reads from the cache.
 - When compaction cuts a tool result out of the prompt, its marker now says the cut is the prompt's only and that the result should be read again with `artifact_read` before a value from it is used or questioned. An agent copying records from a cut result checked its work against what it could still see, called correct records made up, and deleted them.
 - A conversation no longer stops working after a turn that ended on a tool call it could not use twice. That turn stored its last tool calls with no results, and Bedrock refused every later turn in the conversation, "hi" included, with a `ValidationException`. Each call is now answered before the turn ends, and a conversation already stored that way is answered when the next turn reads it, so it works again with nothing to clean up. The answer supplied says the call may or may not have run, since a turn stopped mid-call may have done the work. A stored result found away from its call is moved back beside it, and one that answers no call, or answers one twice, is left out of the prompt.

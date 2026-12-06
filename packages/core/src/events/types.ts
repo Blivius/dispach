@@ -205,6 +205,26 @@ export interface EventDataMap {
         by: "approver" | "error" | "abandoned"
     }
     /**
+     * A question was put to the agent's owner (`ask_owner`, decision 20.4). `queued` means it waits
+     * behind one already out, because the owner is asked one thing at a time. No question text: it
+     * is in the owner chat's history for whoever reaches that session, and the bus is not that.
+     */
+    "question.asked": {
+        questionId: string
+        channelId: string
+        queued: boolean
+    }
+    /** The owner's next message in that chat answered it. It started no turn. */
+    "question.answered": {
+        questionId: string
+        channelId: string
+    }
+    /** Nobody answered in time (`ttl`), or the process went down with it open (`shutdown`). */
+    "question.abandoned": {
+        questionId: string
+        reason: "ttl" | "shutdown"
+    }
+    /**
      * A delegation began. Emitted on the **supervisor's** context, so the envelope's `turnId` is
      * the turn that is waiting rather than the member's.
      *
@@ -807,6 +827,9 @@ export const EVENT_TYPES = [
     "plugin.slow",
     "approval.requested",
     "approval.resolved",
+    "question.asked",
+    "question.answered",
+    "question.abandoned",
     "handoff.start",
     "handoff.result",
     "peer.ask",

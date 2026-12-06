@@ -218,6 +218,71 @@ jobs:
           fi
 
   # ─────────────────────────────────────────────────────────────────────────────────────────
+  # The plugin's freshness, layer 2: `blivius/dispach-plugins` carries every command's `--help` in
+  # `skills/dispach-setup/references/cli.md` and the release it was checked against as its version.
+  # Both are regenerated here from the version the registry serves, by that repository's own
+  # `scripts/cli.mjs`, and proposed as a pull request rather than pushed, because each plugin
+  # version re-enters the directories' review and Moeen decides when. `PLUGINS_TOKEN` is a
+  # fine-grained PAT with contents and pull-requests write on that one repository. **Absent, the job
+  # fails and names the secret**: the tap's warning-only arrangement served a stale version for a
+  # whole release. Never for a pre-release.
+  plugins:
+    needs: npm
+    if: startsWith(github.ref, 'refs/tags/v') && needs.npm.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: PLUGINS_TOKEN is set
+        run: |
+          if [ -z "$PLUGINS_TOKEN" ]; then
+            echo "::error::PLUGINS_TOKEN is not set — blivius/dispach-plugins was not updated for this release. Add a fine-grained PAT with contents and pull-requests write on that repository and re-run this job."
+            exit 1
+          fi
+        env:
+          PLUGINS_TOKEN: ${{ secrets.PLUGINS_TOKEN }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.13.0
+
+      - name: install the published version
+        run: |
+          version="${{ needs.npm.outputs.version }}"
+          for _ in $(seq 1 90); do
+            npm view "dispach@${version}" version >/dev/null 2>&1 && break
+            sleep 20
+          done
+          npm install --global "dispach@${version}"
+          [ "$(dispach --version)" = "$version" ] || { echo "::error::dispach@${version} did not install"; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          repository: blivius/dispach-plugins
+          token: ${{ secrets.PLUGINS_TOKEN }}
+
+      - name: regenerate, check and propose
+        env:
+          GH_TOKEN: ${{ secrets.PLUGINS_TOKEN }}
+        run: |
+          version="${{ needs.npm.outputs.version }}"
+          node scripts/cli.mjs render
+          node scripts/cli.mjs bump "$version"
+          node scripts/cli.mjs drift
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "the plugin already matches ${version}"
+            exit 0
+          fi
+          branch="release/${version}"
+          git switch -c "$branch"
+          git commit -am "chore(release): dispach ${version}"
+          git push --force origin "$branch"
+          gh pr create --head "$branch" --title "dispach ${version}" \
+            --body "Regenerated \`references/cli.md\` from \`dispach@${version}\` and set every manifest to ${version}. The drift check passed against it." \
+            || echo "a pull request for ${branch} is already open"
+
+  # ─────────────────────────────────────────────────────────────────────────────────────────
   # The standalone builds: Node 26.13.0 plus the published tarball, one archive per platform, and the
   # `install.sh` that fetches them (`curl -fsSL …/releases/latest/download/install.sh | sh`).
   #

@@ -25,8 +25,8 @@ One package, one number, one tag. Semver. Short bullets in `CHANGELOG.md`; the r
 4. **Watch the workflow.** `release.yml` publishes to npm, creates the GitHub Release with the
    changelog section as its body, commits the formula to `blivius/homebrew-tap`, builds the
    four standalone archives from the published tarball, installs them on Linux and macOS, attaches
-   them with `SHA256SUMS` and `install.sh` to the release, and pushes the image to GHCR and to Docker Hub (`docker.io/moeenmahmud007/dispach`). It needs three secrets:
-   `NPM_TOKEN`, `TAP_TOKEN` (a fine-grained PAT with contents:write on the tap) and `DOCKERHUB_TOKEN`. Any one missing **fails the job by name** rather than skipping.
+   them with `SHA256SUMS` and `install.sh` to the release, pushes the image to GHCR and to Docker Hub (`docker.io/moeenmahmud007/dispach`), and opens a pull request on `blivius/dispach-plugins` with the plugin's regenerated CLI reference and the new version (merge it to ship the plugin). It needs four secrets:
+   `NPM_TOKEN`, `TAP_TOKEN` (a fine-grained PAT with contents:write on the tap), `DOCKERHUB_TOKEN` and `PLUGINS_TOKEN` (a fine-grained PAT with contents and pull-requests write on `blivius/dispach-plugins`). Any one missing **fails the job by name** rather than skipping.
 5. **Check the four installs**:
 
    ```bash

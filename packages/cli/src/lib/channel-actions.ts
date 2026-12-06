@@ -30,6 +30,7 @@ import {
     type AgentManifest,
     editManifest,
     HarnessError,
+    mergeEnv,
     parseDotEnv,
     readManifestHeader,
 } from "@dispach/core"
@@ -81,11 +82,21 @@ export interface ChannelEntry {
  */
 const CREDENTIAL_FIELD: ReadonlyMap<string, string> = new Map([["telegram", "tokenEnv"]])
 
-export function channelsOf(manifestPath: string): readonly ChannelEntry[] {
+/**
+ * `env` is the process environment, read over the `.env` the way the runtime reads it (`mergeEnv`):
+ * a token that is only exported is set for `validate` and `serve`, so it is set here too.
+ */
+export function channelsOf(
+    manifestPath: string,
+    env: Record<string, string | undefined> = process.env,
+): readonly ChannelEntry[] {
     const header = readManifestHeader(manifestPath)
     const declared = header.channels ?? []
     const envPath = envPathOf(manifestPath)
-    const env = existsSync(envPath) ? parseDotEnv(readFileSync(envPath, "utf8")) : {}
+    const merged = mergeEnv(
+        existsSync(envPath) ? parseDotEnv(readFileSync(envPath, "utf8")) : {},
+        env,
+    )
 
     return declared.map((channel) => {
         const field = CREDENTIAL_FIELD.get(channel.type)
@@ -101,7 +112,7 @@ export function channelsOf(manifestPath: string): readonly ChannelEntry[] {
             // Absent means enabled, which is the schema's default and what a reader expects.
             enabled: channel.enabled !== false,
             ...(variable === undefined ? {} : { credentialEnv: variable }),
-            ...(variable === undefined ? {} : { credentialSet: (env[variable] ?? "") !== "" }),
+            ...(variable === undefined ? {} : { credentialSet: (merged[variable] ?? "") !== "" }),
             ...(typeof (channel as Record<string, unknown>).pairWith === "string"
                 ? { pairWith: (channel as Record<string, unknown>).pairWith as string }
                 : {}),

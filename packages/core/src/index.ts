@@ -456,6 +456,7 @@ export {
     // Two definitions of alive is how a status command comes to disagree with the thing it reports.
     processAlive,
 } from "./runtime/lease.ts"
+export { type OwnerTarget, QUESTION_TTL_MS, type Reply } from "./runtime/questions.ts"
 export {
     type AgentSource,
     type BootReport,

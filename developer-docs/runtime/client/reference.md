@@ -908,7 +908,7 @@ Uses [`stream()`](#stream).
 text(): Promise<string>
 ```
 
-Wait for the turn to finish and return its stored text.
+Wait for the turn to finish and return its stored text. Throws `DispachError` with the turn's own code and hint when it ended with one (a failure, a timeout, `turn_stopped`).
 
 Uses [`stream()`](#stream) and [`get()`](#get).
 
@@ -939,5 +939,6 @@ Calls [`POST /v1/agents/{id}/turns/{turnId}/stop`](/docs/reference/http/v1/agent
 | `GET /docs` | The interactive API reference page, for a browser. |
 | `GET /v1/openapi.json` | The OpenAPI document; read it with any OpenAPI tool. |
 | `GET /v1/ws` | The WebSocket. The client speaks HTTP and SSE only. |
+| `POST /v1/agents/{id}/mcp` | The MCP endpoint, for MCP clients such as Codex and Claude Code. Each tool runs a route the client already wraps. |
 | `POST /v1/channels/{channelId}/webhook/{agentId}` | Called by a messaging provider, never by an application. |
 | `GET /v1/agents/{id}/schedules/{sid}` | `schedules()` returns every schedule with the same fields. |

@@ -23,6 +23,7 @@ import {
     type AgentStateRecord,
     type AnyEvent,
     agentOf,
+    BRAND,
     beginPlanSignIn,
     bundleSections,
     CHATGPT_AUTH,
@@ -88,6 +89,7 @@ import {
 import { type ApprovalRegistry, createApprovalRegistry } from "./approvals.ts"
 import { authorise } from "./auth.ts"
 import type { ClaimTicket } from "./keys.ts"
+import { handleMcp } from "./mcp.ts"
 import { openapiDocument } from "./openapi.ts"
 import {
     corsHeaders,
@@ -2555,6 +2557,56 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 }
                 return json({ approvalId, granted: input.granted })
             }),
+        { capability: "chat" },
+    )
+
+    // ─── MCP (decision 20.1, docs/28-SPEC-MCP-INBOUND.md) ───────────────────────────────────
+
+    /**
+     * A `/v1` request run as an already-authenticated principal: the route's own handler, behind the
+     * same capability check `dispatch` applies. This is what makes MCP an encoding of `/v1` rather
+     * than a second implementation of it: scopes, 404-not-403 and every route fix carry over.
+     * Authentication and the origin check already happened on the MCP request itself.
+     */
+    const internal = async (
+        principal: Principal,
+        method: "GET" | "POST",
+        path: string,
+        body?: unknown,
+    ): Promise<Response> => {
+        const match = router.match(method, path)
+        if (match.kind !== "found") return noRoute(method, path)
+        if (match.capability !== "open" && !can(principal, match.capability)) {
+            return forbidden(match.capability, `${method} ${path}`)
+        }
+        const url = new URL(path, "http://internal.invalid")
+        const request = new Request(url.href, {
+            method,
+            ...(body === undefined
+                ? {}
+                : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+        })
+        return runHandler(match.handler, { request, url, params: match.params, principal })
+    }
+
+    /**
+     * An agent as an MCP server. `chat` to reach it at all, because the endpoint takes writes (a POST
+     * is never `read`, `boundaries.test.ts`); each tool then requires its own capability on top, and
+     * `tools/list` shows only what this key may call.
+     */
+    router.add(
+        "POST",
+        "/v1/agents/:id/mcp",
+        (context) =>
+            withAgent(runtime, context, async (agent) =>
+                handleMcp(context.request, {
+                    agentId: agent.id,
+                    principal: context.principal,
+                    call: (method, path, body) => internal(context.principal, method, path, body),
+                    hub: runtime.channels,
+                    serverInfo: { name: BRAND.slug, version: VERSION },
+                }),
+            ),
         { capability: "chat" },
     )
 

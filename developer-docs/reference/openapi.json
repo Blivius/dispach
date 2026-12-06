@@ -5064,6 +5064,170 @@
                 }
             }
         },
+        "/v1/agents/{id}/mcp": {
+            "post": {
+                "summary": "This agent as an MCP server: one JSON-RPC 2.0 request per POST.",
+                "description": "Requires the `chat` capability.\n\nStreamable HTTP for MCP clients such as Codex and Claude Code. An encoding of this API: every tool runs the matching route as the same key, and tools/list shows only what the key's capabilities allow. See the MCP section of the wire spec.",
+                "tags": [
+                    "agents"
+                ],
+                "x-capability": "chat",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "description": "The agent's id, as in its manifest.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "a JSON-RPC response: a result, or an error such as an unknown method",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "jsonrpc": {
+                                            "type": "string",
+                                            "const": "2.0"
+                                        },
+                                        "id": {
+                                            "type": [
+                                                "string",
+                                                "number",
+                                                "null"
+                                            ]
+                                        },
+                                        "result": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "number"
+                                                },
+                                                "message": {
+                                                    "type": "string"
+                                                },
+                                                "data": {}
+                                            },
+                                            "required": [
+                                                "code",
+                                                "message"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "jsonrpc",
+                                        "id"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "202": {
+                        "description": "a JSON-RPC notification, accepted with no body"
+                    },
+                    "400": {
+                        "description": "not one JSON-RPC request, a batch, an unsupported protocol version, or headers that disagree with the body",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "jsonrpc": {
+                                            "type": "string",
+                                            "const": "2.0"
+                                        },
+                                        "id": {
+                                            "type": [
+                                                "string",
+                                                "number",
+                                                "null"
+                                            ]
+                                        },
+                                        "result": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "number"
+                                                },
+                                                "message": {
+                                                    "type": "string"
+                                                },
+                                                "data": {}
+                                            },
+                                            "required": [
+                                                "code",
+                                                "message"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "jsonrpc",
+                                        "id"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `chat` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such agent, or it is switched off, or it is outside this key's scope; or no such resource under it.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/keys": {
             "post": {
                 "summary": "Mint an operator key. The secret is returned once and never again.",

@@ -1,6 +1,6 @@
 # API reference
 
-Every HTTP endpoint the runtime serves, <!-- fact:endpoints -->93<!-- /fact --> operations, is listed in this section's sidebar under **HTTP API**, grouped by resource. Each page gives the request body, parameters, the success response body, every status the route returns, and the error shape.
+Every HTTP endpoint the runtime serves, <!-- fact:endpoints -->94<!-- /fact --> operations, is listed in this section's sidebar under **HTTP API**, grouped by resource. Each page gives the request body, parameters, the success response body, every status the route returns, and the error shape.
 
 [site:reference-hub]: #
 

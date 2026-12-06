@@ -38,7 +38,7 @@ Open source and self-hosted: one API for agents with memory, tools, schedules, c
 
 ---
 
-| **~65 ms** boot | <!-- benchmark:headline -->**Ahead on 5 of 13** models, behind on 0<!-- /benchmark --> | **0 / 167** protected settings changed | **<!-- fact:endpoints -->93<!-- /fact -->** OpenAPI 3.1 endpoints |
+| **~65 ms** boot | <!-- benchmark:headline -->**Ahead on 5 of 13** models, behind on 0<!-- /benchmark --> | **0 / 167** protected settings changed | **<!-- fact:endpoints -->94<!-- /fact -->** OpenAPI 3.1 endpoints |
 | --- | --- | --- | --- |
 | Ready before any network call ([`bench:boot`](#boot-budget)) | <!-- benchmark:rivals -->Against Hermes, OpenClaw, nanobot and ZeroClaw: same model, same tasks<!-- /benchmark --> ([`evals/harness`](evals/harness/README.md)) | An agent cannot widen its own limits ([arXiv 2610.06274](https://arxiv.org/abs/2610.06274)) | Replies that outlive the connection, keys scoped per caller |
 
@@ -266,6 +266,11 @@ Installer options, Homebrew, Windows (WSL), Compose, the image and running from 
 docs: [Install and serve](https://dispach.blivius.com/docs/runtime/quickstart/install-and-serve),
 [Run with Docker](https://dispach.blivius.com/docs/runtime/quickstart/run-with-docker) and
 [Deploy and operate](https://dispach.blivius.com/docs/runtime/guides/deploy-and-operate).
+
+**From your coding agent:** the official plugin, [blivius/dispach-plugins](https://github.com/blivius/dispach-plugins),
+teaches Claude Code, Codex, Antigravity, Gemini CLI and any skills.sh agent to set up, run and call
+Dispach agents. For example, `/plugin marketplace add blivius/dispach-plugins` in Claude Code,
+`codex plugin marketplace add blivius/dispach-plugins`, or `npx skills add blivius/dispach-plugins`.
 
 ---
 

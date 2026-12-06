@@ -2,7 +2,7 @@
 
 The HTTP API is how a product drives Dispach: create and configure agents, send them messages, follow the turns those messages start, and read what happened afterwards. It is plain HTTP and JSON for control, Server-Sent Events for streams, and one WebSocket for the cases that are genuinely bidirectional. `curl` is enough to drive all of it, and the TypeScript client in [the client guide](../client/README.md) is a convenience over the same routes rather than a separate protocol.
 
-This section explains how the parts fit together. The [generated HTTP reference](../../reference/README.md) lists every operation, <!-- fact:endpoints -->93<!-- /fact --> of them, with its request body, parameters, response body and every status it returns.
+This section explains how the parts fit together. The [generated HTTP reference](../../reference/README.md) lists every operation, <!-- fact:endpoints -->94<!-- /fact --> of them, with its request body, parameters, response body and every status it returns.
 
 ## Base URL and versioning
 

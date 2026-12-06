@@ -17,6 +17,7 @@
  * cannot stall another.
  */
 
+import { randomUUID } from "node:crypto"
 import type {
     ChannelBinding,
     ChannelHost,
@@ -29,17 +30,25 @@ import type {
     WebhookDelivery,
     WebhookOutcome,
 } from "../channels/channel.ts"
-import { type InboundDecision, Inbox } from "../channels/inbox.ts"
+import { type InboundDecision, Inbox, isAllowed } from "../channels/inbox.ts"
 import { Outbox } from "../channels/outbox.ts"
-import { type ErrorDetail, GovernorError, imageRefused, isHarnessError } from "../errors.ts"
+import {
+    ConfigError,
+    type ErrorDetail,
+    GovernorError,
+    imageRefused,
+    isHarnessError,
+} from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
 import { endNote } from "../loop/turn-end.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import { imageFromBytes, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "../media/image-input.ts"
 import type { ImageInput } from "../model/provider.ts"
+import { formatSessionKey } from "../store/session-key.ts"
 import type { DeliveryAttachment, OutboxStore } from "../store/store.ts"
 import type { ChannelClaimData, ChannelClaimOutcome } from "../webhooks/webhooks.ts"
 import type { Agent } from "./agent.ts"
+import { type OwnerTarget, type Question, Questions, type Reply } from "./questions.ts"
 
 /**
  * How a channel package is registered, mirroring `ToolProviderFactory`.
@@ -75,6 +84,8 @@ export interface ChannelHubOptions {
     readonly claim?: (agentId: string, data: ChannelClaimData) => Promise<ChannelClaimOutcome>
     /** How long a delivery may sit unsent before the poll loop notices. */
     readonly pollIntervalMs?: number
+    /** How long a question to the owner may wait. `QUESTION_TTL_MS` when absent. */
+    readonly questionTtlMs?: number
 }
 
 /**
@@ -106,6 +117,7 @@ export class ChannelHub {
     readonly #agents = new Map<string, Bound>()
     /** One promise chain per session key. See the file comment. */
     readonly #queues = new Map<string, Promise<void>>()
+    readonly #questions: Questions
     #started = false
     #stopped = false
 
@@ -114,6 +126,17 @@ export class ChannelHub {
         this.#outboxStore = options.outboxStore
         this.#claim = options.claim
         this.#pollIntervalMs = options.pollIntervalMs
+        this.#questions = new Questions({
+            ...(options.questionTtlMs === undefined ? {} : { ttlMs: options.questionTtlMs }),
+            onAbandon: (question, reason, next) => {
+                this.#bus.emit(
+                    "question.abandoned",
+                    { questionId: question.id, reason },
+                    { agentId: question.agentId },
+                )
+                if (next !== undefined) void this.#putQuestion(next)
+            },
+        })
     }
 
     /**
@@ -353,6 +376,7 @@ export class ChannelHub {
     async stop(): Promise<void> {
         if (this.#stopped) return
         this.#stopped = true
+        this.#questions.shutdown()
         for (const bound of this.#agents.values()) {
             bound.outbox.stop()
             for (const binding of bound.bindings) {
@@ -539,7 +563,158 @@ export class ChannelHub {
             this.#reject(bound.agent.id, transport, raw, decision)
             return
         }
+        if (await this.#answered(bound, transport, decision.message)) return
         await this.#runTurn(bound, transport, decision.message)
+    }
+
+    // ─── Questions to the owner (decision 20.4, docs/28-SPEC-MCP-INBOUND.md) ────────────────
+
+    /** The agent's `delivery.targets.owner`, or `undefined` when it declares none. */
+    ownerTarget(agentId: string): OwnerTarget | undefined {
+        return this.#agents.get(agentId)?.agent.manifest.delivery?.targets.owner
+    }
+
+    /**
+     * Put a question to the owner. Delivered now when nothing else is out, queued behind the one that
+     * is otherwise. The answer is the owner's next message in that chat; read it with `reply`.
+     */
+    async ask(
+        agentId: string,
+        input: { readonly text: string; readonly askedBy: string },
+    ): Promise<{ readonly questionId: string }> {
+        const target = this.#requireOwner(agentId)
+        const { question, deliverNow } = this.#questions.add({ agentId, ...input, target })
+        this.#bus.emit(
+            "question.asked",
+            { questionId: question.id, channelId: target.channel, queued: !deliverNow },
+            { agentId },
+        )
+        if (deliverNow) await this.#putQuestion(question)
+        return { questionId: question.id }
+    }
+
+    /** The answer to a question `askedBy` put, waiting up to `waitMs` for it. */
+    reply(agentId: string, questionId: string, askedBy: string, waitMs: number): Promise<Reply> {
+        return this.#questions.reply(agentId, questionId, askedBy, waitMs)
+    }
+
+    /** Tell the owner something. Recorded in that chat's history, delivered through the outbox. */
+    async notify(agentId: string, text: string): Promise<void> {
+        const target = this.#requireOwner(agentId)
+        // One notification is one delivery: nothing re-enqueues it, so a fresh key per call.
+        await this.#toOwner(agentId, target, text, `notify:${randomUUID()}`)
+    }
+
+    #requireOwner(agentId: string): OwnerTarget {
+        const target = this.ownerTarget(agentId)
+        if (target === undefined) {
+            throw new ConfigError({
+                code: "owner_target_missing",
+                message: `Agent "${agentId}" has no owner target, so there is nowhere to reach its owner.`,
+                hint: 'Add `delivery: { targets: { owner: { channel: <channel id>, to: "<chat id>" } } }` to agent.yaml. `to` is the chat id the owner\'s messages arrive on (`schedules --recipients` lists them), not a handle.',
+                field: "delivery.targets.owner",
+            })
+        }
+        return target
+    }
+
+    async #putQuestion(question: Question): Promise<void> {
+        this.#questions.markAsked(question)
+        await this.#toOwner(
+            question.agentId,
+            question.target,
+            `${question.text}\n\n(Your next message here answers this.)`,
+            `question:${question.id}`,
+        )
+    }
+
+    async #toOwner(agentId: string, target: OwnerTarget, text: string, key: string): Promise<void> {
+        const bound = this.#agents.get(agentId)
+        if (bound === undefined) return
+        const sessionKey = formatSessionKey({ channel: target.channel, peerId: target.to })
+        await bound.agent.recordDelivered(text, {
+            sessionKey: await this.#ownerSession(bound, target.channel, sessionKey, target.to),
+        })
+        await bound.outbox.enqueue({
+            agentId,
+            sessionKey,
+            channelId: target.channel,
+            recipient: target.to,
+            text,
+            key,
+        })
+        await bound.outbox.drain(agentId)
+    }
+
+    /**
+     * The conversation the owner's own turns in this chat run in. Under `sessions.scope: owner` that is
+     * `owner:<P>`, not the channel key, so a question, its answer and a notification recorded under the
+     * channel key would sit in a session no later turn reads: the agent would never see what Codex
+     * reported. Resolved by the function `Agent.send` uses, so the two cannot disagree.
+     */
+    async #ownerSession(
+        bound: Bound,
+        channelId: string,
+        channelKey: string,
+        sender: string,
+    ): Promise<string> {
+        const type =
+            bound.bindings.find((binding) => binding.transport.id === channelId)?.transport.type ??
+            channelId
+        return bound.agent.resolveSessionKey(channelKey, {
+            source: channelId,
+            from: { id: `${type}:${sender}`, kind: "user" },
+        })
+    }
+
+    /**
+     * Whether this message answers the question out. Runs after `allowFrom`, so a sender it refuses
+     * never answers; only the owner target's own one-to-one chat does, in words. An answer starts no
+     * turn: it is recorded in that chat's history, acknowledged, and handed to whoever is waiting.
+     */
+    async #answered(
+        bound: Bound,
+        transport: ChannelTransport,
+        message: InboundMessage,
+    ): Promise<boolean> {
+        const agentId = bound.agent.id
+        const question = this.#questions.outstanding(agentId)
+        if (question === undefined) return false
+        const { channel, to } = question.target
+        const text = message.text.trim()
+        if (
+            transport.id !== channel ||
+            to === "*" ||
+            message.group === true ||
+            message.senderKind === "agent" ||
+            message.audio !== undefined ||
+            text === "" ||
+            !isAllowed(message, [to])
+        ) {
+            return false
+        }
+        await bound.agent.observe(text, {
+            sessionKey: await this.#ownerSession(
+                bound,
+                transport.id,
+                message.sessionKey,
+                message.senderId ?? message.peerId,
+            ),
+            from: {
+                id: `${transport.type}:${message.senderId ?? message.peerId}`,
+                kind: "user",
+                ...(message.senderName === undefined ? {} : { name: message.senderName }),
+            },
+        })
+        const next = this.#questions.answer(question, text)
+        this.#bus.emit(
+            "question.answered",
+            { questionId: question.id, channelId: transport.id },
+            { agentId, sessionKey: message.sessionKey },
+        )
+        await this.#toOwner(agentId, question.target, "Got it, passed on.", `answer:${question.id}`)
+        if (next !== undefined) await this.#putQuestion(next)
+        return true
     }
 
     #reject(

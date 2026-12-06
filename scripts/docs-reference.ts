@@ -35,6 +35,8 @@ const NOT_WRAPPED: Readonly<Record<string, string>> = {
     "GET /docs": "The interactive API reference page, for a browser.",
     "GET /v1/openapi.json": "The OpenAPI document; read it with any OpenAPI tool.",
     "GET /v1/ws": "The WebSocket. The client speaks HTTP and SSE only.",
+    "POST /v1/agents/{}/mcp":
+        "The MCP endpoint, for MCP clients such as Codex and Claude Code. Each tool runs a route the client already wraps.",
     "POST /v1/channels/{}/webhook/{}": "Called by a messaging provider, never by an application.",
     "GET /v1/agents/{}/schedules/{}": "`schedules()` returns every schedule with the same fields.",
 }
