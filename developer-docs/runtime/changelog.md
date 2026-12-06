@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+_Nothing yet._
+
+## 0.3.1 — 2026-12-06
+
 ### Added
 
 - An MCP endpoint on every served agent, `POST /v1/agents/{id}/mcp` (Streamable HTTP, bearer auth, capability `chat`). Codex, Claude Code or any MCP client can `ask` the agent, read a turn, and list and decide approvals. With an owner target (`delivery.targets.owner`), it can also `notify_owner` and `ask_owner`, the second answered by the owner's next message in that chat (`get_reply`). A scoped key sees only the tools its capabilities allow.
