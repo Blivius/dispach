@@ -99,3 +99,19 @@ describe("`linked` is a claim about a pairing, not about a file", () => {
         expect(tg?.paired).toBeUndefined()
     })
 })
+
+describe("a credential counts wherever the runtime would read it", () => {
+    // `validate` and `serve` read the environment over the .env (`mergeEnv`). The listing read the
+    // .env alone, so an exported token printed NOT SET beside a `validate` that passed, and an
+    // agent following the listing stopped to ask for a secret it already had.
+    const tg = (path: string, env: Record<string, string>) =>
+        channelsOf(path, env).find((channel) => channel.id === "tg")
+
+    test("a token exported in the environment is set", () => {
+        expect(tg(agent(), { TELEGRAM_BOT_TOKEN: "123:abc" })?.credentialSet).toBe(true)
+    })
+
+    test("a token in neither place is not", () => {
+        expect(tg(agent(), {})?.credentialSet).toBe(false)
+    })
+})
