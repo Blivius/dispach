@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- `dispach mcp [agent]` serves an agent's MCP endpoint over stdio, for clients that launch a command rather than call a URL (a ChatGPT desktop plugin, Claude Desktop). It finds the server's token on the machine, so the client is configured with a command and no secret. With no agent named it uses the one agent served on the machine, and names them when there are several.
+- `dispach mcp-config <agent>` (and `/mcp-config` in a session) prints how to connect an MCP client to an agent: `claude mcp add` and `codex mcp add` lines and an `mcpServers` block with absolute paths, because a desktop app does not start from your shell's `PATH`, plus the scoped-key route for a client that calls the URL.
 
 ## 0.3.1 — 2026-12-06
 

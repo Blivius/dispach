@@ -40,6 +40,12 @@ and growing `PluginContext` for one first-party consumer is two contracts to kee
   - `server/discover` is required;
   - `tools/list` carries `ttlMs` and `cacheScope`;
   - a POST body is one message, never a batch.
+- **stdio** is `dispach mcp [agent]` (decision 20.7): a relay, one line to one POST, with the token
+  found on the machine. Its own refusals, before the endpoint runs, are JSON-RPC errors with
+  `data: {code, hint}`: `mcp_agent_not_serving`, `mcp_agent_ambiguous`, `mcp_relay_failed`,
+  `mcp_line_not_json` (-32700) and `mcp_line_not_message` (-32600, a batch or a bare value). A
+  notification that cannot be delivered is written to stderr. `dispach mcp-config <agent>` prints the
+  client configuration with absolute paths.
 - The route's own capability is `chat`: it takes writes, and no POST that can change state is `read`
   (`boundaries.test.ts`). Each tool then requires its own, below.
 - **`tools/list` shows only the tools this principal's capabilities allow**, so a read-only key never
