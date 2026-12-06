@@ -632,7 +632,9 @@ export class ChannelHub {
         const bound = this.#agents.get(agentId)
         if (bound === undefined) return
         const sessionKey = formatSessionKey({ channel: target.channel, peerId: target.to })
-        await bound.agent.recordDelivered(text, { sessionKey })
+        await bound.agent.recordDelivered(text, {
+            sessionKey: await this.#ownerSession(bound, target.channel, sessionKey, target.to),
+        })
         await bound.outbox.enqueue({
             agentId,
             sessionKey,
@@ -642,6 +644,27 @@ export class ChannelHub {
             key,
         })
         await bound.outbox.drain(agentId)
+    }
+
+    /**
+     * The conversation the owner's own turns in this chat run in. Under `sessions.scope: owner` that is
+     * `owner:<P>`, not the channel key, so a question, its answer and a notification recorded under the
+     * channel key would sit in a session no later turn reads: the agent would never see what Codex
+     * reported. Resolved by the function `Agent.send` uses, so the two cannot disagree.
+     */
+    async #ownerSession(
+        bound: Bound,
+        channelId: string,
+        channelKey: string,
+        sender: string,
+    ): Promise<string> {
+        const type =
+            bound.bindings.find((binding) => binding.transport.id === channelId)?.transport.type ??
+            channelId
+        return bound.agent.resolveSessionKey(channelKey, {
+            source: channelId,
+            from: { id: `${type}:${sender}`, kind: "user" },
+        })
     }
 
     /**
@@ -671,7 +694,12 @@ export class ChannelHub {
             return false
         }
         await bound.agent.observe(text, {
-            sessionKey: message.sessionKey,
+            sessionKey: await this.#ownerSession(
+                bound,
+                transport.id,
+                message.sessionKey,
+                message.senderId ?? message.peerId,
+            ),
             from: {
                 id: `${transport.type}:${message.senderId ?? message.peerId}`,
                 kind: "user",

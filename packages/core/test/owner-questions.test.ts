@@ -41,7 +41,9 @@ function stub(report: (host: ChannelHost) => void, sent: { to: string; text: str
     return factory
 }
 
-async function booted(options: { owner?: boolean; allowFrom?: readonly string[] } = {}) {
+async function booted(
+    options: { owner?: boolean; allowFrom?: readonly string[]; scope?: string } = {},
+) {
     const dir = mkdtempSync(join(tmpdir(), "owner-questions-"))
     const delivery =
         options.owner === false
@@ -60,7 +62,7 @@ channels:
   - type: stub
     id: wa
     allowFrom: ${JSON.stringify(options.allowFrom ?? ["*"])}
-${delivery}`,
+${options.scope === undefined ? "" : `sessions:\n  scope: ${options.scope}\n`}${delivery}`,
         "utf8",
     )
     const events: AnyEvent[] = []
@@ -100,7 +102,14 @@ ${delivery}`,
         sent,
         modelCalls: () => modelCalls,
         of: (type: string) => events.filter((event) => event.type === type),
-        history: () => runtime.store.messages.history("owned", `wa:${OWNER}`),
+        history: (key = `wa:${OWNER}`) => runtime.store.messages.history("owned", key),
+        assignOwner: () =>
+            runtime.store.conversations.assign({
+                agentId: "owned",
+                participantId: "me:owner1",
+                channelIds: [`stub:${OWNER}`],
+                assignedAt: new Date().toISOString(),
+            }),
         cleanup: async () => {
             await runtime.stop("test")
             rmSync(dir, { recursive: true, force: true })
@@ -243,6 +252,32 @@ describe("questions to the owner", () => {
             expect(run.sent.filter((m) => m.to === OWNER).length).toBe(2)
             const history = (await run.history()).map((m) => String(m.content))
             expect(history.filter((c) => c.includes("Codex finished")).length).toBe(2)
+        } finally {
+            await run.cleanup()
+        }
+    })
+
+    test("under sessions.scope owner, the exchange lands in the owner's conversation", async () => {
+        const run = await booted({ scope: "owner" })
+        try {
+            await run.assignOwner()
+            const { questionId } = await run.hub.ask("owned", {
+                text: "Which repo?",
+                askedBy: "op",
+            })
+            await run.say("dispach")
+            await run.hub.notify("owned", "Codex finished, thread t_1.")
+            expect(await run.hub.reply("owned", questionId, "op", 0)).toEqual({
+                kind: "answered",
+                answer: "dispach",
+            })
+            // The owner's turns from this chat run in owner:<P>; the channel key would be a session
+            // no later turn reads.
+            const owner = (await run.history("owner:me:owner1")).map((m) => String(m.content))
+            expect(owner.some((c) => c.includes("Which repo?"))).toBe(true)
+            expect(owner.some((c) => c.includes("dispach"))).toBe(true)
+            expect(owner.some((c) => c.includes("thread t_1"))).toBe(true)
+            expect((await run.history()).length).toBe(0)
         } finally {
             await run.cleanup()
         }
