@@ -578,4 +578,10 @@ export interface ToolResult {
      * is why a dialect renders it as "blocked" rather than "failed".
      */
     readonly gated?: boolean
+    /**
+     * A line the runtime wrote about this call, rendered before `output` and outside any untrusted
+     * fence: that a set loaded after it (decision 18.9). Where it sits is what makes it readable back —
+     * a stranger's text cannot reach the start of the observation.
+     */
+    readonly preface?: string
 }

@@ -121,9 +121,16 @@ export function wrapUntrusted(slug: string, body: string): string {
  * What a dialect puts in front of the model for one result.
  *
  * The body is passed through byte-for-byte apart from marker neutralisation — decision 4.27. Both
- * dialects call this, so the `(no output)` placeholder lives here too rather than in two copies.
+ * dialects call this, so the `(no output)` placeholder lives here too rather than in two copies. The
+ * runtime's own `preface` comes first, outside the fence, which is what lets the history be read back
+ * for it (decision 18.9).
  */
 export function renderTrusted(result: ToolResult): string {
+    const body = renderOutput(result)
+    return result.preface === undefined ? body : `${result.preface}\n${body}`
+}
+
+function renderOutput(result: ToolResult): string {
     const raw = result.output.trim() === "" ? "(no output)" : result.output.trimEnd()
     if (result.trust !== "untrusted") return raw
 

@@ -2545,7 +2545,8 @@ export class Agent {
      * because a channel's turns carry the channel's own configured id as their source.
      *
      * A policy that would refuse `tools_load` — `mode: deny`, or `ask` with nobody to approve and no
-     * rule allowing it — gets every tool too: a set the keywords missed could then never be loaded.
+     * rule allowing it — gets every tool too: a set the keywords missed could then never be loaded. A set
+     * that loads after its tool succeeds (18.9) is the exception: it never needed `tools_load`.
      *
      * Activation is read from the prompt plus `#groupsBefore`. Once a checkpoint exists the prompt starts
      * from its digest and the person's requests, and the "Loaded the …" results and the calls that loaded
@@ -2561,12 +2562,17 @@ export class Agent {
     ): Promise<
         { readonly groups: readonly ToolGroup[]; readonly active: ReadonlySet<string> } | undefined
     > {
-        const groups = toolGroupsOf(this.manifest.tools.groups)
-        if (groups.length === 0 || child || options.toolsAllow !== undefined) return undefined
+        const all = toolGroupsOf(this.manifest.tools.groups)
+        if (all.length === 0 || child || options.toolsAllow !== undefined) return undefined
         if (source.startsWith("schedule:")) return undefined
         if (source === "subagent" || source === "handoff" || source === "ask") return undefined
         if (options.peerAsk !== undefined || options.from?.kind === "agent") return undefined
-        if (!this.#mayLoadGroups()) return undefined
+        // A set that loads after its tool succeeds (18.9) never needs `tools_load`, so the policy on
+        // `tools_load` does not decide whether it is held; the others need it as their backstop.
+        const groups = this.#mayLoadGroups()
+            ? all
+            : all.filter((group) => group.loadAfter.length > 0)
+        if (groups.length === 0) return undefined
         let before = this.#groupsBefore.get(sessionKey)
         if (before === undefined) {
             const checkpoint = await this.store.sessions.checkpoint(this.id, sessionKey)

@@ -589,6 +589,16 @@ export const ToolGroupSchema = z
             description:
                 'Words that load the group when the person\'s message mentions one, matched at the start of a word and ignoring case, so `email` also matches "emails". Empty, the group loads only through `tools_load` or earlier use in the session.',
         }),
+        /**
+         * Tools whose successful call loads the set, from the next step of the same turn (decision
+         * 18.9): the set that is useless until something is set up, loaded by the setting up. Such a set
+         * loads no other way — no keywords, never offered by `tools_load` or named by the missed-set
+         * nudge — because loading it before its tool ran gives the model tools with nothing to act on.
+         */
+        loadAfter: z.array(z.string().min(1)).default([]).meta({
+            description:
+                "Tools whose successful call loads the group, from the next step of the same turn, for the rest of the session. A group with `loadAfter` loads no other way: it takes no `keywords`, and `tools_load` does not offer it. The tools named here must be outside every group.",
+        }),
     })
     .strict()
 
@@ -658,7 +668,7 @@ export const ToolsSchema = z
          */
         groups: z.record(groupName, ToolGroupSchema).default({}).meta({
             description:
-                "Named sets of pinned tools kept out of the request until a conversation needs them. A keyword in the person's message, or a `tools_load` call, loads a group for the rest of the session. Names are a lowercase letter, then letters, digits, `-` or `_`.",
+                "Named sets of pinned tools kept out of the request until a conversation needs them. A keyword in the person's message, a `tools_load` call, or a successful call to one of the group's `loadAfter` tools loads it for the rest of the session. Names are a lowercase letter, then letters, digits, `-` or `_`.",
         }),
         local: z
             .array(z.string().min(1))

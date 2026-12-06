@@ -6,6 +6,7 @@
 
 ### Added
 
+- A tool set can wait for what its tools act on. `tools.groups.<name>.loadAfter` names tools whose successful call loads the set, from the next step of the same turn: a CRM's tools held back until the call that creates the CRM, so an agent with no CRM does not carry them in every request, and "create a CRM and add my clients" is still one turn. Such a set loads no other way: it takes no `keywords`, and `tools_load` does not offer it. A failed call loads nothing, in that turn or any later one: the call that loaded the set says so at the start of its result, and a later turn reads the load from that line, never from the call. New load checks: `tool_group_trigger_grouped` (the tool is itself held back in a group), `tool_group_trigger_keywords`, and the warning `tool_group_trigger_unpinned`.
 - `memory.capture`: after a turn that read a file, an app or another tool's result, the harness writes down the facts it established in a carried workspace file, with their source, replacing an earlier fact on the same subject. A later conversation starts from them, where before only what the agent had been asked to save survived. Opt-in; the file must be `context.volatile` and `editable: none`. Emits `memory.captured`.
 
 ### Changed

@@ -38,9 +38,11 @@ import { nativeWireTokens } from "../tools/dialect/native.ts"
 import type { EventDetail } from "../tools/event-detail.ts"
 import { type ApprovalRequest, type ExecuteInput, executeIntents } from "../tools/execute.ts"
 import {
+    loadedAfterNote,
     missedSetNote,
     reachableGroups,
     readsAsMissed,
+    setsLoadedAfter,
     TOOLS_LOAD,
     type ToolGroup,
     toolsLoadTool,
@@ -913,6 +915,33 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
         // rest of *this* turn. Biome's linter would rather this were const; it cannot be.
         let tools = viewFor(phase)
 
+        /**
+         * Loads a set into the catalogue from the next step of this turn (decision 18.2), for `tools_load`
+         * and for a set's `loadAfter` tool (18.9). Returns the slugs that reached the model — the view in
+         * force, since a phase may hide some of the set. None reached: the load is undone, so the set is
+         * not loaded behind a "nothing was loaded" error and is still offered after a `phase_set` that
+         * would let it through.
+         */
+        const loadGroup = (name: string): readonly string[] => {
+            const had = loadedGroups.has(name)
+            const rebuild = (): ToolRuntime | undefined => {
+                baseTools = build()
+                views.clear()
+                return viewFor(phase)
+            }
+            loadedGroups.add(name)
+            const next = rebuild()
+            const group = groups.find((one) => one.name === name)
+            const reached = (group?.tools ?? []).filter((slug) => next?.registry.has(slug) === true)
+            if (reached.length > 0) {
+                tools = next
+                return reached
+            }
+            if (!had) loadedGroups.delete(name)
+            tools = rebuild()
+            return []
+        }
+
         while (steps < input.limits.maxSteps) {
             if (link.signal.aborted) break
 
@@ -1627,34 +1656,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                               // the next turn would make the backstop a second message from the person.
                               ...(groups.length === 0
                                   ? {}
-                                  : {
-                                        loadToolGroup: async (name: string) => {
-                                            const had = loadedGroups.has(name)
-                                            const rebuild = (): ToolRuntime | undefined => {
-                                                baseTools = build()
-                                                views.clear()
-                                                return viewFor(phase)
-                                            }
-                                            loadedGroups.add(name)
-                                            // The view in force — a phase may hide some of the set —
-                                            // so an empty answer means nothing reached the model.
-                                            const next = rebuild()
-                                            const group = groups.find((one) => one.name === name)
-                                            const reached = (group?.tools ?? []).filter(
-                                                (slug) => next?.registry.has(slug) === true,
-                                            )
-                                            if (reached.length > 0) {
-                                                tools = next
-                                                return reached
-                                            }
-                                            // Nothing reached: undo it, so the set is not loaded behind
-                                            // a "nothing was loaded" error and `tools_load` still offers
-                                            // it after a `phase_set` that would let it through.
-                                            if (!had) loadedGroups.delete(name)
-                                            tools = rebuild()
-                                            return []
-                                        },
-                                    }),
+                                  : { loadToolGroup: async (name: string) => loadGroup(name) }),
                               ...(input.phases === undefined
                                   ? {}
                                   : {
@@ -1713,6 +1715,41 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                       })
 
             if (outcome.results.some((result) => result.ok)) looked = true
+
+            // A set waiting on one of these tools (decision 18.9) is in the catalogue from the next step,
+            // the way `tools_load` loads one, with no step of the model's: the CRM's tools after the call
+            // that made the CRM. Only on success — a failed call set nothing up for them to act on. The
+            // call's result opens with the runtime's line saying so, which is what a later turn reads
+            // back: the stored result has no success flag, and the call alone is not evidence.
+            const prefaces = new Map<string, string[]>()
+            for (const group of setsLoadedAfter(
+                groups,
+                loadedGroups,
+                outcome.results.filter((result) => result.ok).map((result) => result.slug),
+            )) {
+                if (loadGroup(group.name).length === 0) continue
+                const trigger = outcome.results.find(
+                    (result) =>
+                        result.ok &&
+                        group.loadAfter.some(
+                            (tool) => normaliseSlug(tool) === normaliseSlug(result.slug),
+                        ),
+                )
+                if (trigger === undefined) continue
+                prefaces.set(trigger.callId, [
+                    ...(prefaces.get(trigger.callId) ?? []),
+                    loadedAfterNote(group.name),
+                ])
+            }
+            const results =
+                prefaces.size === 0
+                    ? outcome.results
+                    : outcome.results.map((result) => {
+                          const lines = prefaces.get(result.callId)
+                          return lines === undefined
+                              ? result
+                              : { ...result, preface: lines.join("\n") }
+                      })
 
             transientFailed =
                 outcome.results.length > 0 && outcome.results.every(failedTransiently)
@@ -1780,7 +1817,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
 
             repairs = 0
             const observation = tools.dialect
-                .renderObservation(outcome.results)
+                .renderObservation(results)
                 .map((message): ChatMessage => ({ ...message, origin: "observation" }))
             history.push(...observation)
             trace.push(...observation)

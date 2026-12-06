@@ -590,6 +590,7 @@ because the agent's own `config_set` may unpin a grouped tool. The tools the run
 | `groups.<name>.description` | string | n/a (required) | One line the model reads in `tools_load` while the set is not loaded |
 | `groups.<name>.tools` | string[] | n/a (required) | Pinned or local slugs, at least one |
 | `groups.<name>.keywords` | string[] | `[]` | Load the set when the person's message mentions one: start of a word, any case, so `email` also matches "emails" |
+| `groups.<name>.loadAfter` | string[] | `[]` | Load the set once a call to one of these tools succeeds, from the next step of the same turn. Such a set loads no other way |
 
 `<name>` is a lowercase letter followed by letters, digits, `-` or `_`. A conversation's turn starts with
 the groups whose keywords its input mentions, plus every group the session already used: a person's
@@ -601,9 +602,21 @@ step of the same turn; every phase's allow list includes it, as it does `phase_s
 turn's allowlist removes entirely (the owner's own tools in a turn that is not the owner's) is not offered.
 A reply that says it has nothing, or offers to look, before the turn looked in any set is nudged once to
 load one. A schedule's run, a subagent's handed call, a handoff, a peer ask, a turn an agent sent, a turn
-with an explicit `toolsAllow`, and any turn under a policy that would refuse `tools_load` get every tool.
+with an explicit `toolsAllow`, and any turn under a policy that would refuse `tools_load` get every tool;
+under such a policy a `loadAfter` set is still held, since it never needs `tools_load`.
 Set by a person (`PATCH /config`, `config set`), never by the agent's own `config_set`.
 `GET /v1/agents/:id/context?input=…` reports the catalogue that input would get.
+
+**A group with `loadAfter` waits for the thing its tools act on** (decision 18.9): a CRM's tools until the
+call that creates the CRM. When a call to one of its `loadAfter` tools succeeds, the set is in the catalogue
+from the next step of the same turn, with no step of the model's, and the session keeps it. That call's
+result opens with the runtime's line `Loaded the "<name>" tools after this call…`, outside any untrusted
+fence, and a later turn reads the load back from that line alone: a stored tool result carries no success
+flag, so the call itself is not evidence. A failed call loads nothing, that turn or later. Such a set loads no other way: it takes
+no `keywords` (`tool_group_trigger_keywords`), `tools_load` does not offer it, and the missed-set nudge does
+not name it, since before its tool ran the set has nothing to act on. A `loadAfter` tool inside any group is
+refused (`tool_group_trigger_grouped`): held back itself, it could never run. A group whose every `loadAfter`
+tool the agent is not given warns (`tool_group_trigger_unpinned`) and never loads.
 
 **Trust.** Every tool carries `trust`, and a provider-resolved tool defaults to `untrusted`: a
 provider cannot know what its upstream API will return, so the default is the one that is wrong

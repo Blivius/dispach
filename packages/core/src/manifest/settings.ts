@@ -99,7 +99,7 @@ export const SETTINGS: readonly Setting[] = [
     // and an agent that could rewrite it could also talk itself into loading everything every turn.
     {
         path: "tools.groups",
-        means: "pinned tools kept out of the request until a conversation needs them — {crm: {description, tools: [...], keywords: [...]}}. A keyword in the person's message loads its group for the session; tools_load loads one the keywords missed",
+        means: "pinned tools kept out of the request until a conversation needs them — {crm: {description, tools: [...], keywords: [...]}}. A keyword in the person's message loads its group for the session; tools_load loads one the keywords missed. A group with loadAfter: [tool] instead loads only once that tool's call succeeds, from the next step of the same turn",
         agentListed: false,
     },
     {

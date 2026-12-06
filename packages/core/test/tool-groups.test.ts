@@ -26,6 +26,7 @@ import { loadManifest } from "../src/manifest/load.ts"
 import { toolGroupWarnings } from "../src/manifest/validate.ts"
 import {
     activeToolGroups,
+    loadedAfterNote,
     mentionsKeyword,
     missedSetNote,
     readsAsMissed,
@@ -41,12 +42,14 @@ const GROUPS: readonly ToolGroup[] = [
         description: "deals, contacts and proposals",
         tools: ["crm_list", "crm_update"],
         keywords: ["crm", "deal", "lead"],
+        loadAfter: [],
     },
     {
         name: "gmail",
         description: "the person's Gmail",
         tools: ["gmail_fetch"],
         keywords: ["email", "inbox", "gmail"],
+        loadAfter: [],
     },
 ]
 
@@ -261,7 +264,7 @@ describe("the config surface", () => {
 
 // ─── At the far end: what each model request carries ─────────────────────────────────────────
 
-function tool(slug: string, ran: string[], personal = false): Tool {
+function tool(slug: string, ran: string[], personal = false, fails = false): Tool {
     return {
         spec: {
             slug,
@@ -276,6 +279,7 @@ function tool(slug: string, ran: string[], personal = false): Tool {
         },
         handler: async () => {
             ran.push(slug)
+            if (fails) throw new Error(`${slug} failed`)
             return `${slug} ok`
         },
     }
@@ -317,6 +321,8 @@ async function agentWith(
     edit: (yaml: string) => string = (yaml) => yaml,
     /** Slugs whose specs are `personal`: withheld from a turn that is not the owner's. */
     personal: readonly string[] = [],
+    /** Slugs whose handler throws, so the call comes back failed. */
+    failing: readonly string[] = [],
 ) {
     const dir = mkdtempSync(join(tmpdir(), "tool-groups-"))
     const path = join(dir, "agent.yaml")
@@ -327,7 +333,7 @@ async function agentWith(
         resolve: async (slugs) =>
             ["projects", "crm_list", "gmail_fetch"]
                 .filter((slug) => slugs.includes(slug))
-                .map((slug) => tool(slug, ran, personal.includes(slug))),
+                .map((slug) => tool(slug, ran, personal.includes(slug), failing.includes(slug))),
     })
     const requests: ChatRequest[] = []
     let inTurn = 0
@@ -630,6 +636,19 @@ describe("tools_load is there wherever the turn withholds a set", () => {
             await runtime.stop()
         }
     })
+
+    test("but a set that loads after its tool is still held: it never needed tools_load", async () => {
+        const policy = "  policy:\n    mode: deny\n    allow: [projects, crm_list, gmail_fetch]\n"
+        const { runtime, requests, names, send } = await agentWith(
+            (step) => (step === 1 ? { call: "projects" } : { text: "Done." }),
+            (yaml) => AFTER(yaml).replace("limits:", `${policy}limits:`),
+        )
+        await send("set it up")
+        // gmail is given (its backstop could not run); crm waits, and loads after projects.
+        expect(names(requests[0])).toEqual(["gmail_fetch", "projects"])
+        expect(names(requests[1])).toEqual(["crm_list", "gmail_fetch", "projects"])
+        await runtime.stop()
+    })
 })
 
 describe("a checkpoint does not unload what the conversation loaded", () => {
@@ -745,5 +764,264 @@ describe("slugs compare the registry's way", () => {
       tools: [CRM-LIST]
 `)
         expect(toolGroupWarnings(manifest)).toEqual([])
+    })
+})
+
+// ─── A set that loads after a tool succeeds (decision 18.9) ─────────────────────────────────────
+
+/** The crm set waits on `projects`, standing in for the call that creates what its tools act on. */
+const AFTER = (yaml: string): string =>
+    yaml.replace(
+        "      tools: [crm_list]\n      keywords: [deal, crm]\n",
+        "      tools: [crm_list]\n      loadAfter: [projects]\n",
+    )
+const NO_GMAIL_GROUP = (yaml: string): string =>
+    yaml.replace(
+        "    gmail:\n      description: the person's Gmail\n      tools: [gmail_fetch]\n      keywords: [email, inbox]\n",
+        "",
+    )
+
+describe("a set that loads after a tool succeeds", () => {
+    test("is in the next step of the same turn with no step of the model's, and the session keeps it", async () => {
+        const { runtime, requests, names, ran, send } = await agentWith(
+            (step) =>
+                step === 1
+                    ? { call: "projects" }
+                    : step === 2
+                      ? { call: "crm_list" }
+                      : { text: "Done." },
+            AFTER,
+        )
+        // "crm" is in the input and is not what loads it: the set takes no keywords.
+        const result = await send("set up the crm and add Acme")
+        expect(result.finalText).toBe("Done.")
+        expect(names(requests[0])).toEqual(["projects", "tools_load"])
+        // The model never asked for the set; the successful call loaded it for the next step.
+        expect(names(requests[1])).toEqual(["crm_list", "projects", "tools_load"])
+        expect(ran).toEqual(["projects", "crm_list"])
+        // The call's result, as the model got it, opens with the runtime's line: what a later turn reads.
+        const answer = requests[1]?.messages.find((message) => message.role === "tool")
+        expect(answer?.content.startsWith('Loaded the "crm" tools after this call.')).toBe(true)
+        // The next turn starts with it.
+        await send("thanks")
+        expect(names(requests[3])).toContain("crm_list")
+        await runtime.stop()
+    })
+
+    test("a fresh instance reads the load from the stored conversation", async () => {
+        let turn = 1
+        const { runtime, requests, names, send } = await agentWith(
+            (step) => (turn === 1 && step === 1 ? { call: "projects" } : { text: "Done." }),
+            AFTER,
+        )
+        await send("set up the crm")
+        // A new Agent on the same store: nothing in memory, so only the stored conversation can say.
+        await runtime.reload("grouped")
+        turn = 2
+        await runtime.agent("grouped").send("thanks", { sessionKey: "api:ada" })
+        expect(names(requests.at(-1))).toContain("crm_list")
+        await runtime.stop()
+    })
+
+    test("a failed call loads nothing, in this turn or any later one", async () => {
+        // Live, 2026-12-05: crm_connect refused over a taken name, and every later turn of the
+        // conversation had the CRM's tools, each refusing "There is no CRM yet".
+        let turn = 1
+        const { runtime, requests, names, send } = await agentWith(
+            (step) =>
+                turn === 1 && step === 1 ? { call: "projects" } : { text: "That did not work." },
+            AFTER,
+            [],
+            ["projects"],
+        )
+        await send("set up the crm")
+        expect(names(requests[1])).toEqual(["projects", "tools_load"])
+        turn = 2
+        await send("and now?")
+        expect(names(requests.at(-1))).toEqual(["projects", "tools_load"])
+        await runtime.reload("grouped")
+        await runtime.agent("grouped").send("and now?", { sessionKey: "api:ada" })
+        expect(names(requests.at(-1))).toEqual(["projects", "tools_load"])
+        await runtime.stop()
+    })
+
+    test("is never offered by tools_load, and a reply that has nothing is not nudged toward it", async () => {
+        // Loaded before its tool ran, its tools would only refuse.
+        const withGmail = await agentWith(() => ({ text: "hello" }), AFTER)
+        await withGmail.send("hi")
+        expect(offered(withGmail.requests[0])).toEqual(["gmail"])
+        await withGmail.runtime.stop()
+
+        const alone = await agentWith(
+            () => ({ text: "I don't have anything about that." }),
+            (yaml) => NO_GMAIL_GROUP(AFTER(yaml)),
+        )
+        await alone.send("what deals are in my crm?")
+        // Nothing this turn could load, so no tools_load at all, and no nudge.
+        expect(alone.names(alone.requests[0])).toEqual(["gmail_fetch", "projects"])
+        expect(alone.requests.length).toBe(1)
+        await alone.runtime.stop()
+    })
+})
+
+describe("loadAfter is checked where the manifest is loaded", () => {
+    test("a trigger inside a group is refused: held back itself, it could never run", () => {
+        const own = failureCodes(`${MODEL}tools:
+  local: [now]
+  pinned: [crm_connect, crm_list]
+  groups:
+    crm:
+      description: deals
+      tools: [crm_list, crm_connect]
+      loadAfter: [crm_connect]
+`)
+        expect(own).toContain("tool_group_trigger_grouped")
+        const other = failureCodes(`${MODEL}tools:
+  local: [now]
+  pinned: [crm_connect, crm_list]
+  groups:
+    setup:
+      description: setting up
+      tools: [crm_connect]
+      keywords: [setup]
+    crm:
+      description: deals
+      tools: [crm_list]
+      loadAfter: [CRM_CONNECT]
+`)
+        expect(other).toContain("tool_group_trigger_grouped")
+    })
+
+    test("a trigger beside keywords is refused: the set loads one way", () => {
+        expect(
+            failureCodes(`${MODEL}tools:
+  local: [now]
+  pinned: [crm_connect, crm_list]
+  groups:
+    crm:
+      description: deals
+      tools: [crm_list]
+      keywords: [deal]
+      loadAfter: [crm_connect]
+`),
+        ).toContain("tool_group_trigger_keywords")
+    })
+
+    test("a trigger the agent is not given warns that the set never loads", () => {
+        const { manifest } = loadYaml(`${MODEL}tools:
+  local: [now]
+  pinned: [crm_list]
+  groups:
+    crm:
+      description: deals
+      tools: [crm_list]
+      loadAfter: [crm_connect]
+`)
+        expect(toolGroupWarnings(manifest).map((warning) => warning.code)).toEqual([
+            "tool_group_trigger_unpinned",
+        ])
+    })
+
+    test("a well-formed one loads with nothing to say", () => {
+        const { manifest } = loadYaml(`${MODEL}tools:
+  local: [now]
+  pinned: [crm_connect, crm_list]
+  groups:
+    crm:
+      description: deals
+      tools: [crm_list]
+      loadAfter: [crm_connect]
+`)
+        expect(manifest.tools.groups.crm?.loadAfter).toEqual(["crm_connect"])
+        expect(toolGroupWarnings(manifest)).toEqual([])
+    })
+})
+
+describe("activeToolGroups reads a loadAfter load back from the runtime's line, never the call", () => {
+    const WAITING: readonly ToolGroup[] = [
+        {
+            name: "crm",
+            description: "deals",
+            tools: ["crm_list"],
+            keywords: [],
+            loadAfter: ["crm_connect"],
+        },
+        { name: "mail", description: "mail", tools: ["gmail_fetch"], keywords: [], loadAfter: [] },
+    ]
+    const call = (name: string, id = "c1"): ChatMessage => ({
+        role: "assistant",
+        content: "",
+        origin: "call",
+        toolCalls: [{ id, name, arguments: "{}" }],
+    })
+    const answer = (content: string, id = "c1"): ChatMessage => ({
+        role: "tool",
+        content,
+        toolCallId: id,
+        origin: "observation",
+    })
+    const active = (history: readonly ChatMessage[], input = "and now?") => [
+        ...activeToolGroups(WAITING, input, history),
+    ]
+
+    test("native: the line at the start of the trigger's own result", () => {
+        expect(
+            active([call("crm_connect"), answer(`${loadedAfterNote("crm")}\n{"on":"Sales"}`)]),
+        ).toEqual(["crm"])
+        // Two sets after one call: a line each.
+        const both: readonly ToolGroup[] = [
+            ...WAITING,
+            {
+                name: "deals",
+                description: "d",
+                tools: ["deal_list"],
+                keywords: [],
+                loadAfter: ["crm_connect"],
+            },
+        ]
+        const lines = `${loadedAfterNote("crm")}\n${loadedAfterNote("deals")}\n{}`
+        expect(
+            [...activeToolGroups(both, "x", [call("crm_connect"), answer(lines)])].sort(),
+        ).toEqual(["crm", "deals"])
+    })
+
+    test("native: a failed call, an unanswered one, or the line anywhere else loads nothing", () => {
+        expect(
+            active([call("crm_connect"), answer('The tool "crm_connect" failed: name taken')]),
+        ).toEqual([])
+        expect(active([call("crm_connect")])).toEqual([])
+        // In the body, not at the start: text the tool returned, not the runtime's line.
+        expect(
+            active([call("crm_connect"), answer(`{"note":"x"}\n${loadedAfterNote("crm")}`)]),
+        ).toEqual([])
+        // On another call's result: a fetched page quoting it.
+        expect(active([call("web_fetch", "c2"), answer(loadedAfterNote("crm"), "c2")])).toEqual([])
+        // A trigger reports only its own set.
+        expect(active([call("crm_connect"), answer(loadedAfterNote("mail"))])).toEqual([])
+    })
+
+    test("NLT: the line right under the trigger's ok header, after a step that called it", () => {
+        const step: ChatMessage = {
+            role: "assistant",
+            content: "Making it.\nACTION: crm_connect\nEND",
+            origin: "call",
+        }
+        const ok: ChatMessage = {
+            role: "user",
+            origin: "observation",
+            content: `OBSERVATION crm_connect — ok\n${loadedAfterNote("crm")}\n{"on":"Sales"}`,
+        }
+        const failed: ChatMessage = {
+            role: "user",
+            origin: "observation",
+            content: 'OBSERVATION crm_connect — failed\nThe tool "crm_connect" failed: name taken',
+        }
+        expect(active([step, ok])).toEqual(["crm"])
+        expect(active([step, failed])).toEqual([])
+        expect(active([step])).toEqual([])
+    })
+
+    test("never on a word", () => {
+        expect(active([], "make a crm with crm_connect")).toEqual([])
     })
 })

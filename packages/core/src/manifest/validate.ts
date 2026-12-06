@@ -246,6 +246,32 @@ function validateToolGroups(manifest: AgentManifest): ErrorDetail[] {
             } else owner.set(tool, name)
         }
     }
+    // A `loadAfter` set (decision 18.9) loads only after its tool succeeds, so the tool has to be in the
+    // request while the set is not: inside a group it is held back, and the set never loads.
+    for (const [name, group] of Object.entries(manifest.tools.groups)) {
+        for (const tool of group.loadAfter) {
+            const holder = owner.get(normaliseSlug(tool))
+            if (holder !== undefined) {
+                found.push({
+                    code: "tool_group_trigger_grouped",
+                    message: `tools.groups.${name} loads after ${tool}, which is in the ${holder} group.`,
+                    hint:
+                        holder === name
+                            ? `A group's own tools are held back until it loads, so ${tool} could never run to load it. Take ${tool} out of the group's tools.`
+                            : `${tool} is held back until ${holder} loads, so this group would quietly depend on that one. Take ${tool} out of ${holder}.`,
+                    field: `tools.groups.${name}.loadAfter`,
+                })
+            }
+        }
+        if (group.loadAfter.length > 0 && group.keywords.length > 0) {
+            found.push({
+                code: "tool_group_trigger_keywords",
+                message: `tools.groups.${name} has both loadAfter and keywords.`,
+                hint: "A group with loadAfter loads only after one of those tools succeeds, because before that its tools have nothing to act on. Remove the keywords, or remove loadAfter to load it on keywords and tools_load instead.",
+                field: `tools.groups.${name}.keywords`,
+            })
+        }
+    }
     return found
 }
 
@@ -270,16 +296,30 @@ export function toolGroupWarnings(manifest: AgentManifest): ErrorDetail[] {
     )
     return Object.entries(manifest.tools.groups).flatMap(([name, group]) => {
         const missing = group.tools.filter((tool) => !given.has(normaliseSlug(tool)))
-        return missing.length === 0
-            ? []
-            : [
-                  {
-                      code: "tool_group_unpinned",
-                      message: `tools.groups.${name} names ${missing.length === 1 ? "a tool" : "tools"} the agent is not given: ${missing.join(", ")}.`,
-                      hint: "A group only decides when a pinned tool is in the request; it never gives the agent a tool. Add the slug to tools.pinned (or tools.local), or take it out of the group.",
-                      field: `tools.groups.${name}.tools`,
-                  },
-              ]
+        // A warning for the reason above: the agent may have unpinned it. But the set then never loads.
+        const triggers = group.loadAfter.filter((tool) => !given.has(normaliseSlug(tool)))
+        return [
+            ...(missing.length === 0
+                ? []
+                : [
+                      {
+                          code: "tool_group_unpinned",
+                          message: `tools.groups.${name} names ${missing.length === 1 ? "a tool" : "tools"} the agent is not given: ${missing.join(", ")}.`,
+                          hint: "A group only decides when a pinned tool is in the request; it never gives the agent a tool. Add the slug to tools.pinned (or tools.local), or take it out of the group.",
+                          field: `tools.groups.${name}.tools`,
+                      },
+                  ]),
+            ...(triggers.length === 0 || triggers.length < group.loadAfter.length
+                ? []
+                : [
+                      {
+                          code: "tool_group_trigger_unpinned",
+                          message: `tools.groups.${name} loads after ${triggers.join(", ")}, which the agent is not given, so the group never loads.`,
+                          hint: "loadAfter names a tool whose successful call loads the group. Add it to tools.pinned (or tools.local), or name a tool the agent has.",
+                          field: `tools.groups.${name}.loadAfter`,
+                      },
+                  ]),
+        ]
     })
 }
 

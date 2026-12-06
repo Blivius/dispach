@@ -18,6 +18,12 @@
  * - **`tools_load` is the backstop, not the mechanism.** Its description names every set that is not
  *   loaded and that this turn could load, so a request the keywords missed ("what did John say
  *   yesterday?") can still reach the mail tools in the same turn, one step later.
+ * - **A set can wait for the thing it needs to exist (decision 18.9).** `loadAfter` names tools whose
+ *   successful call loads it, from the next step of the same turn: the CRM's tools after the call that
+ *   creates the CRM. Such a set loads no other way, because before that call its tools have nothing to
+ *   act on — no keywords, and `tools_load` and the nudge never offer it. The load is read back from the
+ *   runtime's own line at the start of that call's result, never from the call: a call that failed set
+ *   nothing up, and counted, it left a session with tools that only refuse (live, 2026-12-05).
  *
  * Keywords match at the **start** of a word, where knowledge matches whole words. The two want
  * opposite errors: a knowledge entry that activates wrongly displaces a better one under a budget, while
@@ -42,6 +48,8 @@ export interface ToolGroup {
     readonly description: string
     readonly tools: readonly string[]
     readonly keywords: readonly string[]
+    /** Tools whose successful call loads the set; empty for a set that loads on demand. */
+    readonly loadAfter: readonly string[]
 }
 
 /** The manifest's `tools.groups`, in declared order. */
@@ -54,6 +62,7 @@ export function toolGroupsOf(
                       readonly description: string
                       readonly tools: readonly string[]
                       readonly keywords: readonly string[]
+                      readonly loadAfter: readonly string[]
                   }
               >
           >
@@ -64,6 +73,7 @@ export function toolGroupsOf(
         description: group.description,
         tools: group.tools,
         keywords: group.keywords,
+        loadAfter: group.loadAfter,
     }))
 }
 
@@ -87,20 +97,40 @@ function isWordChar(char: string): boolean {
 }
 
 /**
- * What `tools_load` returns, which is how a later turn finds the load. Read only off a `tools_load`
- * result: native, the `tool` message answering a `tools_load` call id, opening with the sentence; NLT,
- * an `ok` block headed `OBSERVATION tools_load` in the observation after a step that called it. Read off
- * any observation, a fetched page or an email quoting the sentence would load a set for the session.
+ * The line a load leaves: what `tools_load` returns, and what the runtime writes first in the result of
+ * a call that loaded a `loadAfter` set (`loadedAfterNote`). Read only off the result answering such a
+ * call: native, the `tool` message answering its call id, opening with the sentence; NLT, an `ok` block
+ * headed with that tool's slug in the observation after a step that called it. Read off any observation,
+ * a fetched page or an email quoting the sentence would load a set for the session.
  */
 const LOADED = /^Loaded the "([a-z][a-z0-9_-]*)" tools/
-const NLT_LOADED = /^OBSERVATION (\S+) — ok\nLoaded the "([a-z][a-z0-9_-]*)" tools/gm
+const NLT_OK = /^OBSERVATION (\S+) — ok\n/gm
+
+/** The sets named by the lines a result opens with, one per line: a trigger may load more than one. */
+function leadingLoads(text: string): readonly string[] {
+    const names: string[] = []
+    for (const line of text.split("\n")) {
+        const match = LOADED.exec(line)
+        if (match?.[1] === undefined) break
+        names.push(match[1])
+    }
+    return names
+}
 
 /** NLT puts a call in the assistant's text; native in `toolCalls`. Both count. */
 const NLT_ACTION = /^ACTION:\s*(\S+)/gm
 
+/** Which sets a tool's result may report loading: `tools_load` any of them, a trigger only its own. */
+type Reports = (name: string) => boolean
+
 /**
  * The groups a turn starts with: those whose keywords the input mentions, and those the session has
  * already loaded — read from what it said and did, so it holds across turns and restarts.
+ *
+ * A `loadAfter` set counts only on the runtime's line at the start of its tool's result, never on the
+ * call: a stored tool message has no success flag, and a call that failed set nothing up. Counted on the
+ * call, a `crm_connect` refused over a taken name left every later turn of that conversation with the
+ * CRM's tools, each of them refusing "There is no CRM yet" (live, 2026-12-05).
  */
 export function activeToolGroups(
     groups: readonly ToolGroup[],
@@ -111,42 +141,56 @@ export function activeToolGroups(
     const said = [input]
     const called = new Set<string>()
     const loaded = new Set<string>()
-    const isLoad = (slug: string): boolean => normaliseSlug(slug) === normaliseSlug(TOOLS_LOAD)
-    /** Native call ids of `tools_load`, so only their answers are read for the marker. */
-    const loadCalls = new Set<string>()
-    /** The last NLT step called `tools_load`, so its observation may carry the marker. */
-    let nltLoad = false
+    const reports = (slug: string): Reports | undefined => {
+        const tool = normaliseSlug(slug)
+        if (tool === normaliseSlug(TOOLS_LOAD)) return () => true
+        const own = groups
+            .filter((group) => group.loadAfter.some((after) => normaliseSlug(after) === tool))
+            .map((group) => group.name)
+        return own.length === 0 ? undefined : (name) => own.includes(name)
+    }
+    /** Native call ids whose answer may carry the line, so only those answers are read for it. */
+    const loadCalls = new Map<string, Reports>()
+    /** The tools the last NLT step called whose observation block may carry the line. */
+    let nltLoads = new Map<string, Reports>()
     for (const message of history) {
         // The person's words only. A runtime note is `user`-role too, and the missed-set nudge names
         // every unloaded set with its description — counted here, one nudge loaded them all for good.
         if (isPersonAuthored(message)) said.push(message.content)
         for (const call of message.toolCalls ?? []) {
             called.add(normaliseSlug(call.name))
-            if (isLoad(call.name)) loadCalls.add(call.id)
+            const may = reports(call.name)
+            if (may !== undefined) loadCalls.set(call.id, may)
         }
         if (message.role === "assistant" && message.origin === "call") {
-            nltLoad = false
+            nltLoads = new Map()
             for (const match of message.content.matchAll(NLT_ACTION)) {
                 if (match[1] === undefined) continue
                 called.add(normaliseSlug(match[1]))
-                if (isLoad(match[1])) nltLoad = true
+                const may = reports(match[1])
+                if (may !== undefined) nltLoads.set(normaliseSlug(match[1]), may)
             }
         }
         if (message.role === "tool") {
-            const match =
-                message.toolCallId !== undefined && loadCalls.has(message.toolCallId)
-                    ? LOADED.exec(message.content)
-                    : null
-            if (match?.[1] !== undefined) loaded.add(match[1])
-        } else if (message.origin === "observation" && nltLoad) {
-            // ponytail: a fenced page in the same observation as a real `tools_load` could still forge
-            // a block at line start; closing that needs the observation stored per result.
-            for (const match of message.content.matchAll(NLT_LOADED)) {
-                if (match[1] !== undefined && match[2] !== undefined && isLoad(match[1])) {
-                    loaded.add(match[2])
+            const may =
+                message.toolCallId === undefined ? undefined : loadCalls.get(message.toolCallId)
+            for (const name of may === undefined ? [] : leadingLoads(message.content)) {
+                if (may?.(name) === true) loaded.add(name)
+            }
+        } else if (message.origin === "observation" && nltLoads.size > 0) {
+            // ponytail: a fenced page in the same observation as a real load could still forge a block
+            // at line start; closing that needs the observation stored per result.
+            for (const match of message.content.matchAll(NLT_OK)) {
+                const may =
+                    match[1] === undefined ? undefined : nltLoads.get(normaliseSlug(match[1]))
+                if (may === undefined) continue
+                for (const name of leadingLoads(
+                    message.content.slice(match.index + match[0].length),
+                )) {
+                    if (may(name)) loaded.add(name)
                 }
             }
-            nltLoad = false
+            nltLoads = new Map()
         }
     }
     const active = new Set<string>()
@@ -210,7 +254,37 @@ export function reachableGroups(
     groups: readonly ToolGroup[],
     available: ReadonlySet<string>,
 ): readonly ToolGroup[] {
-    return groups.filter((group) => group.tools.some((tool) => available.has(normaliseSlug(tool))))
+    // A `loadAfter` set is never offered: loaded before its tool ran, its tools have nothing to act on.
+    return groups.filter(
+        (group) =>
+            group.loadAfter.length === 0 &&
+            group.tools.some((tool) => available.has(normaliseSlug(tool))),
+    )
+}
+
+/**
+ * The sets that `slugs` — the tools whose calls just succeeded — load (decision 18.9), among those
+ * not loaded yet. Compared the registry's way, as every slug in a group is.
+ */
+export function setsLoadedAfter(
+    groups: readonly ToolGroup[],
+    loaded: ReadonlySet<string>,
+    slugs: readonly string[],
+): readonly ToolGroup[] {
+    const ran = new Set(slugs.map(normaliseSlug))
+    return groups.filter(
+        (group) =>
+            !loaded.has(group.name) && group.loadAfter.some((tool) => ran.has(normaliseSlug(tool))),
+    )
+}
+
+/**
+ * The line the runtime puts at the start of the call that loaded `name` (decision 18.9). It opens the
+ * way `tools_load`'s result does, so `activeToolGroups` reads both with one pattern — and it is the
+ * only evidence of the load a later turn has, since a stored tool message carries no success flag.
+ */
+export function loadedAfterNote(name: string): string {
+    return `Loaded the "${name}" tools after this call. They are in your tool list from your next step in this turn.`
 }
 
 /**
