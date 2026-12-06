@@ -56,6 +56,10 @@ cd packages/cli && bun link         # puts `dispach` on your PATH
 
 Rebuild after a change; the link follows the working tree. Node <!-- fact:node -->26.13.0<!-- /fact -->+ must be on `PATH`, since the built entry runs under Node. `DISPACH_HOME=/tmp/sandbox` moves every agent, the store and the logs to a throwaway directory.
 
+### From a coding agent
+
+The official plugin, [blivius/dispach-plugins](https://github.com/blivius/dispach-plugins), gives Claude Code, Codex, Antigravity, Gemini CLI and any skills.sh agent the procedures on this page and the ones after it: install, create an agent without prompts, channels, tools, schedules, the HTTP API and debugging. Its README lists each agent's install command.
+
 ## Create an agent
 
 ```bash

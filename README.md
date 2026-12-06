@@ -267,6 +267,11 @@ docs: [Install and serve](https://dispach.blivius.com/docs/runtime/quickstart/in
 [Run with Docker](https://dispach.blivius.com/docs/runtime/quickstart/run-with-docker) and
 [Deploy and operate](https://dispach.blivius.com/docs/runtime/guides/deploy-and-operate).
 
+**From your coding agent:** the official plugin, [blivius/dispach-plugins](https://github.com/blivius/dispach-plugins),
+teaches Claude Code, Codex, Antigravity, Gemini CLI and any skills.sh agent to set up, run and call
+Dispach agents. For example, `/plugin marketplace add blivius/dispach-plugins` in Claude Code,
+`codex plugin marketplace add blivius/dispach-plugins`, or `npx skills add blivius/dispach-plugins`.
+
 ---
 
 ## Security, plugins & channels
