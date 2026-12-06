@@ -155,6 +155,9 @@ reaches that session. Each event is added to `EVENT_TYPES` and to `04-SPEC-WIRE.
 [mcp_servers.vela]
 url = "http://127.0.0.1:7420/v1/agents/vela/mcp"
 bearer_token_env_var = "VELA_KEY"
+# Codex asks before any tool that is not read-only. Headless (`codex exec`, approval_policy never)
+# it refuses instead, so a non-interactive run needs this for the server:
+# default_tools_approval_mode = "approve"
 ```
 
 ```bash
@@ -183,6 +186,23 @@ Run in the container. Every guard is revert-checked: remove the check it guards 
 - [ ] Both shapes work: a client that sends `initialize` and one that does not.
 - [ ] `bun test`, `bun run test:node`, typecheck, lint, `check:deps`, `bench:boot`; the built entry
       runs under `node`.
+
+## Live acceptance, 2026-12-06
+
+In the container built from this tree (`docker/Dockerfile`), with a fresh test bot and Codex CLI
+0.173.0 pointed at `/v1/agents/vela/mcp` over bearer auth:
+- Codex listed all seven tools.
+- `ask_owner` delivered "which colour, red or blue?" to the owner's Telegram chat.
+- The reply "Red" came back to Codex as the tool's answer.
+- The owner chat's history holds the question, the answer and the acknowledgement, and the answer
+  started no turn.
+- A failed turn (unreachable model) reached Codex as `model_unreachable` with its hint.
+
+Found by running it, not by reading:
+- **Codex refuses a non-read-only MCP tool under `approval_policy = "never"`.** It needs the
+  per-server `default_tools_approval_mode = "approve"`; interactive Codex simply asks.
+- **A failed turn came back as `done` with empty text.** `ask` and `get_turn` now return the turn's
+  `errorCode`, `errorMessage` and `errorHint` as a tool error, with a revert-checked test.
 
 ## Deviations, as built
 

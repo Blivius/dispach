@@ -7,7 +7,7 @@ and one branch off `development` per phase.
 
 | Phase | What | Status |
 | --- | --- | --- |
-| 38 | MCP inbound in `packages/server` (`/v1/agents/:id/mcp`): an agent answers Codex first, then Claude Code and Antigravity — #73 | **built** 2026-12-06; live Telegram + container check pending (`28-SPEC-MCP-INBOUND.md`) |
+| 38 | MCP inbound in `packages/server` (`/v1/agents/:id/mcp`): an agent answers Codex first, then Claude Code and Antigravity — #73 | **built and accepted** 2026-12-06: live Codex to Telegram round trip in the container (`28-SPEC-MCP-INBOUND.md`) |
 | 39 | `examples/codex-control`: Codex steered from Telegram/WhatsApp through an agent | planned, after 38 |
 | — | The `dispach` plugin (skills) for Claude, Codex, Antigravity, Gemini CLI and skills.sh | **another repo** (`blivius/dispach-plugins`, decision 20.6) |
 | — | ChatGPT web custom connector | **parked**: needs this server to be an OAuth authorization server (20.2) |
