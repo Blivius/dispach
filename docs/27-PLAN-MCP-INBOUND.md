@@ -8,7 +8,7 @@ and one branch off `development` per phase.
 | Phase | What | Status |
 | --- | --- | --- |
 | 38 | MCP inbound in `packages/server` (`/v1/agents/:id/mcp`): an agent answers Codex first, then Claude Code and Antigravity — #73 | **built and accepted** 2026-12-06: live Codex to Telegram round trip in the container (`28-SPEC-MCP-INBOUND.md`) |
-| 39 | `examples/codex-control`: Codex steered from Telegram/WhatsApp through an agent | planned, after 38 |
+| 39 | `examples/codex-control`: Codex steered from Telegram/WhatsApp through an agent | **built and accepted** 2026-12-06: live Telegram → Codex job → report → follow-up on the same thread |
 | — | The `dispach` plugin (skills) for Claude, Codex, Antigravity, Gemini CLI and skills.sh | **another repo** (`blivius/dispach-plugins`, decision 20.6) |
 | — | ChatGPT web custom connector | **parked**: needs this server to be an OAuth authorization server (20.2) |
 
@@ -80,3 +80,41 @@ Sign in with ChatGPT (18.3).
 - [ ] With the plan exhausted (or 18.3 refusing), the fallback model still sends the report.
 - [ ] Run twice (the `CLAUDE.md` rule for anything spanning process lifetimes): a second job after an
       agent restart behaves the same.
+
+### Phase 39: as built (2026-12-06)
+
+**Verified before writing:**
+- `codex exec resume <thread> <prompt>` resumes a session, and the thread id is `thread.started.thread_id`.
+- The `notify` hook gets one JSON argument: `type`, `thread-id`, `turn-id`, `cwd`, `client`,
+  `input-messages`, `last-assistant-message`.
+- `codex exec` hangs on an open stdin.
+- A channel sender is `forOwner` only once `owner adopt` has put them in the assignment's `channelIds`.
+
+**Deviations from the plan as written:**
+- **Two wrappers instead of a `codex exec*` rule.** Policy rules on shell arguments match strings, so
+  `exec(codex exec *)` would also allow `--dangerously-bypass-approvals-and-sandbox` or
+  `-s danger-full-access`. `bin/codex-job` and `bin/codex-reply` fix the flags, the policy is
+  `mode: deny` with exactly those two allowed, and flag-shaped arguments are refused both by the
+  wrappers (a UUID-shaped thread id, a repo path not starting with `-`) and by deny rules.
+  `codex-reply`'s check came from a security review: before `--`, the thread id could have smuggled
+  a flag.
+- **`workspace/AGENTS.md` instead of a skill.** A single-purpose agent needs its workflow on every
+  turn, and skills are keyword-gated.
+- **One core fix, found live.** Under `sessions.scope: owner` (which `owner adopt` sets), the owner's
+  turns run in `owner:<P>`, while `notify_owner` and `ask_owner` recorded under the channel key. So
+  the report holding the thread id sat in a session no later turn read. The hub now resolves the
+  owner's session with `Agent.resolveSessionKey`, revert-checked in `owner-questions.test.ts`. The
+  same gap exists for 19.1's `channel.claim`, which predates this phase and is not fixed here.
+- **Acceptance ran on the host, not in a container.** 18.3 spends the plan only on a loopback host,
+  and Codex needs the owner's repos and sign-in. A container run would test the fallback model and
+  nothing of the plan.
+
+**Live run:** Telegram (test bot), `gpt-6.1-sol` on the owner's Plus plan, Codex 0.173.0.
+1. "add farewell(name) to greet.js" started a background job, and the agent said so.
+2. Codex edited the file and reported through `notify_owner`.
+3. "add greet.test.js" ran a second job, whose report carried `thread 01a24ab4-…`.
+4. "also rename farewell to bye" ran `bin/codex-reply` on that thread, which changed both files and
+   reported again.
+
+Nothing was committed by Codex. `ask_owner` from inside a job was not exercised here, because Codex
+needed no decision; phase 38's live run covers it.

@@ -113,8 +113,10 @@ New on `ChannelHub`: `ask(agentId, {text, askedBy}) → {questionId}` and
    Matching runs **after** the inbox's deduplication and `allowFrom` (unlike 19.1's claim, which runs
    before `allowFrom` by design). A sender `allowFrom` refuses can never answer.
 4. **Resolution.** A matched message starts **no turn**:
-   - the question and the answer are recorded into that conversation's history with `agent.observe`,
-     as a claim's are (19.1), so a later turn there knows what was asked and answered;
+   - the question and the answer are recorded with `agent.observe` into the conversation the owner's
+     own turns from that chat run in: the channel key, or `owner:<P>` under `sessions.scope: owner`,
+     resolved by `Agent.resolveSessionKey`. A later turn therefore knows what was asked and answered.
+     Notifications are recorded the same way;
    - a short acknowledgement goes back through the outbox;
    - the waiting `ask` or `reply` resolves.
 5. **Lifetime.** Questions are held in process memory, like approvals and for the same reason: a
