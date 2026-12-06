@@ -951,7 +951,7 @@ export const DeliverySchema = z
         }),
         targets: z.record(z.string(), DeliveryTargetSchema).default({}).meta({
             description:
-                "Named delivery targets. Reserved: each entry's `channel` is checked against the declared channels, and nothing in this release reads the map.",
+                "Named delivery targets. Each entry's `channel` is checked against the declared channels. `owner` is the one name the runtime reads: where `notify_owner` and `ask_owner` reach the agent's owner over MCP.",
         }),
     })
     .strict()
