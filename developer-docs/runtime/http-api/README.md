@@ -89,6 +89,7 @@ Readiness flips when the runtime is ready, which is before channels connect. A c
 | Keys | `/v1/keys` | [Authentication](authentication.md), [Scopes and capabilities](scopes-and-capabilities.md) |
 | Outbound webhooks | `/v1/webhooks` | [Browsers, CORS, and webhooks](browsers-cors-and-webhooks.md) |
 | Events | `GET /v1/events` (SSE), `GET /v1/ws` (WebSocket) | [Events and streaming](../reference/events-and-streaming.md), [The WebSocket](websocket.md) |
+| MCP | `POST /v1/agents/{id}/mcp`: this API as MCP tools, for coding agents | [Coding agents: plugin and MCP](../guides/coding-agents.md) |
 | Usage | `/v1/usage`, `/v1/agents/{id}/usage` | Reference |
 | Memory and projects (experimental) | `/v1/memory/notes`, `/v1/memory/space/writer`, `/v1/projects`, `/v1/agents/{id}/assignee` | Reference |
 

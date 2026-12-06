@@ -29,6 +29,7 @@
   - [Tools, skills, and plugins](guides/tools-skills-and-plugins.md)
   - [Channels, schedules, and teams](guides/channels-schedules-and-teams.md)
   - [Deploy and operate](guides/deploy-and-operate.md)
+  - [Coding agents: plugin and MCP](guides/coding-agents.md)
   - [Troubleshooting](guides/troubleshooting.md)
 
 ## Build

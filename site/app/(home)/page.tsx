@@ -44,6 +44,7 @@ const softwareSchema = {
 
 const QUICKSTART = "/docs/runtime/quickstart/install-and-serve"
 const BENCHMARK = "/docs/runtime/benchmarks"
+const CODING_AGENTS = "/docs/runtime/guides/coding-agents"
 
 const INSTALL_OPTIONS: readonly InstallOption[] = [
     {
@@ -163,6 +164,19 @@ export default function HomePage() {
                             </div>
 
                             <InstallTabs options={INSTALL_OPTIONS} />
+                            <p className="mt-3 text-xs text-fd-muted-foreground">
+                                From a coding agent:{" "}
+                                <code className="font-mono text-fd-foreground">
+                                    npx skills add blivius/{brand.slug}-plugins
+                                </code>{" "}
+                                ·{" "}
+                                <Link
+                                    href={CODING_AGENTS}
+                                    className="underline underline-offset-4 hover:text-fd-foreground"
+                                >
+                                    guide
+                                </Link>
+                            </p>
                         </div>
 
                         <HeroConsole
@@ -280,6 +294,16 @@ export default function HomePage() {
                                 <li>
                                     Built-in browser console, interactive TUI, Docker and Kubernetes
                                     manifests
+                                </li>
+                                <li>
+                                    An MCP endpoint on every agent, and an{" "}
+                                    <Link
+                                        href={CODING_AGENTS}
+                                        className="underline underline-offset-4 hover:text-fd-foreground"
+                                    >
+                                        official plugin
+                                    </Link>{" "}
+                                    for Claude Code, Codex, Antigravity and Gemini CLI
                                 </li>
                             </ul>
                             <div className="mt-auto flex flex-wrap gap-3 pt-6">

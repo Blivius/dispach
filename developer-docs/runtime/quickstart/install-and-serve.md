@@ -58,7 +58,7 @@ Rebuild after a change; the link follows the working tree. Node <!-- fact:node -
 
 ### From a coding agent
 
-The official plugin, [blivius/dispach-plugins](https://github.com/blivius/dispach-plugins), gives Claude Code, Codex, Antigravity, Gemini CLI and any skills.sh agent the procedures on this page and the ones after it: install, create an agent without prompts, channels, tools, schedules, the HTTP API and debugging. Its README lists each agent's install command.
+The official plugin, [blivius/dispach-plugins](https://github.com/blivius/dispach-plugins), gives Claude Code, Codex, Antigravity, Gemini CLI and any skills.sh agent the procedures on this page and the ones after it: install, create an agent without prompts, channels, tools, schedules, the HTTP API and debugging. [Coding agents: plugin and MCP](../guides/coding-agents.md) lists each agent's install command, and how a coding agent reaches a running agent over MCP.
 
 ## Create an agent
 
