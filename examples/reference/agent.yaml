@@ -560,7 +560,10 @@ delivery:
   # reply: final                   # a channel reply is the final answer alone, not every step's
   #                                #   prose joined (all, the default)
   targets:
-    owner: { channel: tg, to: "@moeen" }
+    # `owner` is the one target the runtime reads (phase 38): MCP's notify_owner and ask_owner reach
+    # the owner here, and their next message in this chat answers a pending question. On Telegram a
+    # person is reached by numeric chat id, never @handle (`schedules --recipients` lists it).
+    owner: { channel: tg, to: "123456789" }
 
 server:
   enabled: true

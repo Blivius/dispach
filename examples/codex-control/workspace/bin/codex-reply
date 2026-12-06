@@ -1,0 +1,32 @@
+#!/bin/sh
+# codex-reply <thread id> <message>
+#
+# Continues a Codex session the owner was told about (the thread id is in the report), with the same
+# fixed flags as codex-job. `resume` takes no --sandbox, so the sandbox is set through -c.
+set -eu
+if [ "$#" -ne 2 ]; then
+    echo "usage: codex-reply <thread id> <message>" >&2
+    exit 2
+fi
+thread=$1
+message=$2
+# The thread id sits before `--`, so anything flag-shaped would reach Codex as an option. Codex's
+# thread ids are UUIDs (verified on 0.173.0); accept that shape and nothing else.
+case "$thread" in
+    '' | -* | *[!0-9a-fA-F-]*)
+        echo "codex-reply: \"$thread\" is not a thread id. hint: use the id after \"thread\" in Codex's report." >&2
+        exit 2
+        ;;
+esac
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/codex-env.sh"
+log="${TMPDIR:-/tmp}/codex-reply-$(date +%Y%m%d-%H%M%S)-$$.jsonl"
+echo "codex-reply: resumed $thread; log $log"
+exec codex exec resume --json --skip-git-repo-check \
+    -c 'sandbox_mode="workspace-write"' \
+    -c approval_policy='"never"' \
+    -c "notify=[\"node\", \"$here/codex-notify.mjs\"]" \
+    -c "mcp_servers.owner.url=\"$CODEX_CONTROL_MCP_URL\"" \
+    -c 'mcp_servers.owner.bearer_token_env_var="API_TOKEN"' \
+    -c 'mcp_servers.owner.default_tools_approval_mode="approve"' \
+    "$thread" -- "$message" </dev/null >"$log" 2>&1

@@ -50,6 +50,8 @@ test("the set of examples is what this test thinks it is", () => {
     // A new example added without a manifest would otherwise be silently unexercised — the
     // discovery is a glob, so the guard has to be the count.
     expect(WITH_MANIFEST.sort()).toEqual([
+        // Codex steered from Telegram (phase 39): wrappers, an owner target, the plan with a fallback.
+        "codex-control",
         "minimal",
         "reference",
         "shell-agent",
@@ -74,6 +76,8 @@ describe("every example validates", () => {
             process.env.MODEL_BASE_URL = "https://api.openai.com/v1"
             process.env.TELEGRAM_BOT_TOKEN = "test-token"
             process.env.DEEPSEEK_API_KEY = "test-key"
+            process.env.FALLBACK_API_KEY = "test-key"
+            process.env.API_TOKEN = "test-token"
             try {
                 const { code, output } = await validateQuietly(join(EXAMPLES, name, "agent.yaml"))
                 expect({ name, code, ok: output.includes('"ok": true') }).toEqual({

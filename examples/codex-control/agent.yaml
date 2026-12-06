@@ -1,0 +1,75 @@
+# Codex Control: steer Codex from Telegram (decision 20.5, docs/27-PLAN-MCP-INBOUND.md phase 39).
+#
+# You message this agent; it starts `codex exec` on a repo through a fixed wrapper, Codex asks you on
+# the same chat when it needs a decision (ask_owner over MCP), and its last message reaches you when
+# it finishes (Codex's notify hook calls notify_owner). README.md has the setup, in order.
+#
+# Run it on your own machine with `serve` on loopback: the ChatGPT plan pays only for the owner's own
+# turns on a loopback host (decision 18.3), and Codex needs your repos and your Codex sign-in.
+
+apiVersion: dispach/v1
+id: codex-control
+name: Codex Control
+
+model:
+  main:
+    # Your ChatGPT plan pays (`dispach auth chatgpt login`). Codex draws on the same plan limit.
+    id: gpt-6.1-sol
+    api: openai-responses
+    options: { auth: chatgpt }
+    # When the plan is spent or refuses, a cheap API model still answers, so the report still
+    # reaches you. Any OpenAI-compatible endpoint; the key's *name* only.
+    fallbacks:
+      - id: deepseek-v4-flash
+        baseUrl: https://api.deepseek.com/v1
+        apiKeyEnv: FALLBACK_API_KEY
+
+context:
+  workspace: ./workspace
+  static:
+    - AGENTS.md
+  reserveOutput: 8192
+
+tools:
+  # The registry knows gpt-6 calls tools natively (decision 14.125).
+  dialect: native
+  local:
+    - now
+  providers:
+    system: {}
+  pinned:
+    - exec
+  policy:
+    # Nothing runs unless a rule below names it. The two wrappers fix Codex's flags, so the model
+    # cannot widen the sandbox: a rule on `codex exec *` would also match a bypass flag.
+    mode: deny
+    allow:
+      - "now"
+      - "exec(bin/codex-job *)"
+      - "exec(bin/codex-reply *)"
+    deny:
+      - "exec(*dangerously*)"
+      # A flag where the wrappers expect a path or a thread id. The wrappers refuse it too.
+      - "exec(bin/codex-job -*)"
+      - "exec(bin/codex-reply -*)"
+
+channels:
+  - type: telegram
+    id: tg
+    tokenEnv: TELEGRAM_BOT_TOKEN
+    # Your numeric chat id, and only it: anyone who can message this agent can run Codex on your
+    # repos. Find it with `dispach schedules --recipients codex-control` after messaging the bot once.
+    allowFrom: ["123456789"]
+
+delivery:
+  targets:
+    # The same chat id. Codex's questions and reports arrive here, and your next message answers.
+    owner: { channel: tg, to: "123456789" }
+
+server:
+  enabled: true
+  # The bearer Codex sends to this agent's MCP endpoint. Its name, never its value.
+  tokenEnv: API_TOKEN
+
+limits:
+  maxSteps: 12
