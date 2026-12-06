@@ -209,9 +209,32 @@ export async function liveChannels(
         manifestPath,
     )
     if (!reply.ok) return undefined
-    const body = reply.body as { channels?: readonly LiveChannel[] } | undefined
-    if (body?.channels === undefined) return undefined
-    return new Map(body.channels.map((channel) => [channel.id, channel]))
+    return liveChannelsOf(reply.body)
+}
+
+/**
+ * The host's channel rows, keyed by id. A disabled channel is never constructed, so the host sends
+ * it with no `status`; it is reported as `disabled` here, once, rather than printed as `undefined`
+ * by every caller.
+ */
+export function liveChannelsOf(body: unknown): Map<string, LiveChannel> | undefined {
+    const channels = (
+        body as
+            | {
+                  channels?: readonly (Omit<LiveChannel, "status"> & {
+                      status?: string
+                      enabled?: boolean
+                  })[]
+              }
+            | undefined
+    )?.channels
+    if (channels === undefined) return undefined
+    return new Map(
+        channels.map(({ enabled, status, ...channel }) => [
+            channel.id,
+            { ...channel, status: status ?? (enabled === false ? "disabled" : "unknown") },
+        ]),
+    )
 }
 
 export type HostPairOutcome = "paired" | "no-code" | "timeout"
