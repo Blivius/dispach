@@ -468,7 +468,28 @@ async function waitTurn(
             return { ok: true, value: { status: "running", turnId } }
         }
         if (!response.ok) return errorOf(response)
-        const turn = (await response.json()) as { status: string; text: string; sessionKey: string }
+        const turn = (await response.json()) as {
+            status: string
+            text: string
+            sessionKey: string
+            errorCode?: string
+            errorMessage?: string
+            errorHint?: string
+        }
+        // A turn that failed is a tool error, carrying the turn's own code and hint: "done" with empty
+        // text would be a failure that says nothing about what went wrong.
+        if (turn.status !== "running" && turn.errorCode !== undefined) {
+            return {
+                ok: false,
+                error: {
+                    code: turn.errorCode,
+                    message: `Turn ${turnId} ended with ${turn.status}: ${turn.errorMessage ?? "no message"}`,
+                    hint:
+                        turn.errorHint ??
+                        "The agent's event stream and GET /v1/agents/:id/turns/:turnId carry the cause.",
+                },
+            }
+        }
         if (turn.status !== "running") {
             return {
                 ok: true,

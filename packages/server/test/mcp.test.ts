@@ -178,6 +178,16 @@ describe("tools", () => {
         expect(turn.value.status).toBe("done")
     })
 
+    test("a turn that fails is a tool error carrying the turn's code and hint", async () => {
+        const failing = (async () =>
+            new Response("down", { status: 500 })) as unknown as typeof fetch
+        const { call } = await harness({ token: TOKEN, fetch: failing })
+        const asked = await callTool(call, "ask", { text: "hi", waitSeconds: 20 })
+        expect(asked.isError).toBe(true)
+        expect(asked.text).toContain("ended with error")
+        expect(asked.text).toContain("hint:")
+    })
+
     test("a bad argument is a tool error whose text carries the hint", async () => {
         const { call } = await harness({ token: TOKEN })
         const bad = await callTool(call, "ask", { text: "" })
