@@ -39,6 +39,8 @@ import { missingInterface } from "#lib/interface-missing"
 import { resolveAgentRef } from "#lib/sandbox"
 import { loadSecretFiles } from "#lib/secret-files"
 import { quietAcceptedWarnings } from "#lib/warnings"
+import { mcpCommand } from "#mcp"
+import { mcpConfigCommand } from "#mcp-config"
 import { memoryCommand } from "#memory"
 import { modelCommand } from "#model"
 import { ownerCommand } from "#owner"
@@ -301,6 +303,23 @@ async function dispatch(argv: readonly string[]): Promise<number> {
                 ...(flags.str("store") === undefined
                     ? {}
                     : { store: flags.str("store") as string }),
+            })
+        }
+
+        case "mcp": {
+            const store = flags.str("store")
+            return await mcpCommand({
+                ...(manifestPath === undefined ? {} : { manifestPath: resolved() }),
+                ...(store === undefined ? {} : { store }),
+            })
+        }
+
+        case "mcp-config": {
+            const store = flags.str("store")
+            return await mcpConfigCommand({
+                manifestPath: resolved(),
+                ...(store === undefined ? {} : { store }),
+                json: flags.bool("json"),
             })
         }
 

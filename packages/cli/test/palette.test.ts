@@ -30,6 +30,8 @@ describe("every command declares how it appears in a session", () => {
         expect(hidden).toContain("run")
         expect(hidden).toContain("serve")
         expect(hidden).toContain("init")
+        // `mcp` owns stdin and stdout until its client closes them; `mcp-config` is its session form.
+        expect(hidden).toContain("mcp")
     })
 
     test("LANDING_LIST_ROWS fits the whole in-session table", () => {
@@ -50,7 +52,15 @@ describe("every command declares how it appears in a session", () => {
 
     test("the reporting commands are offered", () => {
         const offered = COMMANDS.filter((spec) => spec.inSession !== "hidden").map((s) => s.name)
-        for (const name of ["validate", "workspace", "agents", "tools", "sessions", "daemon"]) {
+        for (const name of [
+            "validate",
+            "workspace",
+            "agents",
+            "tools",
+            "sessions",
+            "daemon",
+            "mcp-config",
+        ]) {
             expect(offered).toContain(name)
         }
     })
@@ -167,6 +177,14 @@ describe("the argv a pane runs", () => {
         // being talked to, and it would not look wrong in the output.
         expect(subcommandArgv({ ...BASE, name: "validate", rest: "" })).toEqual([
             "validate",
+            "/agents/milo/agent.yaml",
+            "--plain",
+        ])
+    })
+
+    test("`/mcp-config` prints the config for the agent being talked to", () => {
+        expect(subcommandArgv({ ...BASE, name: "mcp-config", rest: "" })).toEqual([
+            "mcp-config",
             "/agents/milo/agent.yaml",
             "--plain",
         ])

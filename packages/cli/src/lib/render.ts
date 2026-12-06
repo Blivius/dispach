@@ -146,3 +146,8 @@ export function ago(iso: string, now: number): string {
     if (hours < HOURS_PER_DAY) return `${hours}h ago`
     return `${Math.floor(hours / HOURS_PER_DAY)}d ago`
 }
+
+/** POSIX single quotes, only where a shell would split or expand: for a command a person copies. */
+export function shellQuote(arg: string): string {
+    return /^[\w/.:=@%+,-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`
+}
