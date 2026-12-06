@@ -1066,9 +1066,19 @@ delivery:
 a turn with no originating channel (scheduled runs, API-initiated turns), but nothing in this release
 routes by it.
 
-`targets` is the same: validated, not yet acted on. Each entry's `channel` is checked against the
-declared channels, and nothing in this release reads the map. A schedule names its recipient in its
-own `deliver`.
+`targets` is validated: each entry's `channel` is checked against the declared channels. **One name
+is read: `owner`** (since phase 38, decision 20.4). It is where the MCP tools `notify_owner` and
+`ask_owner` reach the agent's owner, and the owner's next message from that chat answers a pending
+question instead of starting a turn (`28-SPEC-MCP-INBOUND.md`). `to` is the chat id the owner's
+messages arrive on (`schedules --recipients` lists them), not a handle. Without an `owner` entry those
+tools are not offered. Other names are still validated and not acted on. A schedule names its
+recipient in its own `deliver`.
+
+```yaml
+delivery:
+  targets:
+    owner: { channel: tg, to: "123456789" }
+```
 
 `reply` (since 0.2.0) is what a channel reply carries: `all`, the default, is every step's prose
 joined, as before; `final` is the last step's alone (`finalText`) when there is one, so a lead-in the

@@ -50,6 +50,12 @@ and WebSocket surfaces can return:
 | `turn_not_found` | 404 | No turn with that id has ever run for this agent. |
 | `schedule_not_found` | 404 | No schedule with that id for this agent. |
 | `approval_not_found` | 404 | No approval with that id is waiting: answered, abandoned with its turn, or never real. |
+| `mcp_method_unknown` | 200 (JSON-RPC `-32601`) | The MCP endpoint does not answer that method. |
+| `mcp_version_unsupported` | 400 (JSON-RPC `-32022`) | The request named a protocol version this server does not speak; `data.supported` lists the ones it does. |
+| `mcp_tool_unknown` | 200 (tool result, `isError`) | No tool by that name for this key: it does not exist, its capability is missing, or it needs `delivery.targets.owner`. |
+| `mcp_argument_invalid` | 200 (tool result, `isError`) | A tool argument is missing or the wrong type. |
+| `mcp_upstream_failed` | 200 (tool result, `isError`) | The route a tool runs answered without an error body. Not expected; the server log has the cause. |
+| `question_not_found` | 200 (tool result, `isError`) | No question with that id is waiting for this key: abandoned after 24 h, lost in a restart, or asked by another key. |
 | `key_not_found` | 404 | No operator key with that id. Distinct from an already-revoked one, which is a `200`. |
 | `method_not_allowed` | 405 | The path exists under another method. `Allow` names them. Also the answer to `HEAD` on a stream route. |
 | `body_not_json` | 400 | The request body did not parse. |
@@ -930,6 +936,49 @@ a restart would describe a question nobody is still waiting on. A restart abando
 A deployment that attached no approver still answers both routes: the listing is empty and every
 POST is a `404`. The agent's own `confirm_without_approver` warning is where that is reported.
 
+### MCP
+
+```
+POST /v1/agents/:id/mcp   one JSON-RPC 2.0 request → 200 application/json; a notification → 202
+```
+
+An agent answers MCP clients (Codex, Claude Code, Antigravity) here. It is **an encoding of this
+surface, not a new authority** (decisions 20.1–20.4, `28-SPEC-MCP-INBOUND.md`):
+- every tool that has a route runs that route's handler as the same principal, so scopes, capabilities
+  and 404-not-403 hold exactly as they do over HTTP;
+- the route needs `chat`, as every POST that can change state does, and `tools/list` shows only the
+  tools this key's capabilities allow.
+
+**Protocol.** Two shapes:
+- the stateless 2026-07-28 shape: version in `_meta` and in `MCP-Protocol-Version`;
+- `initialize` from clients on 2025-11-25 and earlier.
+
+No session id is minted. The methods are `initialize`, `ping`, `server/discover`, `tools/list` and
+`tools/call`. Batches are refused. A tool's failure is a result with `isError: true`, whose text
+carries the code and hint, never a bare JSON-RPC error.
+
+| Tool | Capability | Runs |
+| --- | --- | --- |
+| `ask(text, session?, waitSeconds?)` | `chat` | `POST …/messages`, then waits on `GET …/turns/:turnId` |
+| `get_turn(turnId, waitSeconds?)` | `read` | `GET …/turns/:turnId`, plus that session's pending approvals |
+| `list_approvals()` | `read` | `GET …/approvals` |
+| `decide_approval(approvalId, granted)` | `chat` | `POST …/approvals/:approvalId` |
+| `notify_owner(text)` | `chat` | Delivers to `delivery.targets.owner` |
+| `ask_owner(question, waitSeconds?)` | `chat` | Asks the owner. Their next message in that chat answers it |
+| `get_reply(questionId, waitSeconds?)` | `read` | The answer, for the key that asked only |
+
+The three owner tools are listed only when the manifest declares `delivery.targets.owner` **and** the
+key reaches that chat's session (`<channel>:<to>`), because they write into and read from it.
+`waitSeconds` defaults to 45 and is capped at 230, under Claude's 240-second tool limit.
+
+**Asking the owner:**
+- One question is out per agent; another queues behind it.
+- The owner's next message from the target's own chat answers it. It is matched after `allowFrom`,
+  never from a group or an agent sender, and it starts no turn: the question and the answer are
+  recorded in that chat's history.
+- Questions live in the serving process's memory for at most 24 hours, like approvals. A restart
+  abandons them (`question.abandoned`).
+
 **Attaching has four states and three answers.** A turn id you hold is in exactly one of them, and
 each gets what is true of it rather than one shared "cannot stream this":
 
@@ -1097,6 +1146,7 @@ here that the server does not register, or a registered route missing from here,
 | `GET /v1/agents/:id/usage` | `read` |
 | `GET /v1/agents/:id/turns` | `read` |
 | `POST /v1/agents/:id/approvals/:approvalId` | `chat` |
+| `POST /v1/agents/:id/mcp` | `chat` |
 | `POST /v1/agents/:id/messages` | `chat` |
 | `POST /v1/agents/:id/deliveries` | `admin` |
 | `POST /v1/agents/:id/turns/:turnId/stop` | `chat` |
@@ -1565,6 +1615,9 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `peer.answer` | how it ended | `askId`, `peer`, `sessionKey`, `outcome` (`ok`, `budget`, `error`), `steps`, `tokens`, `errorCode?` |
 | `approval.requested` | a call is waiting on a person | `approvalId`, `slug`, `callId`, `match?`, `mutating`, `reason` |
 | `approval.resolved` | how it ended | `approvalId`, `slug`, `granted`, `by` |
+| `question.asked` | a question was put to the owner (`ask_owner`) | `questionId`, `channelId`, `queued` |
+| `question.answered` | the owner's next message in that chat answered it | `questionId`, `channelId` |
+| `question.abandoned` | it expired after 24 h, or the process stopped | `questionId`, `reason` |
 | `turn.start` | inbound accepted | `source`, `inputTokens`, `trust`, `from?`, `inputKind?` (`voice` for a transcribed voice note) |
 | `context.assembled` | per turn | `slots: [{slot, label, tokens, pinned}]`, `total` |
 | `context.pressure` | per step, after compaction | `fraction` (of the prompt actually sent), `tokens`, `budget`, `source: reported \| corrected \| estimated`, `peak?` (what the ladder faced) |

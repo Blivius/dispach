@@ -244,13 +244,21 @@ const openapi = JSON.parse(readFileSync(join(DOCS, "reference", "openapi.json"),
     paths: Record<string, Record<string, { responses?: Record<string, { content?: unknown }> }>>
 }
 const bodiless = new Set(["101", "204", "301", "302", "304"])
+// One operation and one status, named: MCP's transport requires a notification to be answered with
+// 202 and no body, so the empty response is the protocol rather than an omitted description.
+const bodilessHere = new Set(["post /v1/agents/{id}/mcp 202"])
 for (const [path, operations] of Object.entries(openapi.paths)) {
     for (const [method, operation] of Object.entries(operations)) {
         const responses = Object.entries(operation.responses ?? {})
         const success = responses.filter(([code]) => /^[123]/.test(code))
         if (
             success.length === 0 ||
-            success.some(([code, r]) => !bodiless.has(code) && r.content === undefined)
+            success.some(
+                ([code, r]) =>
+                    !bodiless.has(code) &&
+                    !bodilessHere.has(`${method} ${path} ${code}`) &&
+                    r.content === undefined,
+            )
         )
             failures.push(
                 `openapi.json ${method.toUpperCase()} ${path} has a success status with no body`,

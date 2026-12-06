@@ -1,6 +1,6 @@
 # 28 — MCP inbound: spec
 
-Phase 38 (`27-PLAN-MCP-INBOUND.md`, issue #73). Decisions 20.1–20.5. **Status: specified, not built.**
+Phase 38 (`27-PLAN-MCP-INBOUND.md`, issue #73). Decisions 20.1–20.5. **Status: built 2026-12-06** (`packages/server/src/mcp.ts`, `packages/core/src/runtime/questions.ts`); see *Deviations* at the end.
 Binding once built: `04-SPEC-WIRE.md` gains the route and the events, `02-SPEC-MANIFEST.md` gains the
 `owner` target, in the same change.
 
@@ -33,9 +33,15 @@ and growing `PluginContext` for one first-party consumer is two contracts to kee
     session id is issued: state lives in turns and questions, which are already keyed.
 - Methods: `initialize`, `notifications/initialized` (202, no body), `ping`, `tools/list`,
   `tools/call`. Anything else is JSON-RPC `-32601` with a hint in `error.data.hint`.
-- **Verify before code:** read the 2026-07-28 specification's stateless section and the header names on
-  modelcontextprotocol.io. This list was taken from the 2026-11-28 research and not re-read.
-- The route's own capability is `read`. Each tool then requires its own, below.
+- **Verified 2026-12-06** against modelcontextprotocol.io (2026-07-28: changelog, versioning,
+  streamable-http, tools, discover):
+  - an unsupported version is `-32022` with `data: {supported, requested}`, HTTP 400;
+  - a header that disagrees with the body (`MCP-Protocol-Version`, `Mcp-Method`) is `-32020`, HTTP 400;
+  - `server/discover` is required;
+  - `tools/list` carries `ttlMs` and `cacheScope`;
+  - a POST body is one message, never a batch.
+- The route's own capability is `chat`: it takes writes, and no POST that can change state is `read`
+  (`boundaries.test.ts`). Each tool then requires its own, below.
 - **`tools/list` shows only the tools this principal's capabilities allow**, so a read-only key never
   sees `ask`. A `tools/call` for a hidden tool answers exactly as an unknown tool does.
 
@@ -81,6 +87,9 @@ delivery:
   a schedule `deliver.to`'s rules exactly.
 - Without an `owner` target, `notify_owner`, `ask_owner` and `get_reply` are absent from `tools/list`,
   never listed and then refused.
+- **They also require a key that reaches the owner chat's session** (`<channel>:<to>`, by
+  `reachesSession`). They write into and read from that conversation, which no `/v1` route checks for
+  them, so a key narrowed to other sessions does not get them.
 
 ## Asking the owner (core)
 
@@ -99,8 +108,7 @@ New on `ChannelHub`: `ask(agentId, {text, askedBy}) → {questionId}` and
    - its `peerId` or `senderHandle` matches `to`, normalised exactly as `allowFrom` matches (the same
      function, `normaliseSender`);
    - it is not a group message and not `senderKind: "agent"`;
-   - its text is non-empty after trim. A voice note is transcribed first when the agent transcribes,
-     and otherwise does not answer.
+   - its text is non-empty after trim. A voice note never answers; it goes on to be an ordinary turn.
 
    Matching runs **after** the inbox's deduplication and `allowFrom` (unlike 19.1's claim, which runs
    before `allowFrom` by design). A sender `allowFrom` refuses can never answer.
@@ -157,7 +165,8 @@ claude mcp add --transport http vela http://127.0.0.1:7420/v1/agents/vela/mcp \
 ## Acceptance
 
 Run in the container. Every guard is revert-checked: remove the check it guards and watch it go red.
-- [ ] Codex lists exactly the tools the key's capabilities allow; a read-only key sees no `ask`.
+- [ ] Codex lists exactly the tools the key's capabilities allow; a read-only key is refused at the
+      route (403).
 - [ ] `ask` returns `done` on a short turn and `running` with a `turnId` on a long one; `get_turn`
       finishes it.
 - [ ] An approval raised by an `ask` turn is decided from Codex with `decide_approval`, and the turn
@@ -174,3 +183,23 @@ Run in the container. Every guard is revert-checked: remove the check it guards 
 - [ ] Both shapes work: a client that sends `initialize` and one that does not.
 - [ ] `bun test`, `bun run test:node`, typecheck, lint, `check:deps`, `bench:boot`; the built entry
       runs under `node`.
+
+## Deviations, as built
+
+- **Owner tools need the owner session in scope.** The spec gated them on capability and target only.
+  Writing the deviations found that a key scoped to `team_42:` could then write into, and read the
+  owner's answer from, `tg:42`, which is MCP adding authority. Fixed, with a revert-checked test.
+
+- **A voice note never answers.** The spec allowed one to answer after transcription. Transcription
+  runs inside the turn path, and pulling it ahead of the match is a second place that decides what a
+  voice note means. A spoken answer becomes a turn, which can still reply.
+- **`ask` defaults to the session `mcp:<key id>`, or `mcp:operator`.** A session-scoped key must name a
+  session inside its prefix. The route refuses the default exactly as it refuses any key outside the
+  scope.
+- **The MCP route is `chat`, not `read`.** The spec had it `read` so a read-only key could use
+  `get_turn`. The route-shape guard (`boundaries.test.ts`) refuses a state-changing POST at `read`, and
+  read-only MCP was never asked for, so the route was raised rather than the guard given an exception.
+  The owner tools are still gated by the tool filter, because they are the one path that does not go
+  through a `/v1` handler; `mcp.test.ts` revert-checks that filter with a `chat`-only key.
+- **The notification's bodiless 202** is the one named exemption in `check-docs.ts`'s "success with no
+  body" rule, because the transport requires it.
