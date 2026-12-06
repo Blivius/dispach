@@ -1,0 +1,176 @@
+# 28 — MCP inbound: spec
+
+Phase 38 (`27-PLAN-MCP-INBOUND.md`, issue #73). Decisions 20.1–20.5. **Status: specified, not built.**
+Binding once built: `04-SPEC-WIRE.md` gains the route and the events, `02-SPEC-MANIFEST.md` gains the
+`owner` target, in the same change.
+
+## What it is
+
+An agent answers MCP clients (Codex, Claude Code, Antigravity) at **`POST /v1/agents/:id/mcp`**, in
+`packages/server`. It is **an MCP encoding of the `/v1` surface**, not a new authority:
+- every tool calls the same function its HTTP route calls;
+- the same principal, scope and capability checks apply;
+- a key reaches through MCP exactly what it reaches through `/v1`, and nothing more.
+
+The one new runtime capability is **asking the owner a question on a channel and getting the answer
+back** (`ask_owner`). It lives in core, beside the outbox, because inbound, delivery and history are
+core's.
+
+Not a plugin (20.1, revised 2026-12-06). Approvals live in `packages/server/src/approvals.ts`, and
+sending on another channel is `ChannelHub.deliver`. A plugin reaches neither through the public API,
+and growing `PluginContext` for one first-party consumer is two contracts to keep for one feature.
+`channel-a2a` stays a plugin because it needs neither.
+
+## Transport
+
+- `POST /v1/agents/:id/mcp`, JSON-RPC 2.0, Streamable HTTP. Every response is `application/json`; no
+  SSE stream, because no tool streams.
+- `GET` answers `405` with a hint.
+- **Both protocol shapes:**
+  - the stateless 2026-07-28 shape: no handshake, the version in the `MCP-Protocol-Version` header;
+  - `initialize`, then `notifications/initialized`, for clients still on 2025-11-25.
+  - `initialize` answers `serverInfo`, `capabilities: { tools: {} }` and the negotiated version. No
+    session id is issued: state lives in turns and questions, which are already keyed.
+- Methods: `initialize`, `notifications/initialized` (202, no body), `ping`, `tools/list`,
+  `tools/call`. Anything else is JSON-RPC `-32601` with a hint in `error.data.hint`.
+- **Verify before code:** read the 2026-07-28 specification's stateless section and the header names on
+  modelcontextprotocol.io. This list was taken from the 2026-11-28 research and not re-read.
+- The route's own capability is `read`. Each tool then requires its own, below.
+- **`tools/list` shows only the tools this principal's capabilities allow**, so a read-only key never
+  sees `ask`. A `tools/call` for a hidden tool answers exactly as an unknown tool does.
+
+## Tools
+
+Every tool has a `title`, a JSON Schema `inputSchema` and explicit annotations (`readOnlyHint`,
+`destructiveHint`, `idempotentHint`, `openWorldHint`). A failure is a `tools/call` result with
+`isError: true`, whose text carries the runtime's `code`, `message` and `hint`. It is never a bare
+JSON-RPC error, because a model reads the text and never the envelope.
+
+| Tool | Capability | Hints | Same function as | Does |
+| --- | --- | --- | --- | --- |
+| `ask(text, session?, waitSeconds?)` | `chat` | not readOnly, not destructive | `POST /v1/agents/:id/messages` | Starts a turn. Waits up to `waitSeconds` (default 45, max 230, under Claude's 240 s tool limit), then returns `{status: "done", text, turnId}` or `{status: "running", turnId}` |
+| `get_turn(turnId, waitSeconds?)` | `read` | readOnly | `GET /v1/agents/:id/turns/:turnId` | Status, text, and the turn's pending approvals. Waits the same way |
+| `list_approvals()` | `read` | readOnly | `GET /v1/agents/:id/approvals` | Pending approvals in the sessions this principal reaches (`visibleSessions`) |
+| `decide_approval(approvalId, granted)` | `chat` | **destructive** | `POST /v1/agents/:id/approvals/:approvalId` | `granted` is a required boolean, as on the route. Anything not visible answers `approval_not_found` |
+| `notify_owner(text)` | `chat` | not readOnly, idempotent: false | `ChannelHub.deliver` | Delivers `text` to the `owner` target. Hidden when the manifest declares no `owner` target |
+| `ask_owner(question, waitSeconds?)` | `chat` | not readOnly | the new `ChannelHub.ask` | Delivers the question and waits up to `waitSeconds` (default 45, max 230) for the answer. Returns `{status: "answered", answer, questionId}` or `{status: "pending", questionId}`. Hidden without an `owner` target |
+| `get_reply(questionId, waitSeconds?)` | `read` | readOnly | `ChannelHub.reply` | The answer once there is one. **Only the principal that asked** can read it; anyone else gets `question_not_found` |
+
+**`session`** for `ask` follows `POST /messages`' session rules. The default is
+`mcp:<principal>`, where `<principal>` is the key id, or `operator` for the server token or an open
+loopback server. A participant-bound key keeps its binding: MCP never widens a scope.
+
+**Why `notify_owner` is not a new power:** any `chat` key can already deliver to any channel and
+recipient through `POST /messages` with `deliver`. MCP narrows that to one target the manifest names.
+
+`get_limits` (in the 2026-11-28 sketch) is **deferred**. No route reads the policy floor today, so it
+would be a new wire contract, and the Codex flow does not need it.
+
+## The `owner` target (manifest)
+
+```yaml
+delivery:
+  targets:
+    owner: { channel: tg, to: "123456789" }
+```
+
+- `delivery.targets` exists, is validated, and nothing reads it (`02-SPEC-MANIFEST.md` § `delivery`).
+  **`owner` becomes the first name the runtime reads.** It is a reserved target name, not a new field.
+  `validate` already checks its `channel` against the declared channels.
+- `to` is the recipient the channel addresses: a Telegram chat id, a WhatsApp JID or number. It follows
+  a schedule `deliver.to`'s rules exactly.
+- Without an `owner` target, `notify_owner`, `ask_owner` and `get_reply` are absent from `tools/list`,
+  never listed and then refused.
+
+## Asking the owner (core)
+
+New on `ChannelHub`: `ask(agentId, {text, askedBy}) → {questionId}` and
+`reply(agentId, questionId, askedBy, waitMs) → answer | pending | not_found`.
+
+1. **Delivery.** The question goes out through `deliver` to the `owner` target, with the session key
+   that target's conversation has. It goes through the outbox, so it is chunked, retried and deduped
+   like any reply. The delivered text is the question plus one line saying the next message in this
+   chat answers it.
+2. **One at a time per agent.** A second `ask` while one is pending is queued, and delivered when the
+   first resolves or expires. The owner is never asked two things at once, so the next message is
+   never ambiguous.
+3. **Matching.** An inbound message answers the pending question when **all** of these hold:
+   - it arrives on the `owner` target's channel;
+   - its `peerId` or `senderHandle` matches `to`, normalised exactly as `allowFrom` matches (the same
+     function, `normaliseSender`);
+   - it is not a group message and not `senderKind: "agent"`;
+   - its text is non-empty after trim. A voice note is transcribed first when the agent transcribes,
+     and otherwise does not answer.
+
+   Matching runs **after** the inbox's deduplication and `allowFrom` (unlike 19.1's claim, which runs
+   before `allowFrom` by design). A sender `allowFrom` refuses can never answer.
+4. **Resolution.** A matched message starts **no turn**:
+   - the question and the answer are recorded into that conversation's history with `agent.observe`,
+     as a claim's are (19.1), so a later turn there knows what was asked and answered;
+   - a short acknowledgement goes back through the outbox;
+   - the waiting `ask` or `reply` resolves.
+5. **Lifetime.** Questions are held in process memory, like approvals and for the same reason: a
+   restart abandons the caller's wait, and a persisted question would describe a wait nobody holds.
+   Each question has a `ttl` of 24 h, after which it is `abandoned`. `get_reply` on an unknown,
+   abandoned or other principal's id answers `question_not_found`, one answer for all three, as
+   `approval_not_found` is.
+6. **Binding.** A question is bound to the principal that asked it (`askedBy`). This closes the
+   class of the SDK advisory where a task was not bound to its creator.
+
+## Events (append-only, `v: 1`)
+
+| Event | Data | When |
+| --- | --- | --- |
+| `question.asked` | `questionId`, `channelId`, `queued: boolean` | `ask` accepted. `queued` means it waits behind another |
+| `question.answered` | `questionId`, `channelId` | A matched message resolved it |
+| `question.abandoned` | `questionId`, `reason: "ttl" \| "shutdown"` | It expired or the process stopped |
+
+No question or answer text appears on the bus: it is in the conversation's history for anyone who
+reaches that session. Each event is added to `EVENT_TYPES` and to `04-SPEC-WIRE.md` in the same change
+(`spec.test.ts` fails otherwise).
+
+## Errors (each with a hint, hard rule 7)
+
+| Code | Where | Hint (gist) |
+| --- | --- | --- |
+| `mcp_method_unknown` | JSON-RPC `-32601` | The methods this endpoint answers |
+| `mcp_version_unsupported` | JSON-RPC `-32602` | The versions it speaks |
+| `mcp_tool_unknown` | tool result | Call `tools/list`; this key may not reach that tool |
+| `owner_target_missing` | tool result (only if called anyway) | Add `delivery.targets.owner` to the manifest |
+| `question_not_found` | tool result | Answered, expired after 24 h, lost in a restart, or asked by another key |
+| `approval_not_found`, every `/v1` turn error | tool result | Reused unchanged from the route |
+
+## Codex and Claude Code
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.vela]
+url = "http://127.0.0.1:7420/v1/agents/vela/mcp"
+bearer_token_env_var = "VELA_KEY"
+```
+
+```bash
+claude mcp add --transport http vela http://127.0.0.1:7420/v1/agents/vela/mcp \
+  --header "Authorization: Bearer $VELA_KEY"
+```
+
+## Acceptance
+
+Run in the container. Every guard is revert-checked: remove the check it guards and watch it go red.
+- [ ] Codex lists exactly the tools the key's capabilities allow; a read-only key sees no `ask`.
+- [ ] `ask` returns `done` on a short turn and `running` with a `turnId` on a long one; `get_turn`
+      finishes it.
+- [ ] An approval raised by an `ask` turn is decided from Codex with `decide_approval`, and the turn
+      continues. A key whose scope does not reach that session gets `approval_not_found`.
+- [ ] `ask_owner` from Codex arrives on a real Telegram bot. The next message from the `owner` chat
+      answers it, starts no turn, and appears in that chat's history.
+- [ ] A message from a different chat, a group or an agent sender never answers. A second `ask_owner`
+      queues and is delivered after the first resolves.
+- [ ] Principal B cannot `get_reply` principal A's question, and the answer is indistinguishable
+      from an unknown id.
+- [ ] The three events are in `EVENT_TYPES` and `04-SPEC-WIRE.md`, and `spec.test.ts` passes.
+- [ ] `validate` reports an `owner` target naming an undeclared channel, as `run` would (the "one
+      function both call" rule).
+- [ ] Both shapes work: a client that sends `initialize` and one that does not.
+- [ ] `bun test`, `bun run test:node`, typecheck, lint, `check:deps`, `bench:boot`; the built entry
+      runs under `node`.

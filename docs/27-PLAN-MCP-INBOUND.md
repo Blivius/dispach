@@ -7,64 +7,39 @@ and one branch off `development` per phase.
 
 | Phase | What | Status |
 | --- | --- | --- |
-| 38 | `packages/channel-mcp`: an agent answers MCP clients (Codex first, then Claude Code and Antigravity) | planned |
+| 38 | MCP inbound in `packages/server` (`/v1/agents/:id/mcp`): an agent answers Codex first, then Claude Code and Antigravity — #73 | specified (`28-SPEC-MCP-INBOUND.md`) |
 | 39 | `examples/codex-control`: Codex steered from Telegram/WhatsApp through an agent | planned, after 38 |
 | — | The `dispach` plugin (skills) for Claude, Codex, Antigravity, Gemini CLI and skills.sh | **another repo** (`blivius/dispach-plugins`, decision 20.6) |
 | — | ChatGPT web custom connector | **parked**: needs this server to be an OAuth authorization server (20.2) |
 
 ## Phase 38 — MCP inbound
 
-Decisions 20.1–20.4. The template is `packages/channel-a2a/src/server.ts`: a request becomes a turn, the
-reply goes through the outbox, and sessions are keyed by the caller.
+Spec: **`28-SPEC-MCP-INBOUND.md`**, which is binding for this phase. Decisions 20.1–20.4.
 
 **Deliverables.**
-- `packages/channel-mcp`, mounted with `defineRoute` (14.45) at
-  `/v1/agents/<id>/plugins/mcp/`. That gives **one MCP server per agent**, behind the gate every
-  first-party route uses, so there is no `list_agents` and no `agent` argument.
-- Streamable HTTP, hand-written. It answers the stateless 2026-07-28 shape *and* the 2025-11-25
-  `initialize` handshake, because clients still speak both.
-- Tools, each with a `title` and explicit annotations:
-
-| Tool | Hint | Does |
-| --- | --- | --- |
-| `ask(text, session?)` | not readOnly, not destructive | Starts a turn. Waits up to `waitSeconds` (default 45, capped under the client's tool timeout), then returns the text, or `{turnId, status: "running"}` |
-| `get_turn(turnId, waitSeconds?)` | readOnly | Status, text and pending approvals for that turn |
-| `list_approvals()` | readOnly | Owner principals only |
-| `decide_approval(approvalId, granted, note?)` | **destructive** | Owner principals only. The server re-checks the principal and the exact pending call ID; the client's confirm UI is not the boundary |
-| `get_limits()` | readOnly | The floor: what this agent cannot change |
-| `notify_owner(text)` | not readOnly | Delivers `text` to the owner on the agent's channel through the outbox |
-| `ask_owner(question, waitSeconds?)` | not readOnly | Delivers the question and waits for the owner's reply, else returns `{questionId}` for `get_reply` |
-| `get_reply(questionId, waitSeconds?)` | readOnly | The owner's answer, once there is one |
-
-- Sessions `mcp:<principal>:<session|default>`. A caller that isn't the owner is `senderKind: "agent"`,
-  untrusted and acting for nobody, exactly as an A2A peer (14.47).
-- Docs: `04-SPEC-WIRE.md` for every new event, `03-SPEC-PLUGIN-API.md` if `defineRoute` grows, and a
-  guide page with the Codex `config.toml` and `claude mcp add` snippets.
-
-**The one open design question, settled in a spec before code: how a reply is matched to `ask_owner`.**
-The owner answers in an ordinary chat, so the next inbound message has to resolve the pending question
-instead of starting a turn. The candidates are reply-to-quote where the channel has it (Telegram,
-WhatsApp) and "the next owner message within N minutes" otherwise. It must never resolve from a
-non-owner sender. Write `28-SPEC-MCP-INBOUND.md` first; it decides this and the event names.
+- `POST /v1/agents/:id/mcp` in `packages/server`: Streamable HTTP, hand-written, both protocol shapes.
+  It is an MCP encoding of `/v1`: every tool calls its HTTP route's function, under the same
+  principal, scope and capability checks.
+- Seven tools: `ask`, `get_turn`, `list_approvals`, `decide_approval`, `notify_owner`, `ask_owner`,
+  `get_reply`. `tools/list` is filtered by the key's capabilities. `get_limits` is deferred.
+- Core: `ChannelHub.ask` and `ChannelHub.reply`. One pending question per agent, answered by the next
+  message from the `owner` target's chat, after `allowFrom`. That message starts no turn and is
+  recorded with `agent.observe`. Questions are in memory, with a 24 h ttl, bound to the principal that
+  asked.
+- Manifest: `delivery.targets.owner` becomes the first target the runtime reads.
+- Events `question.asked`, `question.answered` and `question.abandoned`, added to `04-SPEC-WIRE.md`
+  and `EVENT_TYPES`. The spec docs are updated in the same change, plus a guide page with the Codex
+  and Claude Code snippets.
 
 **Non-goals.**
 - OAuth: an authorization server, CIMD or DCR (20.2).
+- A plugin version, or any growth of `PluginContext`.
+- Quote-reply matching (the next message is the rule; quoting is added only if one-at-a-time hurts).
 - MCP Tasks, MCP Apps cards, elicitation.
 - A directory listing.
 - Anything that starts a coding agent; that is phase 39.
 
-**Acceptance (in the container, per memory `test-inside-the-container`).**
-- [ ] Codex with `[mcp_servers.<agent>] url = …` and `bearer_token_env_var` lists the eight tools.
-- [ ] `ask` returns text on a short turn and a `turnId` on a long one; `get_turn` finishes it.
-- [ ] An `approval.requested` is answered from Codex with an owner key, and the turn continues. A
-      non-owner key gets a refusal from `decide_approval` and sees no approvals.
-- [ ] `ask_owner` from Codex arrives on a real Telegram bot; the reply comes back through `get_reply`.
-      A reply from a non-owner chat never resolves it.
-- [ ] Principal A cannot read B's turn, approval or question. The test is revert-checked: drop the
-      principal check and watch it go red.
-- [ ] The same tools work from `claude mcp add --transport http … --header "Authorization: Bearer …"`.
-- [ ] `bun test`, `bun run test:node`, typecheck, lint, `check:deps` and `bench:boot` all pass. Run the
-      built entry under `node` (the server rule in `CLAUDE.md`).
+**Acceptance.** `28-SPEC-MCP-INBOUND.md` § Acceptance, run in the container, proven from Codex first.
 
 ## Phase 39 — Codex control from Telegram/WhatsApp
 
@@ -83,7 +58,7 @@ Sign in with ChatGPT (18.3).
     `codex exec --help` rather than hardcoding them.
   - It never passes `--dangerously-bypass-approvals-and-sandbox`.
 - The Codex side:
-  - `config.toml` points Codex's MCP at the agent's phase-38 endpoint, so Codex can `ask_owner` and
+  - `config.toml` points Codex's MCP at the agent's `/v1/agents/:id/mcp` endpoint, so Codex can `ask_owner` and
     `notify_owner`.
   - Its `notify` hook POSTs completion to the agent, so a backgrounded job's end reaches the owner.
 
