@@ -106,6 +106,8 @@ async function harness(
         provision?: Provisioner
         /** The credential writer for the secrets routes. */
         secrets?: SecretAdmin
+        /** The model endpoint itself, for a turn that must fail. Overrides `reply`. */
+        modelFetch?: typeof fetch
     } = {},
 ) {
     const dir = mkdtempSync(join(tmpdir(), "client-test-"))
@@ -116,7 +118,7 @@ async function harness(
     const runtime = await Runtime.create({
         agents: [join(dir, "agent.yaml")],
         env: { MODEL_API_KEY: "sk-test" },
-        fetch: replyFetch(options.reply ?? "hello from the model"),
+        fetch: options.modelFetch ?? replyFetch(options.reply ?? "hello from the model"),
         ...(options.streams === undefined ? {} : { streams: options.streams }),
         ...(options.approvals === undefined ? {} : { approve: options.approvals.approver }),
     })
@@ -207,6 +209,30 @@ describe("a turn, end to end", () => {
             status: "final",
             text: "stored and returned",
         })
+        await runtime.stop()
+    })
+
+    test("text() throws the turn's own code and hint when the turn failed", async () => {
+        // Before, a failed turn resolved to "" — the same shape as a model that said nothing, so a
+        // caller printed an empty answer and never learned the key was wrong.
+        const { client, runtime } = await harness({
+            modelFetch: (async () =>
+                new Response(JSON.stringify({ error: { message: "Incorrect API key" } }), {
+                    status: 401,
+                    headers: { "content-type": "application/json" },
+                })) as unknown as typeof fetch,
+        })
+        const turn = await client.agent("assistant").send("hi")
+        const caught = await turn.text().then(
+            () => undefined,
+            (error: unknown) => error,
+        )
+        const row = await turn.get()
+        expect(row.status).toBe("error")
+        expect(caught).toBeInstanceOf(DispachError)
+        expect((caught as DispachError).code).toBe(row.errorCode ?? "missing")
+        expect((caught as DispachError).hint.length).toBeGreaterThan(0)
+        expect((caught as DispachError).message).toContain(turn.turnId)
         await runtime.stop()
     })
 

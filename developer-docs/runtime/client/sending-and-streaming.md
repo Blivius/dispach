@@ -141,12 +141,15 @@ Each call to `stream()`, `tokens()` or `text()` opens a new stream request, and 
 | `text()` | You want the answer and nothing in between. It waits on the stream, so it returns as soon as the turn ends rather than on a poll interval, then reads the stored row, which is the canonical text |
 | `stream()` | Anything else: tool calls, approvals, progress, how the turn ended, or text assembled with full control over gaps |
 
-`text()` returns the row's `text` without looking at `status`. An abandoned turn gives back `""`, and a stopped one gives back what it had written before the stop, which reads like a complete short answer. When the outcome matters, read `get()` and branch on `status`: only `final` means the work finished, and the other values (`max_steps`, `no_progress`, `truncated`, `stopped`, `timeout`, `error`) are explained in [Turn lifecycle](../concepts/turn-lifecycle.md#completion).
+Since 0.3.1, `text()` throws when the turn ended with an error code: a `DispachError` carrying the turn's own `code` (`turn_timeout`, `turn_max_steps`, `turn_stopped`, a model error, …) and `hint`, so a failure never reads as an empty answer. Before 0.3.1 it returned the row's `text` whatever the status, `""` for a failed turn. A stopped turn throws `turn_stopped` too; what it had written before the stop is still on `get()`. Only `final` means the work finished; the other statuses are explained in [Turn lifecycle](../concepts/turn-lifecycle.md#completion).
 
 ```ts
-const text = await turn.text()
-const { status, errorCode } = await turn.get()
-if (status !== "final") throw new Error(`turn ended ${status}${errorCode ? ` (${errorCode})` : ""}`)
+try {
+  console.log(await turn.text())
+} catch (error) {
+  if (!(error instanceof DispachError) || error.code !== "turn_stopped") throw error
+  console.log("stopped early:", (await turn.get()).text)
+}
 ```
 
 ## Token recording: `chunks`

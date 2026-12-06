@@ -97,7 +97,10 @@ export interface TurnHandle {
      * front is missing — pass `{ allowTruncated: true }` to accept one knowingly.
      */
     tokens(options?: StreamOptions & { readonly allowTruncated?: boolean }): AsyncGenerator<string>
-    /** Wait for the turn to finish and return its stored text. */
+    /**
+     * Wait for the turn to finish and return its stored text. Throws `DispachError` with the turn's
+     * own code and hint when it ended with one (a failure, a timeout, `turn_stopped`).
+     */
     text(): Promise<string>
     /** The stored row, once the turn has finished. */
     get(): Promise<TurnRecordLike>
@@ -139,6 +142,9 @@ export interface TurnRecordLike {
     readonly promptTokens: number
     readonly outputTokens: number
     readonly errorCode?: string
+    readonly errorMessage?: string
+    /** What to do about `errorCode`. */
+    readonly errorHint?: string
     /** Who sent the input. Absent means the token-holder — not "unknown". */
     readonly sender?: string
     readonly senderName?: string
@@ -1478,7 +1484,23 @@ export function createClient(options: ClientOptions): DispachClient {
                     if (item.kind === "unavailable") break
                     if (item.kind === "event" && item.event.type === "turn.end") break
                 }
-                return (await handle.get()).text
+                const row = await handle.get()
+                // A turn that ended with an error code throws it: "" would read as a model that
+                // said nothing, and the caller would never learn what went wrong. A stopped turn
+                // throws `turn_stopped`; its partial text is still on `get()`.
+                if (row.status !== "running" && row.errorCode !== undefined) {
+                    throw new DispachError(
+                        {
+                            code: row.errorCode,
+                            message: `Turn ${turnId} ended with ${row.status}: ${row.errorMessage ?? "no message"}`,
+                            hint:
+                                row.errorHint ??
+                                "GET /v1/agents/:id/turns/:turnId and the agent's event stream carry the cause.",
+                        },
+                        { method: "GET", path: `/v1/agents/${agentId}/turns/${turnId}` },
+                    )
+                }
+                return row.text
             },
 
             get: () =>

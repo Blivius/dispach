@@ -908,7 +908,7 @@ Uses [`stream()`](#stream).
 text(): Promise<string>
 ```
 
-Wait for the turn to finish and return its stored text.
+Wait for the turn to finish and return its stored text. Throws `DispachError` with the turn's own code and hint when it ended with one (a failure, a timeout, `turn_stopped`).
 
 Uses [`stream()`](#stream) and [`get()`](#get).
 
