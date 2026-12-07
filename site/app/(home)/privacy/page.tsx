@@ -23,12 +23,11 @@ export default function PrivacyPage() {
             updated="2026-12-06"
             intro={
                 <>
-                    This policy covers the {brand.name} plugin for coding agents (ChatGPT, Codex,
-                    Claude Code, Antigravity, Gemini CLI), the optional{" "}
-                    <code>{brand.slug}-agent</code> connector, the <code>{brand.slug} mcp</code>{" "}
-                    command, and this website. They are published by{" "}
-                    <a href={parentCompany.url}>{parentCompany.name}</a>, which you can reach at{" "}
-                    <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+                    This policy covers the {brand.name} plugin for coding agents (Codex, Claude
+                    Code, Antigravity, Gemini CLI), the optional <code>{brand.slug}-agent</code>{" "}
+                    connector, the <code>{brand.slug} mcp</code> command, and this website. They are
+                    published by <a href={parentCompany.url}>{parentCompany.name}</a>, which you can
+                    reach at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
                 </>
             }
         >

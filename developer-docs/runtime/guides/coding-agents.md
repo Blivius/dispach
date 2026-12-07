@@ -9,27 +9,33 @@ Two separate ways for a coding agent such as Claude Code, Codex, Antigravity or 
 
 ## The plugin
 
-[blivius/dispach-plugins](https://github.com/blivius/dispach-plugins) is the official plugin. It is Markdown only, with no hooks, binaries or MCP server, and every skill sends the coding agent to `dispach <command> --help` rather than copying a flag list, so it stays right as the CLI changes.
+[blivius/dispach-plugins](https://github.com/blivius/dispach-plugins) is the official plugin: seven skills, Markdown only, with no hooks, binaries or MCP server. Every skill sends the coding agent to `dispach <command> --help` rather than copying a flag list, so it stays right as the CLI changes.
 
-| Agent | Install |
-| --- | --- |
-| Claude Code | `/plugin marketplace add blivius/dispach-plugins`, then `/plugin install dispach@dispach-plugins` |
-| Codex | `codex plugin marketplace add blivius/dispach-plugins`, then install `dispach` from `/plugins` |
-| Antigravity | `agy plugin install https://github.com/blivius/dispach-plugins` |
-| Gemini CLI | `gemini extensions install https://github.com/blivius/dispach-plugins` |
-| Any agent ([skills.sh](https://skills.sh)) | `npx skills add blivius/dispach-plugins` |
+Install it from the repository with your coding agent's own command:
+
+| Agent | Install | Update |
+| --- | --- | --- |
+| Claude Code | `claude plugin marketplace add blivius/dispach-plugins`, then `claude plugin install dispach@dispach-plugins` | `claude plugin update dispach@dispach-plugins` |
+| Codex | `codex plugin marketplace add blivius/dispach-plugins`, then `codex plugin add dispach@dispach-plugins` | `codex plugin marketplace upgrade dispach-plugins`, then the same `add` |
+| Gemini CLI | `gemini extensions install https://github.com/blivius/dispach-plugins` | `gemini extensions update dispach` |
+| Antigravity | `agy plugin install https://github.com/blivius/dispach-plugins` | the same `install` |
+| Any agent ([skills.sh](https://skills.sh)) | `npx skills add blivius/dispach-plugins` | `npx skills update` |
+
+Inside Claude Code the same commands work as `/plugin marketplace add …` and `/plugin install …`. `npx skills add` installs into the current project; add `-g` for every project.
 
 Then ask in plain words, for example *"set up a Dispach agent that answers on Telegram"* or *"call my Dispach agent from this route"*.
 
 | Skill | Covers |
 | --- | --- |
-| `dispach-setup` | install, `dispach init --yes`, secrets, validate, serve |
-| `dispach-channels` | Telegram, WhatsApp, Slack, Teams, `allowFrom`, delivery addresses |
-| `dispach-tools` | shell and files, web, remote MCP servers, Composio, `tools.policy` |
-| `dispach-schedules` | cron, interval and one-shot schedules delivered to a chat |
-| `dispach-api` | the HTTP API and the TypeScript client |
-| `dispach-debug` | status, validate, logs, turn records, error hints |
-| `dispach-codex` | the MCP endpoint and the `codex-control` example below |
+| [`dispach-setup`](https://github.com/blivius/dispach-plugins/blob/main/skills/dispach-setup/SKILL.md) | install, `dispach init --yes`, secrets, validate, serve |
+| [`dispach-channels`](https://github.com/blivius/dispach-plugins/blob/main/skills/dispach-channels/SKILL.md) | Telegram, WhatsApp, Slack, Teams, `allowFrom`, delivery addresses |
+| [`dispach-tools`](https://github.com/blivius/dispach-plugins/blob/main/skills/dispach-tools/SKILL.md) | shell and files, web, remote MCP servers, Composio, `tools.policy` |
+| [`dispach-schedules`](https://github.com/blivius/dispach-plugins/blob/main/skills/dispach-schedules/SKILL.md) | cron, interval and one-shot schedules delivered to a chat |
+| [`dispach-api`](https://github.com/blivius/dispach-plugins/blob/main/skills/dispach-api/SKILL.md) | the HTTP API and the TypeScript client |
+| [`dispach-debug`](https://github.com/blivius/dispach-plugins/blob/main/skills/dispach-debug/SKILL.md) | status, validate, logs, turn records, error hints |
+| [`dispach-codex`](https://github.com/blivius/dispach-plugins/blob/main/skills/dispach-codex/SKILL.md) | the MCP endpoint and the `codex-control` example below |
+
+Each skill is one Markdown file, readable on GitHub as written. To take one skill instead of all seven, `npx skills add blivius/dispach-plugins --skill dispach-channels`. To use one without installing anything, `npx skills use blivius/dispach-plugins@dispach-setup` prints it as a prompt to paste into any agent.
 
 The skills tell the coding agent never to read an agent's `.env` or ask for a secret in the chat: the person fills secrets in themselves, with `dispach config env <agent> <NAME>`.
 
@@ -83,7 +89,7 @@ One question is open per agent at a time; another waits behind it. Your answer s
 | --- | --- |
 | Claude Code | `/plugin install dispach-agent@dispach-plugins`. It asks for the server URL, the agent id and the token |
 | Antigravity | `agy plugin install https://github.com/blivius/dispach-plugins/tree/main/plugins/dispach-agent`, then `agy plugin enable dispach-agent`, which asks for the URL and token |
-| Codex | `codex mcp add dispach --url http://127.0.0.1:7420/v1/agents/<agent-id>/mcp --bearer-token-env-var DISPACH_TOKEN`, with the key in `DISPACH_TOKEN` |
+| Codex | `dispach mcp-config <agent>` prints the `codex mcp add dispach -- …` line, which runs `dispach mcp` and needs no token. For a server on another machine, `codex mcp add dispach --url <server>/v1/agents/<agent-id>/mcp --bearer-token-env-var DISPACH_TOKEN`, with the key in `DISPACH_TOKEN` |
 | Gemini CLI | Add the server under `mcpServers` in `settings.json`, as below |
 | Any client that launches a command | `dispach mcp-config <agent>` prints its configuration, as below |
 
