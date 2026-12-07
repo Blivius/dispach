@@ -37,6 +37,8 @@ Then ask in plain words, for example *"set up a Dispach agent that answers on Te
 
 Each skill is one Markdown file, readable on GitHub as written. To take one skill instead of all seven, `npx skills add blivius/dispach-plugins --skill dispach-channels`. To use one without installing anything, `npx skills use blivius/dispach-plugins@dispach-setup` prints it as a prompt to paste into any agent.
 
+If a skill gives wrong steps or an install fails, [open an issue on blivius/dispach-plugins](https://github.com/blivius/dispach-plugins/issues); its [README](https://github.com/blivius/dispach-plugins#help) lists where to ask about everything else.
+
 The skills tell the coding agent never to read an agent's `.env` or ask for a secret in the chat: the person fills secrets in themselves, with `dispach config env <agent> <NAME>`.
 
 ## The MCP endpoint
