@@ -119,6 +119,8 @@ export async function reconcileSchedules(input: {
             kind: declared.kind,
             expr: declared.expr,
             timezone: declared.timezone,
+            start: declared.start,
+            jitter: declared.jitter,
             now: input.now,
             field: `schedules.${declared.id}.expr`,
         })
@@ -129,6 +131,8 @@ export async function reconcileSchedules(input: {
             existing.kind === declared.kind &&
             existing.expr === declared.expr &&
             existing.timezone === declared.timezone &&
+            existing.startAt === declared.start &&
+            existing.jitter === declared.jitter &&
             existing.sessionMode === declared.session
 
         // The real next occurrence, computed here rather than stamped as `now`.
@@ -151,6 +155,8 @@ export async function reconcileSchedules(input: {
             kind: declared.kind,
             expr: declared.expr,
             ...(declared.timezone === undefined ? {} : { timezone: declared.timezone }),
+            startAt: declared.start,
+            jitter: declared.jitter,
             task: declared.task,
             ...(deliver === undefined
                 ? {}
@@ -265,6 +271,8 @@ export function prepareScheduleWrite(input: {
         kind: declared.kind,
         expr: declared.expr,
         timezone: declared.timezone,
+        start: declared.start,
+        jitter: declared.jitter,
         now: input.now,
         field: "expr",
     })
@@ -279,6 +287,8 @@ export function prepareScheduleWrite(input: {
         kind: declared.kind,
         expr: declared.expr,
         ...(declared.timezone === undefined ? {} : { timezone: declared.timezone }),
+        startAt: declared.start,
+        jitter: declared.jitter,
         task: declared.task,
         ...(deliver === undefined
             ? {}

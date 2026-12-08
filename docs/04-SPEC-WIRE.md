@@ -1333,7 +1333,7 @@ GET    /v1/agents/:id/schedules/:sid
 PATCH  /v1/agents/:id/schedules/:sid
 DELETE /v1/agents/:id/schedules/:sid
 POST   /v1/agents/:id/schedules/:sid/run     → fire now, out of band
-GET    /v1/agents/:id/schedules/preview      → ?kind=&expr=&timezone=&count=: the next instants an
+GET    /v1/agents/:id/schedules/preview      → ?kind=&expr=&timezone=&start=&jitter=&count=: the next instants an
                                                expression would fire at, the zone in force and the
                                                jitter it would carry; parsed by the same core function
                                                the write uses, so a preview cannot disagree with a save

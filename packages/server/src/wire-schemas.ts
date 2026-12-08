@@ -990,6 +990,8 @@ export const ScheduleRecord = z.looseObject({
         "`manifest` or `api`. Only an `api` row can be changed or deleted over the API.",
     ),
     anchorAt: annotate(str, "The un-jittered occurrence `nextRunAt` belongs to."),
+    startAt: annotate(str.optional(), "every only: the series' first occurrence, as written."),
+    jitter: annotate(str.optional(), "`none` when it fires on the occurrence itself."),
     nextRunAt: annotate(
         str.optional(),
         "When it fires next, jitter included. Absent: never again (a spent one-shot).",
@@ -1043,7 +1045,15 @@ export const ScheduleBody = ScheduleSchema.extend({
         description: "A disabled schedule is kept and listed, and never fires.",
     }),
     timezone: ScheduleSchema.shape.timezone.meta({
-        description: "IANA zone for a cron expression. Omitted: the server's `TZ`, then UTC.",
+        description:
+            "IANA zone for a cron expression, and for counting an every series' whole days from `start`. Omitted: the server's `TZ`, then UTC.",
+    }),
+    start: ScheduleSchema.shape.start.meta({
+        description:
+            "every only: the first occurrence, an ISO 8601 instant with an offset. Whole-day intervals then keep its time of day in `timezone`.",
+    }),
+    jitter: ScheduleSchema.shape.jitter.meta({
+        description: "`none` fires at the occurrence itself, with no offset.",
     }),
 })
 

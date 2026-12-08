@@ -11032,6 +11032,14 @@
                                                         "type": "string",
                                                         "description": "The un-jittered occurrence `nextRunAt` belongs to."
                                                     },
+                                                    "startAt": {
+                                                        "description": "every only: the series' first occurrence, as written.",
+                                                        "type": "string"
+                                                    },
+                                                    "jitter": {
+                                                        "description": "`none` when it fires on the occurrence itself.",
+                                                        "type": "string"
+                                                    },
                                                     "nextRunAt": {
                                                         "description": "When it fires next, jitter included. Absent: never again (a spent one-shot).",
                                                         "type": "string"
@@ -11205,6 +11213,14 @@
                                         "anchorAt": {
                                             "type": "string",
                                             "description": "The un-jittered occurrence `nextRunAt` belongs to."
+                                        },
+                                        "startAt": {
+                                            "description": "every only: the series' first occurrence, as written.",
+                                            "type": "string"
+                                        },
+                                        "jitter": {
+                                            "description": "`none` when it fires on the occurrence itself.",
+                                            "type": "string"
                                         },
                                         "nextRunAt": {
                                             "description": "When it fires next, jitter included. Absent: never again (a spent one-shot).",
@@ -11405,9 +11421,19 @@
                                         "type": "boolean"
                                     },
                                     "timezone": {
-                                        "description": "IANA zone for a cron expression. Omitted: the server's `TZ`, then UTC.",
+                                        "description": "IANA zone for a cron expression, and for counting an every series' whole days from `start`. Omitted: the server's `TZ`, then UTC.",
                                         "type": "string",
                                         "minLength": 1
+                                    },
+                                    "start": {
+                                        "description": "every only: the first occurrence, an ISO 8601 instant with an offset. Whole-day intervals then keep its time of day in `timezone`.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "jitter": {
+                                        "description": "`none` fires at the occurrence itself, with no offset.",
+                                        "type": "string",
+                                        "const": "none"
                                     }
                                 },
                                 "required": [
@@ -11476,6 +11502,24 @@
                         "in": "query",
                         "required": false,
                         "description": "IANA zone for a cron expression. Omitted, the server's `TZ`, then UTC.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "start",
+                        "in": "query",
+                        "required": false,
+                        "description": "every only: the series' first occurrence, an ISO 8601 instant with an offset.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "jitter",
+                        "in": "query",
+                        "required": false,
+                        "description": "`none` previews a schedule that fires at the occurrence itself.",
                         "schema": {
                             "type": "string"
                         }
@@ -11673,6 +11717,14 @@
                                             "type": "string",
                                             "description": "The un-jittered occurrence `nextRunAt` belongs to."
                                         },
+                                        "startAt": {
+                                            "description": "every only: the series' first occurrence, as written.",
+                                            "type": "string"
+                                        },
+                                        "jitter": {
+                                            "description": "`none` when it fires on the occurrence itself.",
+                                            "type": "string"
+                                        },
                                         "nextRunAt": {
                                             "description": "When it fires next, jitter included. Absent: never again (a spent one-shot).",
                                             "type": "string"
@@ -11849,6 +11901,14 @@
                                         "anchorAt": {
                                             "type": "string",
                                             "description": "The un-jittered occurrence `nextRunAt` belongs to."
+                                        },
+                                        "startAt": {
+                                            "description": "every only: the series' first occurrence, as written.",
+                                            "type": "string"
+                                        },
+                                        "jitter": {
+                                            "description": "`none` when it fires on the occurrence itself.",
+                                            "type": "string"
                                         },
                                         "nextRunAt": {
                                             "description": "When it fires next, jitter included. Absent: never again (a spent one-shot).",
@@ -12059,9 +12119,19 @@
                                         "type": "boolean"
                                     },
                                     "timezone": {
-                                        "description": "IANA zone for a cron expression. Omitted: the server's `TZ`, then UTC.",
+                                        "description": "IANA zone for a cron expression, and for counting an every series' whole days from `start`. Omitted: the server's `TZ`, then UTC.",
                                         "type": "string",
                                         "minLength": 1
+                                    },
+                                    "start": {
+                                        "description": "every only: the first occurrence, an ISO 8601 instant with an offset. Whole-day intervals then keep its time of day in `timezone`.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "jitter": {
+                                        "description": "`none` fires at the occurrence itself, with no offset.",
+                                        "type": "string",
+                                        "const": "none"
                                     }
                                 },
                                 "additionalProperties": false

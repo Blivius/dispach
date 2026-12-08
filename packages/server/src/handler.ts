@@ -29,6 +29,7 @@ import {
     CHATGPT_AUTH,
     type ConversationRecord,
     completePlanSignIn,
+    decideDue,
     deliverScheduleResult,
     type ErrorDetail,
     EVENT_TYPES,
@@ -4013,6 +4014,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 const kind = query.get("kind") ?? ""
                 const expr = query.get("expr") ?? ""
                 const timezone = query.get("timezone") ?? undefined
+                const start = query.get("start") ?? undefined
+                const jitter = query.get("jitter") === "none" ? "none" : undefined
                 const count = Math.min(10, Math.max(1, Number(query.get("count") ?? "3") || 3))
                 if (kind !== "cron" && kind !== "every" && kind !== "at") {
                     return fail(
@@ -4033,6 +4036,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         kind,
                         expr,
                         timezone,
+                        start,
+                        jitter,
                         now,
                         field: "expr",
                     })
@@ -4042,7 +4047,17 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 }
                 const next: number[] = []
                 if (parsed.kind === "at") next.push(parsed.at)
-                else if (parsed.kind === "every") {
+                else if (parsed.kind === "every" && parsed.start !== undefined) {
+                    // The series core fires, occurrence by occurrence, rather than a second copy of
+                    // its calendar arithmetic.
+                    let cursor = now
+                    for (let step = 0; step < count; step += 1) {
+                        const occurrence = decideDue(parsed, "preview", cursor, cursor).anchor
+                        if (occurrence === undefined) break
+                        next.push(occurrence)
+                        cursor = occurrence
+                    }
+                } else if (parsed.kind === "every") {
                     for (let step = 1; step <= count; step += 1)
                         next.push(now + step * parsed.every.ms)
                 } else {
@@ -4066,7 +4081,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     next: next.map((instant) => new Date(instant).toISOString()),
                     // The displacement every fire of this schedule would carry, for the id "preview".
                     // Indicative: the real jitter is keyed on the schedule's own id.
-                    jitterMs: interval === undefined ? 0 : jitterFor("preview", interval),
+                    jitterMs:
+                        interval === undefined || parsed.exact ? 0 : jitterFor("preview", interval),
                 })
             }),
         { capability: "read" },
@@ -4126,6 +4142,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         : { tools: { allow: existing.toolsAllow } }),
                     ...(existing.timeoutMs === undefined ? {} : { timeoutMs: existing.timeoutMs }),
                     ...(existing.maxSteps === undefined ? {} : { maxSteps: existing.maxSteps }),
+                    ...(existing.startAt === undefined ? {} : { start: existing.startAt }),
+                    ...(existing.jitter === undefined ? {} : { jitter: existing.jitter }),
                     ...fields,
                     // The id is the row's identity and the key reconciliation matches on, so a patch
                     // that renamed it would create a second schedule and orphan the first. Dropped from

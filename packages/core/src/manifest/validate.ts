@@ -780,6 +780,8 @@ export function validateSchedules(
                     kind: declared.kind,
                     expr: declared.expr,
                     timezone: declared.timezone,
+                    start: declared.start,
+                    jitter: declared.jitter,
                     now,
                     field: `schedules[${index}].expr`,
                 })

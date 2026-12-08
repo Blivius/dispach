@@ -1278,6 +1278,18 @@ CREATE TABLE session_checkpoints (
 );
 `,
     },
+    {
+        version: 36,
+        name: "schedule_start_jitter",
+        /**
+         * An `every` series' first occurrence and `jitter: none` (decisions 20.10, 20.11). Nullable,
+         * and null is the old behaviour, so every existing row fires exactly as it did.
+         */
+        sql: `
+ALTER TABLE schedules ADD COLUMN start_at TEXT;
+ALTER TABLE schedules ADD COLUMN jitter TEXT;
+`,
+    },
 ]
 
 export interface MigrationReport {

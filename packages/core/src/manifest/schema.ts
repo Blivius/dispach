@@ -1428,6 +1428,19 @@ export const ScheduleSchema = z
             description:
                 "IANA zone name the cron expression is read in. Unset, the host's zone (`TZ`), then UTC.",
         }),
+        /**
+         * The first occurrence of an `every` series (decision 20.10). Whole-day intervals then count
+         * calendar days at its local time in `timezone`, so "every 14d from Monday 09:00" stays 09:00.
+         */
+        start: z.string().min(1).optional().meta({
+            description:
+                "every only: the first occurrence, an ISO 8601 instant with an offset (`2026-12-14T09:00:00+06:00`). The series is start plus whole intervals; an interval of whole days is counted in calendar days at start's time of day in `timezone`, so it keeps that time across daylight saving. Absent: the first run is one interval after the schedule is written.",
+        }),
+        /** `none` fires on the occurrence itself (decision 20.11). Absent keeps decision 9.10's offset. */
+        jitter: z.literal("none").optional().meta({
+            description:
+                "`none` fires at the occurrence itself. Absent displaces every fire by a fixed offset derived from the id, a tenth of the interval and at most 15 minutes, which spreads many schedules' load.",
+        }),
     })
     .strict()
 

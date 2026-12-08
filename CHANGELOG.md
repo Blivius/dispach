@@ -4,6 +4,8 @@
 
 ### Added
 
+- A schedule's `start` (`every` only): the series' first occurrence. It is `start` plus whole intervals, and an interval of whole days is counted in calendar days at that time of day in `timezone`, so "every 14d from Monday 09:00" stays at 09:00 across daylight saving. Without it, as before, the first run is one interval after the write.
+- A schedule's `jitter: none` fires at the occurrence itself. Without it, as before, every fire carries a fixed offset of up to 15 minutes derived from the id.
 - `channels[].maxAgeMs`: a message older than it, by the provider's timestamp, gets no turn and is reported as `agent.channel.rejected` with the new reason `stale`. For what piled up while a channel was disconnected, which WhatsApp delivers as live messages on reconnect. Absent answers everything, as before.
 
 ### Changed

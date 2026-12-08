@@ -1114,6 +1114,14 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
                 about: "IANA zone for a cron expression. Omitted, the server's `TZ`, then UTC.",
             },
             {
+                name: "start",
+                about: "every only: the series' first occurrence, an ISO 8601 instant with an offset.",
+            },
+            {
+                name: "jitter",
+                about: "`none` previews a schedule that fires at the occurrence itself.",
+            },
+            {
                 name: "count",
                 about: "How many upcoming instants to return, 1 to 10. Default 3.",
             },

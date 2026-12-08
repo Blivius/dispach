@@ -3383,6 +3383,16 @@
             "description": "IANA zone name the cron expression is read in. Unset, the host's zone (`TZ`), then UTC.",
             "type": "string",
             "minLength": 1
+          },
+          "start": {
+            "description": "every only: the first occurrence, an ISO 8601 instant with an offset (`2026-12-14T09:00:00+06:00`). The series is start plus whole intervals; an interval of whole days is counted in calendar days at start's time of day in `timezone`, so it keeps that time across daylight saving. Absent: the first run is one interval after the schedule is written.",
+            "type": "string",
+            "minLength": 1
+          },
+          "jitter": {
+            "description": "`none` fires at the occurrence itself. Absent displaces every fire by a fixed offset derived from the id, a tenth of the interval and at most 15 minutes, which spreads many schedules' load.",
+            "type": "string",
+            "const": "none"
           }
         },
         "required": [

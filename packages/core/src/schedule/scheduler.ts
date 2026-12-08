@@ -225,6 +225,8 @@ export class Scheduler {
                 kind: schedule.kind,
                 expr: schedule.expr,
                 timezone: schedule.timezone,
+                start: schedule.startAt,
+                jitter: schedule.jitter,
                 now,
                 field: `schedules.${schedule.id}.expr`,
             })

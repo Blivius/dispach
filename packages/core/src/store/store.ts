@@ -1401,6 +1401,10 @@ export interface ScheduleRecord {
      * therefore not inferable from the anchor, and `decideDue` takes it as an argument.
      */
     readonly anchorAt: string
+    /** `every` only: the series' first occurrence (decision 20.10). */
+    readonly startAt: string | undefined
+    /** `none`: fires on the occurrence, with no offset (decision 20.11). */
+    readonly jitter: "none" | undefined
     /** When it fires next, jitter included. `undefined` means never again — a spent one-shot. */
     readonly nextRunAt: string | undefined
     readonly lastFiredAt: string | undefined
@@ -1442,6 +1446,8 @@ export interface UpsertSchedule {
     readonly toolsAllow?: readonly string[] | undefined
     readonly timeoutMs?: number | undefined
     readonly maxSteps?: number | undefined
+    readonly startAt?: string | undefined
+    readonly jitter?: "none" | undefined
     readonly enabled: boolean
     readonly origin: ScheduleOrigin
     readonly anchorAt: string

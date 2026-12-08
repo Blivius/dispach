@@ -699,6 +699,8 @@ interface ScheduleRow {
     enabled: number
     origin: string
     anchor_at: string
+    start_at: string | null
+    jitter: string | null
     next_run_at: string | null
     last_fired_at: string | null
     last_status: string | null
@@ -737,6 +739,8 @@ function toSchedule(row: ScheduleRow): ScheduleRecord {
         enabled: row.enabled !== 0,
         origin: row.origin as ScheduleOrigin,
         anchorAt: row.anchor_at,
+        startAt: row.start_at ?? undefined,
+        jitter: row.jitter === "none" ? "none" : undefined,
         nextRunAt: row.next_run_at ?? undefined,
         lastFiredAt: row.last_fired_at ?? undefined,
         lastStatus: (row.last_status ?? undefined) as ScheduleRunStatus | undefined,
@@ -2171,8 +2175,8 @@ export class SqliteStore implements Store {
                 `INSERT INTO schedules (
                      agent_id, id, kind, expr, timezone, task, deliver_channel, deliver_to,
                      session_mode, role, tools_allow, timeout_ms, max_steps, enabled, origin,
-                     anchor_at, next_run_at, source_path, created_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     anchor_at, next_run_at, source_path, created_at, updated_at, start_at, jitter
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (agent_id, id) DO UPDATE SET
                      kind = excluded.kind,
                      expr = excluded.expr,
@@ -2190,7 +2194,9 @@ export class SqliteStore implements Store {
                      anchor_at = excluded.anchor_at,
                      next_run_at = excluded.next_run_at,
                      source_path = excluded.source_path,
-                     updated_at = excluded.updated_at`,
+                     updated_at = excluded.updated_at,
+                     start_at = excluded.start_at,
+                     jitter = excluded.jitter`,
             ),
             list: db.prepare("SELECT * FROM schedules WHERE agent_id = ? ORDER BY id"),
             markFired: db.prepare(
@@ -2334,6 +2340,8 @@ export class SqliteStore implements Store {
                     schedule.sourcePath,
                     schedule.now,
                     schedule.now,
+                    schedule.startAt ?? null,
+                    schedule.jitter ?? null,
                 )
                 const row = scheduleQ.get.get<ScheduleRow>(schedule.agentId, schedule.id)
                 if (row === undefined) {

@@ -23,12 +23,14 @@
 import { ConfigError } from "../errors.ts"
 import { type CronSpec, nextCron, parseCron } from "./cron.ts"
 import { type Duration, parseDuration } from "./duration.ts"
-import { assertZone, hostZone } from "./zone.ts"
+import { assertZone, fieldsAt, hostZone, instantFrom } from "./zone.ts"
 
 export type ScheduleKind = "cron" | "every" | "at"
 
 /** Ten years. Matches `docs/02-SPEC-MANIFEST.md`, and is the bound `at` is documented to carry. */
 const AT_HORIZON_MS = 10 * 365 * 86_400_000
+
+const DAY_MS = 86_400_000
 
 /** No schedule is displaced by more than this, however long its interval. */
 export const MAX_JITTER_MS = 15 * 60_000
@@ -48,20 +50,39 @@ export type ParsedSchedule =
           readonly spec: CronSpec
           readonly zone: string
           readonly source: string
+          /** `jitter: none`: fires on the occurrence itself. */
+          readonly exact: boolean
       }
     | {
           readonly kind: "every"
           readonly every: Duration
           readonly zone: string
           readonly source: string
+          readonly exact: boolean
+          /**
+           * The first occurrence, when the schedule names one. The series is then `start` plus whole
+           * intervals, and an interval of whole days is counted in calendar days on `zone`'s clock,
+           * so a fortnightly 09:00 stays 09:00 across a daylight-saving change (decision 20.10).
+           */
+          readonly start?: number
       }
-    | { readonly kind: "at"; readonly at: number; readonly zone: string; readonly source: string }
+    | {
+          readonly kind: "at"
+          readonly at: number
+          readonly zone: string
+          readonly source: string
+          readonly exact: true
+      }
 
 export interface ParseScheduleInput {
     readonly id: string
     readonly kind: ScheduleKind
     readonly expr: string
     readonly timezone?: string | undefined
+    /** `every` only: the first occurrence, an ISO 8601 instant with an offset. */
+    readonly start?: string | undefined
+    /** `none` fires on the occurrence itself, with no displacement. */
+    readonly jitter?: "none" | undefined
     /** Injected so a test is not a function of the day it runs on. */
     readonly now: number
     readonly field: string
@@ -74,6 +95,15 @@ export function parseSchedule(input: ParseScheduleInput): ParsedSchedule {
     assertZone(zone)
 
     const source = input.expr.trim()
+    const exact = input.jitter === "none"
+    if (input.start !== undefined && input.kind !== "every") {
+        throw new ConfigError({
+            code: "schedule_start_unsupported",
+            message: `start is for an every schedule; this one is ${input.kind}.`,
+            hint: "A cron expression already names its times and an at schedule is one instant. Remove start, or use kind: every with start for a series such as every 14d from a given Monday 09:00.",
+            field: "start",
+        })
+    }
 
     if (input.kind === "cron") {
         const spec = parseCron(source, input.field)
@@ -85,11 +115,20 @@ export function parseSchedule(input: ParseScheduleInput): ParsedSchedule {
                 field: input.field,
             })
         }
-        return { kind: "cron", spec, zone, source }
+        return { kind: "cron", spec, zone, source, exact }
     }
 
     if (input.kind === "every") {
-        return { kind: "every", every: parseDuration(source, input.field), zone, source }
+        const every = parseDuration(source, input.field)
+        if (input.start === undefined) return { kind: "every", every, zone, source, exact }
+        return {
+            kind: "every",
+            every,
+            zone,
+            source,
+            exact,
+            start: parseStart(input.start, input.now),
+        }
     }
 
     const at = Date.parse(source)
@@ -109,7 +148,67 @@ export function parseSchedule(input: ParseScheduleInput): ParsedSchedule {
             field: input.field,
         })
     }
-    return { kind: "at", at, zone, source }
+    return { kind: "at", at, zone, source, exact: true }
+}
+
+function parseStart(text: string, now: number): number {
+    const start = Date.parse(text)
+    // An offset is required: a bare local time means a different instant on every host.
+    if (Number.isNaN(start) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text.trim())) {
+        throw new ConfigError({
+            code: "schedule_start_malformed",
+            message: `start "${text}" is not an ISO 8601 instant with an offset.`,
+            hint: "Write the first occurrence in full, as in 2026-12-14T09:00:00+06:00. The time of day it names is the one the series keeps.",
+            field: "start",
+        })
+    }
+    if (start > now + AT_HORIZON_MS) {
+        throw new ConfigError({
+            code: "schedule_start_too_far",
+            message: `start ${text} is more than ten years away.`,
+            hint: "A start this far out is almost always a year typo. Ten years is the documented bound.",
+            field: "start",
+        })
+    }
+    return start
+}
+
+/**
+ * The `index`th occurrence of a series that names its `start` (0 is `start` itself).
+ *
+ * Whole days are counted on the zone's calendar at `start`'s local time; anything else is `start`
+ * plus whole intervals. A local time that does not exist that day (inside a spring-forward gap) fires
+ * an hour later by the clock, at the first instant that day reaches it.
+ */
+function occurrenceOf(start: number, everyMs: number, zone: string, index: number): number {
+    if (everyMs % DAY_MS !== 0) return start + index * everyMs
+    const local = fieldsAt(zone, start)
+    const day = new Date(
+        Date.UTC(local.year, local.month - 1, local.day + (index * everyMs) / DAY_MS),
+    )
+    const fields = {
+        year: day.getUTCFullYear(),
+        month: day.getUTCMonth() + 1,
+        day: day.getUTCDate(),
+        hour: local.hour,
+        minute: local.minute,
+        second: local.second,
+    }
+    return (
+        instantFrom(zone, fields) ??
+        instantFrom(zone, { ...fields, hour: fields.hour + 1 }) ??
+        start + index * everyMs
+    )
+}
+
+/** The first occurrence of a started series strictly after `after`. */
+function firstAfter(start: number, everyMs: number, zone: string, after: number): number {
+    // The arithmetic index lands within a step of the calendar one (a DST hour against a whole-day
+    // interval), so walk from one step before it.
+    let index = Math.max(0, Math.floor((after - start) / everyMs))
+    while (index > 0 && occurrenceOf(start, everyMs, zone, index - 1) > after) index -= 1
+    while (occurrenceOf(start, everyMs, zone, index) <= after) index += 1
+    return occurrenceOf(start, everyMs, zone, index)
 }
 
 /** FNV-1a, 32-bit. Small, stable across runtimes, and not required to be anything more. */
@@ -212,7 +311,26 @@ export function decideDue(
         return { runAt: parsed.at, anchor: parsed.at, missed: 0, missedCapped: false, late: false }
     }
 
-    const jitter = jitterFor(id, intervalOf(parsed, from))
+    const jitter = parsed.exact ? 0 : jitterFor(id, intervalOf(parsed, from))
+
+    if (parsed.kind === "every" && parsed.start !== undefined) {
+        const { start, zone } = parsed
+        const ms = parsed.every.ms
+        let anchor = firstAfter(start, ms, zone, from)
+        let missed = 0
+        while (anchor + jitter <= now && missed < MISSED_CAP) {
+            anchor = firstAfter(start, ms, zone, anchor)
+            missed += 1
+        }
+        if (missed >= MISSED_CAP) anchor = firstAfter(start, ms, zone, now)
+        return {
+            runAt: anchor + jitter,
+            anchor,
+            missed,
+            missedCapped: missed >= MISSED_CAP,
+            late: false,
+        }
+    }
 
     if (parsed.kind === "every") {
         const elapsed = now - from
