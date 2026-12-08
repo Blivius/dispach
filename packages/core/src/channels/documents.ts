@@ -106,9 +106,9 @@ export async function saveInbound(
     throw new Error(`a thousand files named ${name} were already received on ${day}`)
 }
 
-/** `2.1 MB`, `340 KB`, `12 bytes`. */
+/** `2.1 MB`, `20 MB` (never `20.0`), `340 KB`, `12 bytes`. */
 export function sizeLabel(bytes: number): string {
-    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    if (bytes >= 1024 * 1024) return `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`
     if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
     return `${bytes} bytes`
 }

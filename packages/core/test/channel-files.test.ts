@@ -12,7 +12,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BRAND } from "../src/brand.ts"
 import type { ChannelHost, InboundFile, OutboundMessage } from "../src/channels/channel.ts"
-import { type DocumentReader, safeFileName } from "../src/channels/documents.ts"
+import { type DocumentReader, safeFileName, sizeLabel } from "../src/channels/documents.ts"
 import { EventBus } from "../src/events/bus.ts"
 import type { AnyEvent } from "../src/events/types.ts"
 import type { ChannelFactory } from "../src/runtime/channels.ts"
@@ -186,7 +186,7 @@ describe("a file sent on a channel", () => {
         ])
         expect(fetched).toBe(false)
         expect(prompt()).toBe("")
-        expect(sent[0]?.text).toContain("over 20.0 MB")
+        expect(sent[0]?.text).toContain("over 20 MB,")
         const error = events.find((e) => e.type === "agent.channel.error")
         expect(error?.data.code).toBe("file_too_large")
         await runtime.stop()
@@ -223,5 +223,14 @@ describe("a received file's name", () => {
         const name = safeFileName(`${"a".repeat(300)}.docx`, undefined)
         expect(name.length).toBe(120)
         expect(name.endsWith(".docx")).toBe(true)
+    })
+})
+
+describe("sizeLabel", () => {
+    test("a whole number of megabytes has no .0, a fraction keeps one place", () => {
+        expect(sizeLabel(20 * 1024 * 1024)).toBe("20 MB")
+        expect(sizeLabel(2.1 * 1024 * 1024)).toBe("2.1 MB")
+        expect(sizeLabel(340 * 1024)).toBe("340 KB")
+        expect(sizeLabel(12)).toBe("12 bytes")
     })
 })
