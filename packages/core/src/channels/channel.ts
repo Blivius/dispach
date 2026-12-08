@@ -378,6 +378,8 @@ export interface ChannelBinding {
     readonly claim?: readonly string[]
     /** A message older than this gets no turn. Absent answers every message. */
     readonly maxAgeMs?: number
+    /** Sent once to a refused sender in a direct chat. Absent says nothing, as before. */
+    readonly refusedReply?: string
     readonly enabled: boolean
     /**
      * Why this channel could not be built, when it could not be.

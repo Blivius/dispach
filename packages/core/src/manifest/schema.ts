@@ -916,6 +916,14 @@ export const ChannelSchema = z
             description:
                 "A message older than this, by the provider's own timestamp, gets no turn: it is reported as `agent.channel.rejected` with reason `stale`. For what piled up while the channel was disconnected. Absent answers every message, however old.",
         }),
+        /**
+         * What a sender `allowFrom` refuses is told, once. Without it a stranger hears nothing and
+         * cannot tell a refusal from a bot that is down (VelaCrew PL-18).
+         */
+        refusedReply: z.string().trim().min(1).optional().meta({
+            description:
+                "Sent once to a sender `allowFrom` refuses, in a direct chat only, then never again to that chat. Absent says nothing to a refused sender, as before.",
+        }),
         enabled: z.boolean().default(true).meta({
             description: "Whether the channel is started. A disabled channel is never constructed.",
         }),

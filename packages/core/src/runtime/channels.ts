@@ -562,6 +562,7 @@ export class ChannelHub {
         const decision = inbox.authorise(raw)
         if (decision.kind !== "accept") {
             this.#reject(bound.agent.id, transport, raw, decision)
+            await this.#tellRefused(bound, transport, inbox, raw)
             return
         }
         if (await this.#answered(bound, transport, decision.message)) return
@@ -745,6 +746,47 @@ export class ChannelHub {
             },
             { agentId },
         )
+    }
+
+    /**
+     * The channel's `refusedReply`, once per chat: a stranger learns they were refused instead of
+     * hearing nothing (VelaCrew PL-18). Addressed to the chat (`peerId`), never the handle, which a
+     * Telegram bot cannot message. The fixed key makes the outbox's unique index the "once", so it
+     * holds across restarts. A group is skipped: the room did not write, one person did.
+     */
+    async #tellRefused(
+        bound: Bound,
+        transport: ChannelTransport,
+        inbox: Inbox,
+        raw: RawInbound,
+    ): Promise<void> {
+        const text = bound.bindings.find((b) => b.transport.id === transport.id)?.refusedReply
+        if (text === undefined || raw.group === true) return
+        try {
+            await bound.outbox.enqueue({
+                agentId: bound.agent.id,
+                sessionKey: inbox.normalise(raw).sessionKey,
+                channelId: transport.id,
+                recipient: raw.peerId,
+                key: "refused-reply",
+                ...(raw.thread === undefined ? {} : { thread: raw.thread }),
+                text,
+            })
+            await bound.outbox.drain(bound.agent.id)
+        } catch (cause) {
+            this.#bus.emit(
+                "agent.channel.error",
+                {
+                    channelId: transport.id,
+                    code: "channel_refused_reply_failed",
+                    message: `The refusedReply to ${raw.peerId} was not queued: ${
+                        cause instanceof Error ? cause.message : String(cause)
+                    }`,
+                    hint: "The sender was refused as usual and heard nothing. The cause is the outbox's; nothing else is affected.",
+                },
+                { agentId: bound.agent.id },
+            )
+        }
     }
 
     /**

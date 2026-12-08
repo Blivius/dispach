@@ -2981,6 +2981,7 @@ export function buildChannels(
             allowFrom: _allowFrom,
             claim: _claim,
             maxAgeMs: _maxAgeMs,
+            refusedReply: _refusedReply,
             enabled: _enabled,
             ...config
         } = channel
@@ -3035,6 +3036,9 @@ export function buildChannels(
                     ...(channel.allowFrom === undefined ? {} : { allowFrom: channel.allowFrom }),
                     ...(channel.claim === undefined ? {} : { claim: channel.claim }),
                     ...(channel.maxAgeMs === undefined ? {} : { maxAgeMs: channel.maxAgeMs }),
+                    ...(channel.refusedReply === undefined
+                        ? {}
+                        : { refusedReply: channel.refusedReply }),
                     enabled: true,
                 })
                 return undefined
@@ -3052,6 +3056,9 @@ export function buildChannels(
                 ...(channel.allowFrom === undefined ? {} : { allowFrom: channel.allowFrom }),
                 ...(channel.claim === undefined ? {} : { claim: channel.claim }),
                 ...(channel.maxAgeMs === undefined ? {} : { maxAgeMs: channel.maxAgeMs }),
+                ...(channel.refusedReply === undefined
+                    ? {}
+                    : { refusedReply: channel.refusedReply }),
                 enabled: true,
                 broken: detail,
             })
