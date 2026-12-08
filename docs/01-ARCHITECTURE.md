@@ -61,6 +61,7 @@ dispach/
 │   ├── tools-web/               @dispach/tools-web          search + fetch
 │   ├── model-bedrock/           @dispach/model-bedrock      the bedrock-converse transport
 │   ├── media-aws/               @dispach/media-aws          Amazon Transcribe, Nova Canvas
+│   ├── media-documents/         @dispach/media-documents    text of PDF, Word, Excel, PowerPoint files
 │   ├── trace-otlp/              @dispach/trace-otlp         OTLP trace exporter, opt-in by name
 │   └── control/                 @dispach/control            the control plane — FSL-1.1-ALv2, not bundled
 ├── examples/

@@ -337,11 +337,20 @@ export class TelegramTransport implements ChannelTransport {
 
         // `caption` covers a photo or document sent with text. A media message with no caption
         // produces nothing — answering "" would be a turn with no input — unless it is a voice note,
-        // which the runtime transcribes into one, or a photo, which the model is shown.
+        // which the runtime transcribes into one, a photo, which the model is shown, or a file,
+        // which the runtime saves and reads (decision 20.13).
         const text = message.text ?? message.caption ?? ""
         const heard = message.voice ?? message.audio
         const seen = photoOf(message)
-        if (text.trim() === "" && heard === undefined && seen === undefined) return
+        const filed = fileOf(message)
+        if (
+            text.trim() === "" &&
+            heard === undefined &&
+            seen === undefined &&
+            filed === undefined
+        ) {
+            return
+        }
         if (message.from?.is_bot === true) return
 
         const raw = toInbound(message, text)
@@ -357,6 +366,23 @@ export class TelegramTransport implements ChannelTransport {
         host.receive({
             ...raw,
             ...(images.length === 0 ? {} : { images }),
+            ...(filed === undefined
+                ? {}
+                : {
+                      files: [
+                          {
+                              ...(filed.file_name === undefined ? {} : { name: filed.file_name }),
+                              ...(filed.mime_type === undefined
+                                  ? {}
+                                  : { mimeType: filed.mime_type }),
+                              ...(filed.file_size === undefined
+                                  ? {}
+                                  : { sizeBytes: filed.file_size }),
+                              fetch: (signal: AbortSignal) =>
+                                  this.#download(filed.file_id, "file", signal),
+                          },
+                      ],
+                  }),
             ...(heard === undefined
                 ? {}
                 : {
@@ -394,6 +420,14 @@ export function photoOf(
     }
     const document = message.document
     return document?.mime_type?.startsWith("image/") === true ? document : undefined
+}
+
+/** A file sent as a file that is not an image: a PDF, a spreadsheet. An image is `photoOf`'s. */
+export function fileOf(message: TelegramMessage): TelegramMessage["document"] {
+    const document = message.document
+    return document === undefined || document.mime_type?.startsWith("image/") === true
+        ? undefined
+        : document
 }
 
 /** Exported for the transport test, which asserts on the mapping rather than on a live bot. */

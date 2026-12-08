@@ -1,0 +1,32 @@
+{
+    "name": "@dispach/media-documents",
+    "version": "0.1.0",
+    "description": "Reads the text of PDF, Word, Excel and PowerPoint files sent on a channel, for the turn.",
+    "license": "Apache-2.0",
+    "author": "Moeen Mahmud",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/Blivius/dispach.git",
+        "directory": "packages/media-documents"
+    },
+    "type": "module",
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        }
+    },
+    "scripts": {
+        "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target node --format esm --sourcemap=linked --packages=external && tsc -p tsconfig.build.json",
+        "typecheck": "tsc -p tsconfig.json"
+    },
+    "dependencies": {
+        "@dispach/core": "workspace:*",
+        "unpdf": "2.2.3"
+    },
+    "private": true
+}

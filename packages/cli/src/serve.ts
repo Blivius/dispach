@@ -55,6 +55,7 @@ import { planCredentialsPath } from "#lib/plan"
 import {
     BUILT_IN_PLUGINS,
     CHANNELS,
+    DOCUMENT_READER,
     MEDIA_PROVIDERS,
     MODEL_TRANSPORTS,
     scriptRunner,
@@ -435,6 +436,7 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
         toolProviders: TOOL_PROVIDERS,
         modelTransports: MODEL_TRANSPORTS,
         mediaProviders: MEDIA_PROVIDERS,
+        documentReader: DOCUMENT_READER,
         builtInPlugins: BUILT_IN_PLUGINS,
         pluginRoot: pluginRoot(),
         scriptRunner: scriptRunner(),

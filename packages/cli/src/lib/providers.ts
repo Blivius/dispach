@@ -21,12 +21,14 @@ import whatsappPlugin, { whatsappChannel } from "@dispach/channel-whatsapp"
 import type {
     BuiltInPlugins,
     ChannelFactory,
+    DocumentReader,
     MediaProviderFactory,
     ModelTransport,
     ScriptRunner,
     ToolProviderFactory,
 } from "@dispach/core"
 import mediaAwsPlugin, { awsMedia } from "@dispach/media-aws"
+import { documentReader } from "@dispach/media-documents"
 import bedrockPlugin, { bedrockTransport } from "@dispach/model-bedrock"
 import composioPlugin, { composioFromConfig } from "@dispach/tools-composio"
 import mcpPlugin, { mcpFromConfig } from "@dispach/tools-mcp"
@@ -72,6 +74,12 @@ export const MEDIA_PROVIDERS: Readonly<Record<string, MediaProviderFactory>> = {
     // Amazon Transcribe and Nova Canvas. Both SDKs load on the first media call, never at boot.
     aws: awsMedia(),
 }
+
+/**
+ * The text of a PDF, Word, Excel or PowerPoint file sent on a channel (decision 20.13). Passed by
+ * `serve`, the one command that starts channels. pdf.js loads on the first PDF, never at boot.
+ */
+export const DOCUMENT_READER: DocumentReader = documentReader()
 
 /**
  * How a skill's script runs, from the one package allowed to start a process.

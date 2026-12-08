@@ -1442,6 +1442,16 @@ export function imageRefused(
     return new HarnessError({ code, message, hint, field })
 }
 
+/** A file sent on a channel over `MAX_FILE_BYTES` (decision 20.13). */
+export function fileTooLarge(name: string, bytes: number): HarnessError {
+    return new HarnessError({
+        code: "file_too_large",
+        message: `${name} is ${bytes} bytes; a file sent on a channel may be at most 20 MB.`,
+        hint: "The sender was asked for a smaller file or a link. 20 MB is the most a Telegram bot can download, and the cap is the same on every channel.",
+        field: "files",
+    })
+}
+
 export function modelNoVision(model: string): HarnessError {
     return new HarnessError({
         code: "model_no_vision",

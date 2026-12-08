@@ -74,6 +74,12 @@ export interface RawInbound {
      * At most `MAX_IMAGES_PER_MESSAGE` are read.
      */
     readonly images?: readonly InboundImage[]
+    /**
+     * Files the message carried that are not photos: a PDF, a spreadsheet, a notes file. Saved into
+     * the agent's workspace under `inbox/<date>/` and read into the turn's input (decision 20.13).
+     * At most `MAX_FILES_PER_MESSAGE`, each at most `MAX_FILE_BYTES`.
+     */
+    readonly files?: readonly InboundFile[]
     /** RFC 3339 UTC. The provider's timestamp when it has one, ours otherwise. */
     readonly receivedAt: string
 }
@@ -99,6 +105,19 @@ export interface InboundAudio {
  */
 export interface InboundImage {
     /** When the provider says, so an oversized photo is refused without downloading it. */
+    readonly sizeBytes?: number
+    fetch(signal: AbortSignal): Promise<Uint8Array>
+}
+
+/**
+ * A file a message carried. Lazy for the reasons `InboundAudio` is: the provider owns the
+ * authenticated download, and a refused sender's file is never fetched.
+ */
+export interface InboundFile {
+    /** What the sender called it. Cleaned before it is used as a file name. */
+    readonly name?: string
+    readonly mimeType?: string
+    /** When the provider says, so an oversized file is refused without downloading it. */
     readonly sizeBytes?: number
     fetch(signal: AbortSignal): Promise<Uint8Array>
 }

@@ -15,6 +15,7 @@ import { mkdirSync } from "node:fs"
 import { dirname, isAbsolute, resolve } from "node:path"
 import { BRAND } from "../brand.ts"
 import { brokenTransport, type ChannelBinding } from "../channels/channel.ts"
+import type { DocumentReader } from "../channels/documents.ts"
 import {
     channelFactoryFailed,
     channelTransportMismatch,
@@ -215,6 +216,12 @@ export interface RuntimeOptions {
      * by the host or by a plugin through `defineMediaProvider` — `aws` from media-aws.
      */
     readonly mediaProviders?: Readonly<Record<string, MediaProviderFactory>>
+    /**
+     * Reads the text of a file sent on a channel beyond plain text: PDF, Word, Excel, PowerPoint
+     * (decision 20.13). Supplied by the host because the parsers are dependencies core may not carry;
+     * `@dispach/media-documents` in the binary. Absent, such a file is saved and not read.
+     */
+    readonly documentReader?: DocumentReader
     /**
      * How a skill's script runs. Same shape and same reasoning as `toolProviders`: core starts no
      * processes, so the one package allowed to supplies this.
@@ -689,6 +696,9 @@ export class Runtime {
             bus,
             outboxStore: store.outbox,
             claim: (agentId, data) => webhooks.claim(agentId, data),
+            ...(options.documentReader === undefined
+                ? {}
+                : { documentReader: options.documentReader }),
         })
         // Reads the runtime's own map lazily, for the reason the scheduler's closures below do: the
         // agents hosted now, not the ones this boot loaded.

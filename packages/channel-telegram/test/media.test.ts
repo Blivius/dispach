@@ -99,7 +99,7 @@ describe("Telegram media", () => {
         expect(String(calls.find((call) => call.url.endsWith("/getFile"))?.body)).toContain("large")
     })
 
-    test("an uncaptioned photo is still a message; a non-image file is not", async () => {
+    test("an uncaptioned photo is still a message, and so is an uncaptioned file (decision 20.13)", async () => {
         const { transport, host, received } = bot()
         await transport.start(host)
         const send = (update_id: number, extra: object) =>
@@ -117,8 +117,44 @@ describe("Telegram media", () => {
                 },
             })
         await send(3, { document: { file_id: "D", mime_type: "image/png", file_size: 10 } })
-        await send(4, { document: { file_id: "P", mime_type: "application/pdf" } })
-        expect(received.map((message) => message.images?.length)).toEqual([1])
+        await send(4, {
+            document: {
+                file_id: "P",
+                file_name: "quote.pdf",
+                mime_type: "application/pdf",
+                file_size: 2048,
+            },
+        })
+        expect(received.map((message) => message.images?.length)).toEqual([1, undefined])
+        expect(received[0]?.files).toBeUndefined()
+        const [file] = received[1]?.files ?? []
+        expect(file?.name).toBe("quote.pdf")
+        expect(file?.mimeType).toBe("application/pdf")
+        expect(file?.sizeBytes).toBe(2048)
+    })
+
+    test("a file is downloaded only when asked, through getFile", async () => {
+        const { transport, host, received, calls } = bot()
+        await transport.start(host)
+        await transport.webhook({
+            headers: {},
+            body: {
+                update_id: 9,
+                message: {
+                    message_id: 9,
+                    from: { id: 42, is_bot: false, first_name: "Ada" },
+                    chat: { id: 42, type: "private" },
+                    date: 1_700_000_000,
+                    caption: "the quote",
+                    document: { file_id: "DOC9", file_name: "q.docx" },
+                },
+            },
+        })
+        expect(received[0]?.text).toBe("the quote")
+        expect(calls.some((call) => call.url.endsWith("/getFile"))).toBe(false)
+        const bytes = await received[0]?.files?.[0]?.fetch(new AbortController().signal)
+        expect([...(bytes ?? [])]).toEqual([1, 2, 3])
+        expect(String(calls.find((call) => call.url.endsWith("/getFile"))?.body)).toContain("DOC9")
     })
 
     test("an attachment is sent as a photo in the thread, with the chunk's text as its caption", async () => {

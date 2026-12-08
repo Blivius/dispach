@@ -30,6 +30,7 @@ export type {
     ChannelStatus,
     ChannelTransport,
     InboundAudio,
+    InboundFile,
     InboundImage,
     InboundMessage,
     IssuedChannelInput,
@@ -40,6 +41,12 @@ export type {
     WebhookOutcome,
 } from "./channels/channel.ts"
 export { brokenTransport } from "./channels/channel.ts"
+export {
+    type DocumentInput,
+    type DocumentReader,
+    MAX_FILE_BYTES,
+    MAX_FILES_PER_MESSAGE,
+} from "./channels/documents.ts"
 export { type InboundDecision, Inbox, type InboxOptions, isAllowed } from "./channels/inbox.ts"
 export {
     type DeliveryGroupParts,

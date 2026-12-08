@@ -56,6 +56,7 @@ export interface TelegramMessage {
     /** A file sent as a file. An image sent this way is read like a photo. */
     readonly document?: {
         readonly file_id: string
+        readonly file_name?: string
         readonly mime_type?: string
         readonly file_size?: number
     }

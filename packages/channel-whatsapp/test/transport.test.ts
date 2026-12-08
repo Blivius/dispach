@@ -1170,12 +1170,62 @@ describe("media", () => {
             text: string
             images?: { sizeBytes?: number; fetch(signal: AbortSignal): Promise<Uint8Array> }[]
         }[]
+        // The PDF is no photo: it arrives as a file (decision 20.13), where it used to be dropped.
         expect(raws.map((raw) => [raw.text, raw.images?.length])).toEqual([
             ["look", 1],
             ["", 1],
+            ["", undefined],
         ])
         expect(raws[0]?.images?.[0]?.sizeBytes).toBe(5000)
         const bytes = await raws[1]?.images?.[0]?.fetch(new AbortController().signal)
+        expect([...(bytes ?? [])]).toEqual([7, 7])
+        await channel.stop()
+    })
+
+    test("a file arrives as a file, captioned or not, and its bytes come from Baileys on demand (PL-15)", async () => {
+        const fake = fakeBaileys()
+        const { host, received } = recorder()
+        const channel = transport(fake.api)
+        await channel.start(host)
+        await settle()
+        const pdf = {
+            fileName: "quote.pdf",
+            mimetype: "application/pdf",
+            fileLength: { toNumber: () => 2048 },
+        }
+        fake.deliver({
+            type: "notify",
+            messages: [
+                { ...base, message: { documentMessage: pdf } },
+                // How WhatsApp sends a file with a caption: the document inside a wrapper.
+                {
+                    ...base,
+                    key: { ...base.key, id: "W2" },
+                    message: {
+                        documentWithCaptionMessage: {
+                            message: { documentMessage: { ...pdf, caption: "the quote" } },
+                        },
+                    },
+                },
+            ],
+        })
+        const raws = received as {
+            text: string
+            files?: {
+                name?: string
+                mimeType?: string
+                sizeBytes?: number
+                fetch(signal: AbortSignal): Promise<Uint8Array>
+            }[]
+        }[]
+        expect(raws.map((raw) => raw.text)).toEqual(["", "the quote"])
+        for (const raw of raws) {
+            const [file] = raw.files ?? []
+            expect(file?.name).toBe("quote.pdf")
+            expect(file?.mimeType).toBe("application/pdf")
+            expect(file?.sizeBytes).toBe(2048)
+        }
+        const bytes = await raws[1]?.files?.[0]?.fetch(new AbortController().signal)
         expect([...(bytes ?? [])]).toEqual([7, 7])
         await channel.stop()
     })

@@ -8,6 +8,7 @@
 
 - A schedule's `start` (`every` only): the series' first occurrence. It is `start` plus whole intervals, and an interval of whole days is counted in calendar days at that time of day in `timezone`, so "every 14d from Monday 09:00" stays at 09:00 across daylight saving. Without it, as before, the first run is one interval after the write.
 - A schedule's `jitter: none` fires at the occurrence itself. Without it, as before, every fire carries a fixed offset of up to 15 minutes derived from the id.
+- Files sent on a channel reach the agent. Telegram and WhatsApp dropped any file that was not a photo; now each is saved in the agent's workspace under `inbox/<date>/` and its whole text goes into the turn: plain text, CSV, Markdown and JSON read by core, PDF, Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) by the new `@dispach/media-documents`, which the binary supplies. A WhatsApp file sent with a caption keeps its caption. Over 20 MB the sender is told, with `agent.channel.error` `file_too_large`. Embedders: `RawInbound.files`, `RuntimeOptions.documentReader`.
 - `channels[].refusedReply`: text sent once to a sender `allowFrom` refuses, in a direct chat only and never again to that chat, including after a restart. Absent says nothing, as before.
 - `channels[].maxAgeMs`: a message older than it, by the provider's timestamp, gets no turn and is reported as `agent.channel.rejected` with the new reason `stale`. For what piled up while a channel was disconnected, which WhatsApp delivers as live messages on reconnect. Absent answers everything, as before.
 

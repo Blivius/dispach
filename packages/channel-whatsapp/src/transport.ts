@@ -292,29 +292,44 @@ export interface WhatsAppMessage {
     }
     pushName?: string | null
     messageTimestamp?: number | { toNumber(): number } | null
-    message?: {
-        conversation?: string | null
-        extendedTextMessage?: { text?: string | null; contextInfo?: ContextInfo | null } | null
-        imageMessage?: {
-            caption?: string | null
-            fileLength?: number | { toNumber(): number } | null
-            contextInfo?: ContextInfo | null
-        } | null
-        videoMessage?: { caption?: string | null; contextInfo?: ContextInfo | null } | null
-        documentMessage?: {
-            caption?: string | null
-            mimetype?: string | null
-            fileLength?: number | { toNumber(): number } | null
-            contextInfo?: ContextInfo | null
-        } | null
-        /** A voice note (`ptt`) or an audio file. OGG/Opus for a voice note. */
-        audioMessage?: {
-            mimetype?: string | null
-            seconds?: number | null
-            fileLength?: number | { toNumber(): number } | null
-            contextInfo?: ContextInfo | null
-        } | null
+    message?: WhatsAppBody | null
+}
+
+/** What a message says, in whichever of Baileys' shapes. */
+export type WhatsAppBody = {
+    conversation?: string | null
+    extendedTextMessage?: { text?: string | null; contextInfo?: ContextInfo | null } | null
+    imageMessage?: {
+        caption?: string | null
+        fileLength?: number | { toNumber(): number } | null
+        contextInfo?: ContextInfo | null
     } | null
+    videoMessage?: { caption?: string | null; contextInfo?: ContextInfo | null } | null
+    documentMessage?: {
+        caption?: string | null
+        fileName?: string | null
+        mimetype?: string | null
+        fileLength?: number | { toNumber(): number } | null
+        contextInfo?: ContextInfo | null
+    } | null
+    /** A voice note (`ptt`) or an audio file. OGG/Opus for a voice note. */
+    audioMessage?: {
+        mimetype?: string | null
+        seconds?: number | null
+        fileLength?: number | { toNumber(): number } | null
+        contextInfo?: ContextInfo | null
+    } | null
+    /**
+     * A file sent with a caption arrives wrapped: the document and its caption are inside. Read
+     * through `bodyOf`; before it was, such a file and its caption were dropped (VelaCrew PL-15).
+     */
+    documentWithCaptionMessage?: { message?: WhatsAppBody | null } | null
+}
+
+/** The message's own content, with the caption wrapper Baileys keeps around a captioned file opened. */
+export function bodyOf(message: WhatsAppMessage): WhatsAppBody | undefined {
+    const body = message.message ?? undefined
+    return body?.documentWithCaptionMessage?.message ?? body
 }
 
 /** What a message says about other messages and people: whom it @mentions, which one it replies to. */
@@ -847,6 +862,7 @@ export class WhatsAppTransport implements ChannelTransport {
             }
             const heard = audioOf(message)
             const seen = imageOf(message)
+            const filed = fileOf(message)
             const baileys = this.#loaded
             const fetch = async () => {
                 if (baileys?.download === undefined) {
@@ -858,6 +874,7 @@ export class WhatsAppTransport implements ChannelTransport {
                 ...raw,
                 ...(heard === undefined ? {} : { audio: { ...heard, fetch } }),
                 ...(seen === undefined ? {} : { images: [{ ...seen, fetch }] }),
+                ...(filed === undefined ? {} : { files: [{ ...filed, fetch }] }),
             })
         }
     }
@@ -1001,7 +1018,7 @@ export function toInbound(
         return undefined
     }
 
-    const body = message.message
+    const body = bodyOf(message)
     const written =
         body?.conversation ??
         body?.extendedTextMessage?.text ??
@@ -1011,11 +1028,13 @@ export function toInbound(
         ""
     // The @mention that addressed the agent is not part of what was asked.
     const text = group ? withoutOwnMentions(written, context.ownJids) : written
-    // A voice note has no words of its own; the runtime transcribes it into some. A photo is shown.
+    // A voice note has no words of its own; the runtime transcribes it into some. A photo is shown,
+    // and a file is saved and read (decision 20.13).
     if (
         text.trim() === "" &&
         (body?.audioMessage ?? undefined) === undefined &&
-        imageOf(message) === undefined
+        imageOf(message) === undefined &&
+        fileOf(message) === undefined
     ) {
         return undefined
     }
@@ -1066,7 +1085,7 @@ export function toInbound(
 
 /** Whatever kind of message it is, the part that says whom it mentions and what it replies to. */
 function contextInfoOf(message: WhatsAppMessage): ContextInfo | undefined {
-    const body = message.message
+    const body = bodyOf(message)
     return (
         body?.extendedTextMessage?.contextInfo ??
         body?.imageMessage?.contextInfo ??
@@ -1105,7 +1124,7 @@ function withoutOwnMentions(text: string, ownJids: ReadonlySet<string>): string 
 export function audioOf(
     message: WhatsAppMessage,
 ): { mimeType: string; durationS?: number; sizeBytes?: number } | undefined {
-    const audio = message.message?.audioMessage
+    const audio = bodyOf(message)?.audioMessage
     if (audio === null || audio === undefined) return undefined
     const size = lengthOf(audio.fileLength)
     return {
@@ -1117,7 +1136,7 @@ export function audioOf(
 
 /** A photo's size, without its bytes: an image message, or an image sent as a document. */
 export function imageOf(message: WhatsAppMessage): { sizeBytes?: number } | undefined {
-    const body = message.message
+    const body = bodyOf(message)
     const document = body?.documentMessage
     const image =
         body?.imageMessage ??
@@ -1125,6 +1144,25 @@ export function imageOf(message: WhatsAppMessage): { sizeBytes?: number } | unde
     if (image === null || image === undefined) return undefined
     const size = lengthOf(image.fileLength)
     return size === undefined ? {} : { sizeBytes: size }
+}
+
+/** A file that is not an image, without its bytes: a PDF, a spreadsheet. An image is `imageOf`'s. */
+export function fileOf(
+    message: WhatsAppMessage,
+): { name?: string; mimeType?: string; sizeBytes?: number } | undefined {
+    const document = bodyOf(message)?.documentMessage
+    if (document === null || document === undefined) return undefined
+    if (document.mimetype?.startsWith("image/") === true) return undefined
+    const size = lengthOf(document.fileLength)
+    return {
+        ...(document.fileName === null || document.fileName === undefined
+            ? {}
+            : { name: document.fileName }),
+        ...(document.mimetype === null || document.mimetype === undefined
+            ? {}
+            : { mimeType: document.mimetype }),
+        ...(size === undefined ? {} : { sizeBytes: size }),
+    }
 }
 
 /** Baileys carries a length as a number or a protobuf Long. */

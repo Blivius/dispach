@@ -70,6 +70,7 @@
         "@dispach/client": "workspace:*",
         "@dispach/core": "workspace:*",
         "@dispach/media-aws": "workspace:*",
+        "@dispach/media-documents": "workspace:*",
         "@dispach/model-bedrock": "workspace:*",
         "@dispach/server": "workspace:*",
         "@dispach/tools-composio": "workspace:*",
@@ -122,6 +123,14 @@
         "@aws-sdk/client-transcribe-streaming": "3.1141.0",
         "@dispach/core": "workspace:*",
         "@dispach/model-bedrock": "workspace:*",
+      },
+    },
+    "packages/media-documents": {
+      "name": "@dispach/media-documents",
+      "version": "0.1.0",
+      "dependencies": {
+        "@dispach/core": "workspace:*",
+        "unpdf": "2.2.3",
       },
     },
     "packages/model-bedrock": {
@@ -369,6 +378,8 @@
     "@dispach/core": ["@dispach/core@workspace:packages/core"],
 
     "@dispach/media-aws": ["@dispach/media-aws@workspace:packages/media-aws"],
+
+    "@dispach/media-documents": ["@dispach/media-documents@workspace:packages/media-documents"],
 
     "@dispach/model-bedrock": ["@dispach/model-bedrock@workspace:packages/model-bedrock"],
 
@@ -1083,6 +1094,8 @@
     "undici-types": ["undici-types@8.3.0", "", {}, "sha512-j375ScV60dom+YkPFIfTLcOiPxkN/buHz5GobjLhixFuANaNs3C9l4GmrWqejgXWJ7BbJcFYpTEUkS1Ge8bpZQ=="],
 
     "unicorn-magic": ["unicorn-magic@0.3.0", "", {}, "sha512-+QBBXBCvifc56fsbuxZQ6Sic3wqqc3WWaqxs58gvJrcOuN83HGTCwz3oS5phzU9LthRNE9VrJCFCLUgHeeFnfA=="],
+
+    "unpdf": ["unpdf@2.2.3", "", { "peerDependencies": { "@napi-rs/canvas": "^0.1.69 || ^1.0.0", "pdfjs-dist": "*" }, "optionalPeers": ["@napi-rs/canvas", "pdfjs-dist"] }, "sha512-fDdQW4Wh+fYow4W0/Cid+Hh4ql1hw3RxhpwXCVHrDzwOpcptqww5QejjssClz7l/srO1S8ObdYswXQbtg+bjbg=="],
 
     "update-browserslist-db": ["update-browserslist-db@1.3.3", "", { "dependencies": { "escalade": "^3.2.0", "picocolors": "^1.1.1" }, "peerDependencies": { "browserslist": ">= 4.21.0" }, "bin": { "update-browserslist-db": "cli.js" } }, "sha512-pJ2sYawQS0R/WI928Gj5GlPhTGzbMelq0+4INtSYNDV9ErKJcX6xjGWkoG/VnB3dpUm00zALaqkrUD77pO5TDQ=="],
 

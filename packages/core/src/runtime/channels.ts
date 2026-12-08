@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from "node:crypto"
+import { resolve } from "node:path"
 import type {
     ChannelBinding,
     ChannelHost,
@@ -30,11 +31,22 @@ import type {
     WebhookDelivery,
     WebhookOutcome,
 } from "../channels/channel.ts"
+import {
+    type DocumentReader,
+    fileNote,
+    MAX_FILE_BYTES,
+    MAX_FILES_PER_MESSAGE,
+    plainText,
+    safeFileName,
+    saveInbound,
+    sizeLabel,
+} from "../channels/documents.ts"
 import { type InboundDecision, Inbox, isAllowed } from "../channels/inbox.ts"
 import { Outbox } from "../channels/outbox.ts"
 import {
     ConfigError,
     type ErrorDetail,
+    fileTooLarge,
     GovernorError,
     imageRefused,
     isHarnessError,
@@ -73,6 +85,10 @@ export interface ChannelFactoryContext {
 const TYPING_INTERVAL_MS = 4_000
 /** One photo's download, bounded so a stalled provider cannot hold the conversation's queue. */
 const PHOTO_FETCH_MS = 30_000
+/** A 20 MB file over a slow link. */
+const FILE_FETCH_MS = 120_000
+/** Reading a long PDF's text. Past it the file is saved and the turn told it was not read. */
+const FILE_READ_MS = 60_000
 
 export interface ChannelHubOptions {
     readonly bus: EventBus
@@ -86,6 +102,11 @@ export interface ChannelHubOptions {
     readonly pollIntervalMs?: number
     /** How long a question to the owner may wait. `QUESTION_TTL_MS` when absent. */
     readonly questionTtlMs?: number
+    /**
+     * Reads a received file's text beyond plain text (decision 20.13). Absent, a PDF or a Word file
+     * is still saved and the turn is told its text was not read.
+     */
+    readonly documentReader?: DocumentReader
 }
 
 /**
@@ -113,6 +134,7 @@ export class ChannelHub {
     readonly #bus: EventBus
     readonly #outboxStore: OutboxStore
     readonly #claim: ChannelHubOptions["claim"]
+    readonly #documentReader: DocumentReader | undefined
     readonly #pollIntervalMs: number | undefined
     readonly #agents = new Map<string, Bound>()
     /** One promise chain per session key. See the file comment. */
@@ -125,6 +147,7 @@ export class ChannelHub {
         this.#bus = options.bus
         this.#outboxStore = options.outboxStore
         this.#claim = options.claim
+        this.#documentReader = options.documentReader
         this.#pollIntervalMs = options.pollIntervalMs
         this.#questions = new Questions({
             ...(options.questionTtlMs === undefined ? {} : { ttlMs: options.questionTtlMs }),
@@ -695,6 +718,7 @@ export class ChannelHub {
             message.group === true ||
             message.senderKind === "agent" ||
             message.audio !== undefined ||
+            message.files !== undefined ||
             text === "" ||
             !isAllowed(message, [to])
         ) {
@@ -806,6 +830,7 @@ export class ChannelHub {
             this.#claim === undefined ||
             text === "" ||
             raw.audio !== undefined ||
+            raw.files !== undefined ||
             raw.senderKind === "agent" ||
             !inbox.claims(raw)
         ) {
@@ -879,6 +904,14 @@ export class ChannelHub {
                 return
             }
             input = heard
+        }
+        if ((message.files?.length ?? 0) > 0) {
+            const read = await this.#read(bound, transport, message)
+            if (read === undefined) {
+                stopTyping()
+                return
+            }
+            input = input.trim() === "" ? read : `${read}\n\n${input}`
         }
         let images: readonly ImageInput[] = []
         if ((message.images?.length ?? 0) > 0) {
@@ -1194,6 +1227,100 @@ export class ChannelHub {
             return undefined
         }
         return images
+    }
+
+    /**
+     * A message's files as the turn's input, or `undefined` once the sender has been told why not.
+     *
+     * Each is fetched, saved under `inbox/<date>/` in the agent's workspace, and read: plain text by
+     * core, anything else by the host's `DocumentReader`. A file too big, or one that cannot be
+     * fetched or saved, stops the message and tells the sender, like a photo. A file that saved but
+     * whose text could not be read still reaches the turn, saying so, because the file is there.
+     */
+    async #read(
+        bound: Bound,
+        transport: ChannelTransport,
+        message: InboundMessage,
+    ): Promise<string | undefined> {
+        const files = (message.files ?? []).slice(0, MAX_FILES_PER_MESSAGE)
+        const workspaceDir = resolve(bound.agent.dir, bound.agent.manifest.context.workspace)
+        const notes: string[] = []
+        for (const file of files) {
+            const name = safeFileName(file.name, file.mimeType)
+            let bytes: Uint8Array
+            let saved: string
+            try {
+                if (file.sizeBytes !== undefined && file.sizeBytes > MAX_FILE_BYTES) {
+                    // Refused from the provider's own figure, so the download never happens.
+                    throw fileTooLarge(name, file.sizeBytes)
+                }
+                bytes = await file.fetch(AbortSignal.timeout(FILE_FETCH_MS))
+                if (bytes.byteLength > MAX_FILE_BYTES) throw fileTooLarge(name, bytes.byteLength)
+                saved = await saveInbound(workspaceDir, message.receivedAt, name, bytes)
+            } catch (cause) {
+                const code = isHarnessError(cause) ? cause.code : "file_fetch_failed"
+                await this.#unanswered(bound, transport, message, {
+                    key: "unopened",
+                    reply:
+                        code === "file_too_large"
+                            ? `That file is over ${sizeLabel(MAX_FILE_BYTES)}, so I couldn't open it. Could you send a smaller one, or a link to it?`
+                            : "I couldn't open that file. Could you send it again?",
+                    code,
+                    what: `The file ${name}`,
+                    failed: "was not received",
+                    cause,
+                })
+                return undefined
+            }
+            const facts = { name, bytes: bytes.byteLength, saved }
+            notes.push(
+                fileNote(
+                    facts,
+                    await this.#textOf(bound, transport, message, facts, file.mimeType, bytes),
+                ),
+            )
+        }
+        return notes.join("\n\n")
+    }
+
+    /** A saved file's text, or why the turn gets none. A reader that fails is reported, never fatal. */
+    async #textOf(
+        bound: Bound,
+        transport: ChannelTransport,
+        message: InboundMessage,
+        file: { readonly name: string; readonly saved: string },
+        mimeType: string | undefined,
+        bytes: Uint8Array,
+    ): Promise<{ readonly text: string } | { readonly unread: string }> {
+        const input = { bytes, name: file.name, ...(mimeType === undefined ? {} : { mimeType }) }
+        try {
+            const text =
+                plainText(input) ??
+                (await this.#documentReader?.read(input, AbortSignal.timeout(FILE_READ_MS)))
+            if (text === undefined) {
+                return { unread: "Its text can't be read here; the saved file is all there is." }
+            }
+            if (text.trim() === "") {
+                return { unread: "No text could be read from it; it may be a scan or a picture." }
+            }
+            return { text }
+        } catch (cause) {
+            this.#bus.emit(
+                "agent.channel.error",
+                {
+                    channelId: transport.id,
+                    code: "file_unreadable",
+                    message: `The text of ${file.saved} from ${transport.id} was not read: ${
+                        cause instanceof Error ? cause.message : String(cause)
+                    }`,
+                    hint: "The file was saved and the turn was told its text could not be read. A damaged or password-protected file does this.",
+                },
+                { agentId: bound.agent.id, sessionKey: message.sessionKey },
+            )
+            return {
+                unread: "Its text could not be read; it may be damaged or password-protected.",
+            }
+        }
     }
 
     /** No turn ran for this message: tell the sender in their words, the operator in the event. */

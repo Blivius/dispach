@@ -68,6 +68,7 @@ COPY packages/channel-teams/package.json ./packages/channel-teams/
 COPY packages/channel-a2a/package.json ./packages/channel-a2a/
 COPY packages/channel-slack/package.json ./packages/channel-slack/
 COPY packages/media-aws/package.json ./packages/media-aws/
+COPY packages/media-documents/package.json ./packages/media-documents/
 COPY packages/model-bedrock/package.json ./packages/model-bedrock/
 COPY packages/tools-system/package.json ./packages/tools-system/
 COPY packages/tools-composio/package.json ./packages/tools-composio/
