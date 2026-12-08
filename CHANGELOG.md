@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+_Nothing yet._
+
+## 0.4.1 — 2026-12-08
+
 ### Added
 
 - `agent.channel.rejected` carries `senderName` when the sender gave the provider a name (a WhatsApp push name, a Telegram first name), and `peerId`, the chat as the provider addresses it (not on a duplicate), so an embedder can show a refused sender as a person, and tell a WhatsApp number from a hidden one (`…@lid`).

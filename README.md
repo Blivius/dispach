@@ -30,7 +30,7 @@ Open source and self-hosted: one API for agents with memory, tools, schedules, c
   <a href="#architecture">Architecture</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
   <a href="https://arxiv.org/abs/2610.06274">Research</a> ·
-  <a href="CHANGELOG.md">Changelog (<!-- fact:version -->0.4.0<!-- /fact -->)</a> ·
+  <a href="CHANGELOG.md">Changelog (<!-- fact:version -->0.4.1<!-- /fact -->)</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -69,7 +69,7 @@ Mahmud, 2026, preprint) measures the limit on what an agent may change in its ow
 protected writes got through, though the models tried in 65 of those cases.
 
 **Quick links:**
-[New in <!-- fact:version -->0.4.0<!-- /fact -->](CHANGELOG.md) ·
+[New in <!-- fact:version -->0.4.1<!-- /fact -->](CHANGELOG.md) ·
 [Limits & evidence](developer-docs/runtime/limits-and-evidence.md) ·
 [Good first issues](https://github.com/blivius/dispach/labels/good%20first%20issue) ·
 [Help wanted](https://github.com/blivius/dispach/labels/help%20wanted)
@@ -83,7 +83,7 @@ protected writes got through, though the models tried in 65 of those cases.
 ```bash
 export TOKEN=pick-a-secret
 docker run -d --init -p 7420:7420 -v dispach-home:/home/dispach -e DISPACH_API_TOKEN=$TOKEN \
-  ghcr.io/blivius/dispach:0.4.0
+  ghcr.io/blivius/dispach:0.4.1
 ```
 
 The named volume keeps agents, conversations and keys when the container is replaced. `--init`
@@ -235,7 +235,7 @@ decisions, is in [`docs/00-DECISIONS.md`](docs/00-DECISIONS.md).
 
 ## Status & capabilities
 
-**<!-- fact:version -->0.4.0<!-- /fact -->**, from npm, Homebrew, the container image or the standalone installer. Every install
+**<!-- fact:version -->0.4.1<!-- /fact -->**, from npm, Homebrew, the container image or the standalone installer. Every install
 runs under Node. [`CHANGELOG.md`](CHANGELOG.md) has what landed in each release.
 
 | Area | What ships today |
@@ -259,7 +259,7 @@ runs under Node. [`CHANGELOG.md`](CHANGELOG.md) has what landed in each release.
 | **npm** | `npm i -g dispach` / `npm i dispach` | One package carrying both CLI and `dispach/client` (Node <!-- fact:node -->26.13.0<!-- /fact -->+) |
 | **Standalone (no Node)** | `curl -fsSL https://dispach.blivius.com/install.sh \| sh` | macOS & Linux (glibc), arm64 & x64; bundles checksummed Node <!-- fact:node -->26.13.0<!-- /fact --> |
 | **Homebrew** | `brew install blivius/tap/dispach` | Installs the same npm tarball; supports `brew services start dispach` |
-| **Docker** | `docker pull ghcr.io/blivius/dispach:0.4.0` | `node:26.13.0-trixie-slim` with `git`, `python3`, `uv`, `jq`, and `ffmpeg` |
+| **Docker** | `docker pull ghcr.io/blivius/dispach:0.4.1` | `node:26.13.0-trixie-slim` with `git`, `python3`, `uv`, `jq`, and `ffmpeg` |
 | **From source** | `bun install && bun run build && (cd packages/cli && bun link)` | For contributing or hacking on Dispach itself |
 
 Installer options, Homebrew, Windows (WSL), Compose, the image and running from a checkout are in the
