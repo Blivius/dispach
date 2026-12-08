@@ -1408,13 +1408,33 @@ export class Runtime {
                     : `This runtime hosts: ${[...this.#agents.keys()].join(", ") || "(none)"}.`,
             })
         }
-        // Loaded in full before the old instance goes, so a manifest broken on disk refuses the
-        // reload and leaves the agent serving. It used to dispose first, and a typo took the agent
-        // down with nothing left to answer.
-        await this.#trial(source)
-        await this.dispose(agentId, "replaced")
-        return await this.adopt(source)
+        // **One at a time per agent.** A second replace arriving while the first was disposing found
+        // nothing hosted, skipped its dispose and adopted alongside the first: the later register
+        // overwrote the earlier one's channels without stopping them, and the orphaned Telegram poll
+        // and WhatsApp socket ran until the process exited, fighting the new ones (VelaCrew pilot,
+        // 2026-12-08: "conflict" on both while replies still arrived). Queued, not joined: the later
+        // call may carry a newer manifest, so it still runs, after the first has finished.
+        const before = this.#replacing.get(agentId) ?? Promise.resolve()
+        const run = before
+            .catch(() => undefined)
+            .then(async () => {
+                // Loaded in full before the old instance goes, so a manifest broken on disk refuses
+                // the reload and leaves the agent serving. It used to dispose first, and a typo took
+                // the agent down with nothing left to answer.
+                await this.#trial(source)
+                await this.dispose(agentId, "replaced")
+                return await this.adopt(source)
+            })
+        this.#replacing.set(agentId, run)
+        try {
+            return await run
+        } finally {
+            if (this.#replacing.get(agentId) === run) this.#replacing.delete(agentId)
+        }
     }
+
+    /** The replace in progress per agent, so a second one waits for it (see `replace`). */
+    #replacing = new Map<string, Promise<readonly Agent[]>>()
 
     /**
      * Why an agent on disk would not load, or `undefined` when it would (pilot.15). The reload trial,

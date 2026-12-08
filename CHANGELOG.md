@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- Two reloads of one agent close together started its channels twice: the second found the agent mid-dispose, skipped its own dispose and adopted beside the first, and the first one's transports were overwritten without being stopped. The orphaned Telegram poll and WhatsApp socket then fought the new ones (Telegram `409 Conflict`, WhatsApp `Stream Errored (conflict)`) until the process exited, while replies still arrived. A replace now waits for the one in progress for the same agent, then runs.
 
 ## 0.4.1 — 2026-12-08
 
