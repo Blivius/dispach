@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+_Nothing yet._
+
+## 0.4.0 — 2026-12-08
+
 ### Added
 
 - A schedule's `start` (`every` only): the series' first occurrence. It is `start` plus whole intervals, and an interval of whole days is counted in calendar days at that time of day in `timezone`, so "every 14d from Monday 09:00" stays at 09:00 across daylight saving. Without it, as before, the first run is one interval after the write.
