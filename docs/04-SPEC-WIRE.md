@@ -1607,7 +1607,7 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `agent.warning` | a fact true for the whole session, said at load | `code`, `message`, `hint`, `field?` |
 | `agent.channel.status` | connect/disconnect, or a channel now waiting on a person | `channelId`, `channelType`, `status` (`starting` \| `connected` \| `disconnected` \| `error` \| `needs_input`), `detail?`, `input?` (`{kind, payload, issuedAt, expiresAt?}`, present only with `needs_input`) |
 | `agent.channel.error` | channel failure that did not stop the channel | `channelId`, `code`, `message`, `hint` |
-| `agent.channel.rejected` | inbound not turned into a turn | `channelId`, `reason` (`duplicate` \| `denied` \| `stale`), `sender`, `detail` |
+| `agent.channel.rejected` | inbound not turned into a turn | `channelId`, `reason` (`duplicate` \| `denied` \| `stale`), `sender`, `senderName?` (the name the sender gave the provider), `peerId?` (the chat, as the provider addresses it; not on a duplicate), `detail`. `senderName` and `peerId` since 0.4.1 |
 | `agent.channel.claimed` | inbound the `channel.claim` hook handled; no turn ran | `channelId`, `sender` |
 | `handoff.start` | a delegation began | `member`, `task`, `sessionKey`, `kind` (`member` or `self` for a subagent), `name?` (the subagent's), `callId?` (the parent's tool call), `index?` and `label?` (a `delegate` task's position in its call, from 0, and the label the model gave it) |
 | `handoff.result` | how it ended | `member`, `sessionKey`, `kind`, `name?`, `callId?`, `index?`, `label?`, `outcome`, `steps`, `tokens`, `errorCode?` |

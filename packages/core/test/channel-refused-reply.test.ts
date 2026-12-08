@@ -78,7 +78,12 @@ channels:
         events,
         sent,
         modelCalls: () => modelCalls,
-        say: async (from: { peerId: string; senderHandle?: string; group?: boolean }) => {
+        say: async (from: {
+            peerId: string
+            senderHandle?: string
+            senderName?: string
+            group?: boolean
+        }) => {
             live.receive({
                 ...from,
                 text: "hello?",
@@ -101,6 +106,19 @@ describe("a channel with refusedReply", () => {
         expect(sent[0]?.text).toBe(SORRY)
         const refusals = events.filter((e) => e.type === "agent.channel.rejected")
         expect(refusals.length).toBe(2)
+        await runtime.stop()
+    })
+
+    test("the refusal names the sender as they named themselves, when they did", async () => {
+        const { runtime, events, say } = await booted(SORRY)
+        await say({ peerId: "4242", senderHandle: "@stranger", senderName: "Rahim" })
+        await say({ peerId: "4343", senderHandle: "@nameless" })
+        const data = events
+            .filter((e) => e.type === "agent.channel.rejected")
+            .map((e) => e.data as { sender: string; senderName?: string })
+        expect(data[0]?.senderName).toBe("Rahim")
+        expect((data[0] as { peerId?: string } | undefined)?.peerId).toBe("4242")
+        expect(data[1] !== undefined && "senderName" in data[1]).toBe(false)
         await runtime.stop()
     })
 

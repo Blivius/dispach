@@ -763,6 +763,8 @@ export class ChannelHub {
                     decision.kind === "duplicate"
                         ? (raw.senderHandle ?? raw.peerId)
                         : decision.sender,
+                ...(raw.senderName === undefined ? {} : { senderName: raw.senderName }),
+                ...(decision.kind === "duplicate" ? {} : { peerId: raw.peerId }),
                 detail:
                     decision.kind === "duplicate"
                         ? `Provider message ${decision.providerMessageId} was already handled.`

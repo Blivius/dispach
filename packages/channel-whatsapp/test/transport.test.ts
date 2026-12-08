@@ -29,6 +29,7 @@ import {
     numberOf,
     toInbound,
     type WhatsAppSocket,
+    withPhoneJids,
 } from "../src/transport.ts"
 
 const dirs: string[] = []
@@ -71,7 +72,7 @@ function recorder(): {
 }
 
 /** A socket whose events a test drives by hand. One connection attempt per `connect` call. */
-function fakeBaileys(): {
+function fakeBaileys(lids: Record<string, string> = {}): {
     api: BaileysApi
     connects: number
     emit: (update: ConnectionUpdate) => void
@@ -116,6 +117,7 @@ function fakeBaileys(): {
         sendPresenceUpdate: async () => {},
         logout: async () => {},
         end: () => {},
+        signalRepository: { lidMapping: { getPNForLID: async (lid) => lids[lid] ?? null } },
     }
 
     return {
@@ -909,6 +911,58 @@ describe("the chat with yourself is the agent's conversation", () => {
         expect(raw?.senderHandle).toBe("15551234567")
         // Delivery goes back to the form Baileys can route.
         expect(raw?.peerId).toBe("15551234567@s.whatsapp.net")
+    })
+
+    test("a LID with no phone form takes the number Baileys learnt for it", async () => {
+        const lookup = {
+            getPNForLID: async (lid: string) =>
+                lid === "236700000000001@lid" ? "15551234567@s.whatsapp.net" : null,
+        }
+        const known = await withPhoneJids(
+            {
+                key: { remoteJid: "236700000000001@lid", id: "L2" },
+                message: { conversation: "hi" },
+            },
+            lookup,
+        )
+        expect(toInbound(known, context)?.senderHandle).toBe("15551234567")
+        // A hidden number has no entry: the message is unchanged, still the LID.
+        const hidden = { key: { remoteJid: "999@lid", id: "L3" }, message: { conversation: "hi" } }
+        expect(await withPhoneJids(hidden, lookup)).toBe(hidden)
+        // A failed lookup changes nothing either.
+        const broken = { getPNForLID: async () => Promise.reject(new Error("store closed")) }
+        expect(await withPhoneJids(hidden, broken)).toBe(hidden)
+    })
+
+    test("a LID-only message waits for its number and keeps its place in line", async () => {
+        const fake = fakeBaileys({ "236700000000001@lid": "15551234567@s.whatsapp.net" })
+        const { host, received } = recorder()
+        const channel = transport(fake.api)
+        await channel.start(host)
+        await settle()
+        fake.deliver({
+            type: "notify",
+            messages: [
+                {
+                    key: { remoteJid: "236700000000001@lid", id: "A" },
+                    message: { conversation: "first" },
+                },
+            ],
+        })
+        fake.deliver({
+            type: "notify",
+            messages: [
+                {
+                    key: { remoteJid: "15550000000@s.whatsapp.net", id: "B" },
+                    message: { conversation: "second" },
+                },
+            ],
+        })
+        await settle()
+        const got = received as { text: string; senderHandle?: string }[]
+        expect(got.map((m) => m.text)).toEqual(["first", "second"])
+        expect(got[0]?.senderHandle).toBe("15551234567")
+        await channel.stop()
     })
 
     test("the owner under LID addressing is still the owner", () => {

@@ -260,6 +260,11 @@ export interface WhatsAppSocket {
      * addresses the same chat by either depending on the peer.
      */
     user?: { id: string; lid?: string }
+    /**
+     * Baileys' own LID to phone-number map, learnt from usync and history. Optional: a stub has none,
+     * and a sender who hides their number has no entry in it.
+     */
+    signalRepository?: { lidMapping?: { getPNForLID(lid: string): Promise<string | null> } }
 }
 
 export interface ConnectionUpdate {
@@ -436,6 +441,8 @@ export class WhatsAppTransport implements ChannelTransport {
 
     #host: ChannelHost | undefined
     #socket: WhatsAppSocket | undefined
+    /** Inbound batches waiting on a LID lookup, so a later message is never received before them. */
+    #inbound: Promise<void> | undefined
     #running = false
     #failures = 0
     /**
@@ -853,8 +860,33 @@ export class WhatsAppTransport implements ChannelTransport {
         // answered — a fresh pairing replays days of conversation, and answering all of it is the
         // worst possible first impression.
         if (upsert.type !== "notify") return
+        // A LID with no phone form beside it: ask Baileys' map for the number first. Batches then
+        // queue behind each other, so the lookup never reorders a conversation.
+        const lookup = this.#socket?.signalRepository?.lidMapping
+        if (
+            this.#inbound === undefined &&
+            (lookup === undefined || !upsert.messages.some(lacksPhone))
+        ) {
+            this.#deliver(host, upsert.messages)
+            return
+        }
+        const run: Promise<void> = (this.#inbound ?? Promise.resolve())
+            .then(async () => {
+                const messages = await Promise.all(
+                    upsert.messages.map((message) => withPhoneJids(message, lookup)),
+                )
+                this.#deliver(host, messages)
+            })
+            .catch(() => undefined)
+            .finally(() => {
+                if (this.#inbound === run) this.#inbound = undefined
+            })
+        this.#inbound = run
+    }
+
+    #deliver(host: ChannelHost, messages: readonly WhatsAppMessage[]): void {
         const context = { ownJids: this.#ownJids, sentIds: this.#sentIds, groups: this.#groups }
-        for (const message of upsert.messages) {
+        for (const message of messages) {
             const raw = toInbound(message, context)
             if (raw === undefined) {
                 this.#reportUnlistedGroup(host, message, context)
@@ -1172,6 +1204,55 @@ function lengthOf(length: number | { toNumber(): number } | null | undefined): n
         : typeof length?.toNumber === "function"
           ? length.toNumber()
           : undefined
+}
+
+type LidLookup = { getPNForLID(lid: string): Promise<string | null> }
+
+const isLidWithoutPhone = (
+    jid: string | null | undefined,
+    alt: string | null | undefined,
+): jid is string => jid?.endsWith("@lid") === true && alt?.endsWith("@s.whatsapp.net") !== true
+
+/** A message whose sender WhatsApp named only by LID, with no phone form beside it. */
+export function lacksPhone(message: WhatsAppMessage): boolean {
+    const key = message.key
+    return (
+        isLidWithoutPhone(key?.remoteJid, key?.remoteJidAlt) ||
+        isLidWithoutPhone(key?.participant, key?.participantAlt)
+    )
+}
+
+/**
+ * The message with the phone JID Baileys has learnt for a LID-only sender put where WhatsApp puts it
+ * when it sends one (`remoteJidAlt`, `participantAlt`). WhatsApp often sends a first message by LID
+ * alone, and a LID's digits are nobody's number: allowFrom never matches it and a refused sender
+ * shows as gibberish. A sender who hides their number has no entry and stays a LID. A failed
+ * lookup changes nothing.
+ */
+export async function withPhoneJids(
+    message: WhatsAppMessage,
+    lookup: LidLookup | undefined,
+): Promise<WhatsAppMessage> {
+    const key = message.key
+    if (key === undefined || lookup === undefined) return message
+    const phoneOf = async (jid: string | null | undefined, alt: string | null | undefined) => {
+        if (!isLidWithoutPhone(jid, alt)) return undefined
+        const pn = await lookup.getPNForLID(jid).catch(() => null)
+        return pn?.endsWith("@s.whatsapp.net") === true ? pn : undefined
+    }
+    const [remote, member] = await Promise.all([
+        phoneOf(key.remoteJid, key.remoteJidAlt),
+        phoneOf(key.participant, key.participantAlt),
+    ])
+    if (remote === undefined && member === undefined) return message
+    return {
+        ...message,
+        key: {
+            ...key,
+            ...(remote === undefined ? {} : { remoteJidAlt: remote }),
+            ...(member === undefined ? {} : { participantAlt: member }),
+        },
+    }
 }
 
 /** Of a JID and its alternate spelling, the one that names a phone number; else the primary. */

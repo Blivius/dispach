@@ -588,6 +588,16 @@ export interface EventDataMap {
         reason: "duplicate" | "denied" | "stale"
         /** Handle where the provider exposes one, peer id otherwise. Never the message body. */
         sender: string
+        /**
+         * The name the sender gave the provider (a WhatsApp push name, a Telegram first name), when it
+         * sent one: something a person recognises where `sender` is an id. Since 0.4.1.
+         */
+        senderName?: string
+        /**
+         * The chat it came on, as the provider addresses it (a WhatsApp JID: `…@s.whatsapp.net`, or
+         * `…@lid` when WhatsApp hid the number). Absent on a duplicate. Since 0.4.1.
+         */
+        peerId?: string
         detail: string
     }
     /**

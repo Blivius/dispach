@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- `agent.channel.rejected` carries `senderName` when the sender gave the provider a name (a WhatsApp push name, a Telegram first name), and `peerId`, the chat as the provider addresses it (not on a duplicate), so an embedder can show a refused sender as a person, and tell a WhatsApp number from a hidden one (`…@lid`).
+
+### Fixed
+
+- WhatsApp: a message addressed only by LID, with no phone form beside it, now takes the phone number Baileys has learnt for that LID before `allowFrom` is asked. Such senders were refused and reported as the LID's digits, which are nobody's number. A sender who hides their number stays a LID.
 
 ## 0.4.0 — 2026-12-08
 
