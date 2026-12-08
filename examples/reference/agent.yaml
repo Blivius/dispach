@@ -535,6 +535,11 @@ channels:
     # role: lite
     # webhookUrl: https://agent.example.com/v1/channels/tg/webhook/reference
     # secretTokenEnv: TELEGRAM_WEBHOOK_SECRET   # naming it and leaving it unset is refused
+    # Said once to a sender allowFrom refuses, direct chats only, remembered across restarts (0.4.0).
+    # refusedReply: "This bot only answers its owner."
+    # A message older than this, by the provider's timestamp, gets no turn: reported as
+    # agent.channel.rejected reason `stale`. Absent answers everything, however late (0.4.0).
+    # maxAgeMs: 600000
   # `telegram` is the only type this binary registers. A second one comes from a plugin — see
   # `plugins:` above and docs/03-SPEC-PLUGIN-API.md — and `type` then names whatever that plugin
   # registered with `defineChannel(id, factory)`, carrying whatever fields it reads.
@@ -601,7 +606,9 @@ server:
 #   · Every fire carries a fixed offset derived from the schedule id — at most a tenth of the
 #     interval, capped at 15 minutes — so a hundred agents on "0 8 * * *" do not hit an endpoint
 #     at the same instant. Stable across restarts, so a schedule fires at the same offset daily.
-#     A one-shot carries none: an instant means that instant.
+#     A one-shot carries none: an instant means that instant. `jitter: none` opts out (0.4.0).
+#   · `every` takes `start`, the series' first occurrence (0.4.0). Whole-day intervals then keep
+#     `start`'s time of day in `timezone` across DST; without it, the first run is one interval out.
 #   · After downtime a recurring schedule skips to its next occurrence and reports how many it
 #     dropped; it never replays a backlog. An `at` whose moment passed fires once, late, flagged.
 #   · A fire arriving while the previous run is still going is held, at most one deep.
@@ -620,6 +627,8 @@ schedules:
     expr: 15m
     task: "Check the deploy queue and say nothing unless something is stuck."
     deliver: none                  # results reach the event stream only
+    # start: "2026-12-14T09:00:00+06:00"   # every only: anchor the series here
+    # jitter: none                         # fire on the occurrence, no id-derived offset
     # Runs on `model.cheap` below rather than on main. A heartbeat and a weekly report are worth
     # very different amounts of money, and this is how that is said without a second endpoint.
     role: cheap
