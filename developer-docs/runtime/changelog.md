@@ -4,7 +4,13 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- `channels[].maxAgeMs`: a message older than it, by the provider's timestamp, gets no turn and is reported as `agent.channel.rejected` with the new reason `stale`. For what piled up while a channel was disconnected, which WhatsApp delivers as live messages on reconnect. Absent answers everything, as before.
+
+### Changed
+
+- WhatsApp sends a long reply in parts of at most 4,000 characters, one second apart, instead of one message of up to 65,536. Long replies were arriving cut off at about 3,800.
 
 ## 0.3.2 — 2026-12-06
 

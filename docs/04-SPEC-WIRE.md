@@ -1607,7 +1607,7 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `agent.warning` | a fact true for the whole session, said at load | `code`, `message`, `hint`, `field?` |
 | `agent.channel.status` | connect/disconnect, or a channel now waiting on a person | `channelId`, `channelType`, `status` (`starting` \| `connected` \| `disconnected` \| `error` \| `needs_input`), `detail?`, `input?` (`{kind, payload, issuedAt, expiresAt?}`, present only with `needs_input`) |
 | `agent.channel.error` | channel failure that did not stop the channel | `channelId`, `code`, `message`, `hint` |
-| `agent.channel.rejected` | inbound not turned into a turn | `channelId`, `reason` (`duplicate` \| `denied`), `sender`, `detail` |
+| `agent.channel.rejected` | inbound not turned into a turn | `channelId`, `reason` (`duplicate` \| `denied` \| `stale`), `sender`, `detail` |
 | `agent.channel.claimed` | inbound the `channel.claim` hook handled; no turn ran | `channelId`, `sender` |
 | `handoff.start` | a delegation began | `member`, `task`, `sessionKey`, `kind` (`member` or `self` for a subagent), `name?` (the subagent's), `callId?` (the parent's tool call), `index?` and `label?` (a `delegate` task's position in its call, from 0, and the label the model gave it) |
 | `handoff.result` | how it ended | `member`, `sessionKey`, `kind`, `name?`, `callId?`, `index?`, `label?`, `outcome`, `steps`, `tokens`, `errorCode?` |
@@ -1751,7 +1751,8 @@ then rides onto the eventual `delivery.sent`, so a duplicate stays explicable af
 `sendMessage` does not, WhatsApp Cloud API does), so the event says how much doubt there actually is
 instead of implying a fixed amount.
 
-`agent.channel.rejected` fires for a duplicate the provider replayed and for an `allowFrom` refusal.
+`agent.channel.rejected` fires for a duplicate the provider replayed, for an `allowFrom` refusal, and
+(`stale`) for a message older than the channel's `maxAgeMs`, which gets no turn.
 Refusals are reported rather than dropped silently: an allowlist that quietly discards a message is
 indistinguishable from a channel that is not receiving at all. `sender` is the handle where the
 provider exposes one and the peer id otherwise, never the message body.

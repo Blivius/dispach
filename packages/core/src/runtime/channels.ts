@@ -180,6 +180,7 @@ export class ChannelHub {
                         return merged.length === 0 ? {} : { allowFrom: merged }
                     })(),
                     ...(binding.claim === undefined ? {} : { claim: binding.claim }),
+                    ...(binding.maxAgeMs === undefined ? {} : { maxAgeMs: binding.maxAgeMs }),
                 }),
             )
         }
@@ -555,7 +556,7 @@ export class ChannelHub {
         await next
     }
 
-    /** Claim, then `allowFrom`, then the turn: the order decision 19.1 sets. */
+    /** Claim, then `allowFrom`, then the age, then the turn: the order decision 19.1 sets. */
     async #admit(bound: Bound, transport: ChannelTransport, inbox: Inbox, raw: RawInbound) {
         if (await this.#claimed(bound, transport, inbox, raw)) return
         const decision = inbox.authorise(raw)
@@ -564,6 +565,11 @@ export class ChannelHub {
             return
         }
         if (await this.#answered(bound, transport, decision.message)) return
+        const stale = inbox.stale(raw, Date.now())
+        if (stale !== undefined) {
+            this.#reject(bound.agent.id, transport, raw, stale)
+            return
+        }
         await this.#runTurn(bound, transport, decision.message)
     }
 
@@ -727,7 +733,7 @@ export class ChannelHub {
             "agent.channel.rejected",
             {
                 channelId: transport.id,
-                reason: decision.kind === "duplicate" ? "duplicate" : "denied",
+                reason: decision.kind,
                 sender:
                     decision.kind === "duplicate"
                         ? (raw.senderHandle ?? raw.peerId)

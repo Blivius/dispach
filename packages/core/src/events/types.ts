@@ -584,7 +584,8 @@ export interface EventDataMap {
      */
     "agent.channel.rejected": {
         channelId: string
-        reason: "duplicate" | "denied"
+        /** `stale`: older than the channel's `maxAgeMs`, so no turn ran. */
+        reason: "duplicate" | "denied" | "stale"
         /** Handle where the provider exposes one, peer id otherwise. Never the message body. */
         sender: string
         detail: string

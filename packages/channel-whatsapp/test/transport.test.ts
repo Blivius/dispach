@@ -567,6 +567,12 @@ describe("sending", () => {
         const fake = fakeBaileys()
         expect(transport(fake.api).limits.idempotentSend).toBe(false)
     })
+
+    test("a long reply goes in parts of at most 4,000 characters", () => {
+        // Issue 31: replies sent whole (65,536) arrived cut off at about 3,800.
+        const fake = fakeBaileys()
+        expect(transport(fake.api).limits.maxMessageChars).toBe(4_000)
+    })
 })
 
 describe("the plugin", () => {

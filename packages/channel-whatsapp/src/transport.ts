@@ -46,12 +46,14 @@ import type {
 } from "@dispach/core"
 
 /**
- * WhatsApp's own text cap, in UTF-16 code units.
+ * The longest part a reply is sent in, in UTF-16 code units — 4,000, not WhatsApp's own 65,536.
  *
- * The provider's number rather than a readability judgement — the outbox chunks against it, and a
- * cap chosen for taste would silently split messages WhatsApp would have delivered whole.
+ * It was the provider's number until a pilot measured long replies arriving cut off at about 3,800
+ * characters (VelaCrew Issue 31, 2026-12-08). Dispach sent each as one message and nothing here cut
+ * it, so where it was cut is not known; parts the size Telegram takes arrive whole either way, and
+ * are also how a phone reads a long answer.
  */
-const MAX_MESSAGE_CHARS = 65_536
+const MAX_MESSAGE_CHARS = 4_000
 
 /**
  * Between chunks. Higher than Telegram's 350 ms on purpose: this is an unofficial client on an

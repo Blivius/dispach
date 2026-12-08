@@ -376,6 +376,8 @@ export interface ChannelBinding {
     readonly allowFrom?: readonly string[]
     /** Senders offered to the embedder's `channel.claim` hook before `allowFrom` (decision 19.1). */
     readonly claim?: readonly string[]
+    /** A message older than this gets no turn. Absent answers every message. */
+    readonly maxAgeMs?: number
     readonly enabled: boolean
     /**
      * Why this channel could not be built, when it could not be.

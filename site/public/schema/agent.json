@@ -3145,6 +3145,12 @@
               "minLength": 1
             }
           },
+          "maxAgeMs": {
+            "description": "A message older than this, by the provider's own timestamp, gets no turn: it is reported as `agent.channel.rejected` with reason `stale`. For what piled up while the channel was disconnected. Absent answers every message, however old.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
           "enabled": {
             "default": true,
             "description": "Whether the channel is started. A disabled channel is never constructed.",

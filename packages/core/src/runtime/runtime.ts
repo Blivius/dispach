@@ -2980,6 +2980,7 @@ export function buildChannels(
             id: _id,
             allowFrom: _allowFrom,
             claim: _claim,
+            maxAgeMs: _maxAgeMs,
             enabled: _enabled,
             ...config
         } = channel
@@ -3033,6 +3034,7 @@ export function buildChannels(
                     transport,
                     ...(channel.allowFrom === undefined ? {} : { allowFrom: channel.allowFrom }),
                     ...(channel.claim === undefined ? {} : { claim: channel.claim }),
+                    ...(channel.maxAgeMs === undefined ? {} : { maxAgeMs: channel.maxAgeMs }),
                     enabled: true,
                 })
                 return undefined
@@ -3049,6 +3051,7 @@ export function buildChannels(
                 transport: brokenTransport(channel.id, channel.type, detail),
                 ...(channel.allowFrom === undefined ? {} : { allowFrom: channel.allowFrom }),
                 ...(channel.claim === undefined ? {} : { claim: channel.claim }),
+                ...(channel.maxAgeMs === undefined ? {} : { maxAgeMs: channel.maxAgeMs }),
                 enabled: true,
                 broken: detail,
             })

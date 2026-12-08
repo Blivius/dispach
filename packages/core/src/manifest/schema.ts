@@ -907,6 +907,15 @@ export const ChannelSchema = z
             description:
                 "Senders whose messages are offered first to a webhook subscription listing the `channel.claim` hook, matched like `allowFrom`; `*` offers everyone's. The hook answers handled (no turn) or pass (allowFrom and the turn as usual). Absent or empty offers nobody's.",
         }),
+        /**
+         * How old a message may be and still start a turn. A channel that was down receives what
+         * piled up when it reconnects, and answering yesterday's "are you there?" is worse than not
+         * answering it. Absent answers everything, as before.
+         */
+        maxAgeMs: z.number().int().positive().optional().meta({
+            description:
+                "A message older than this, by the provider's own timestamp, gets no turn: it is reported as `agent.channel.rejected` with reason `stale`. For what piled up while the channel was disconnected. Absent answers every message, however old.",
+        }),
         enabled: z.boolean().default(true).meta({
             description: "Whether the channel is started. A disabled channel is never constructed.",
         }),

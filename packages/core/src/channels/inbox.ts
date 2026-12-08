@@ -25,6 +25,7 @@ export type InboundDecision =
     | { readonly kind: "accept"; readonly message: InboundMessage }
     | { readonly kind: "duplicate"; readonly providerMessageId: string }
     | { readonly kind: "denied"; readonly sender: string; readonly reason: string }
+    | { readonly kind: "stale"; readonly sender: string; readonly reason: string }
 
 export interface InboxOptions {
     readonly channelId: string
@@ -36,6 +37,8 @@ export interface InboxOptions {
      * is asked. Matched exactly like `allowFrom`. Absent or empty claims nobody.
      */
     readonly claim?: readonly string[]
+    /** A message older than this gets no turn. Absent answers every message. */
+    readonly maxAgeMs?: number
     /** How many recent provider message ids to remember. See `Inbox` for why this is bounded. */
     readonly dedupeWindow?: number
 }
@@ -59,6 +62,7 @@ export class Inbox {
 
     readonly #allowFrom: readonly string[] | undefined
     readonly #claim: readonly string[] | undefined
+    readonly #maxAgeMs: number | undefined
     readonly #seen = new Set<string>()
     readonly #window: number
 
@@ -67,6 +71,7 @@ export class Inbox {
         this.channelType = options.channelType
         this.#allowFrom = options.allowFrom
         this.#claim = options.claim
+        this.#maxAgeMs = options.maxAgeMs
         this.#window = options.dedupeWindow ?? DEFAULT_DEDUPE_WINDOW
     }
 
@@ -88,6 +93,29 @@ export class Inbox {
         if (this.#seen.has(id)) return { kind: "duplicate", providerMessageId: id }
         this.#remember(id)
         return undefined
+    }
+
+    /**
+     * The refusal when the message is older than `maxAgeMs`, else `undefined`.
+     *
+     * Asked only before a turn, after the claim, `allowFrom` and an answer to the owner: what piled
+     * up while a channel was down should not be answered late, but an assignee's "Done" or the
+     * owner's answer is still true however late it arrives. A timestamp from the future (a phone's
+     * clock ahead) counts as new.
+     */
+    stale(
+        raw: RawInbound,
+        now: number,
+    ): Extract<InboundDecision, { readonly kind: "stale" }> | undefined {
+        if (this.#maxAgeMs === undefined) return undefined
+        const sent = Date.parse(raw.receivedAt)
+        if (Number.isNaN(sent) || now - sent <= this.#maxAgeMs) return undefined
+        const minutes = Math.round((now - sent) / 60_000)
+        return {
+            kind: "stale",
+            sender: raw.senderHandle ?? raw.peerId,
+            reason: `Sent ${minutes} min before it arrived, past channel "${this.channelId}"'s maxAgeMs of ${this.#maxAgeMs} ms, so no turn ran. It most likely waited while the channel was disconnected; raise or remove maxAgeMs to answer such messages.`,
+        }
     }
 
     /** Whether this sender's message is offered to the `channel.claim` hook first. */
