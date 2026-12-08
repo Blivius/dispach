@@ -65,7 +65,7 @@ const CAPABILITIES = [
     },
     {
         term: "Channels and console",
-        detail: "Telegram and WhatsApp; Slack, Teams and A2A experimental; a web console on the same origin.",
+        detail: "Telegram and WhatsApp, with files sent in chat read into the turn; Slack, Teams and A2A experimental; a web console on the same origin.",
     },
     {
         term: "Approvals and keys",
