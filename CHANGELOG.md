@@ -12,6 +12,7 @@
 
 ### Changed
 
+- **Breaking for plugin authors:** a plugin declaring `dispachApi: "^0.3"` is refused by 0.4.0, because a caret range on 0.x stops at the next minor. The plugin API only gained additions (`RawInbound.files` for channels); declare `"^0.3 || ^0.4"` once the plugin is checked against 0.4.0. The bundled plugins declare it.
 - WhatsApp sends a long reply in parts of at most 4,000 characters, one second apart, instead of one message of up to 65,536. Long replies were arriving cut off at about 3,800.
 
 ## 0.3.2 — 2026-12-06

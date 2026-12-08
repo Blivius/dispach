@@ -103,7 +103,7 @@ export const VERSION = "0.1.0"
 export default {
     name: "system",
     version: VERSION,
-    dispachApi: "^0.3",
+    dispachApi: "^0.3 || ^0.4",
     permissions: [
         { kind: "exec", commands: ["*"] },
         { kind: "fs", paths: ["<workspace>"], mode: "write" },

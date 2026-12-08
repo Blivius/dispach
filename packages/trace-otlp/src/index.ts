@@ -33,7 +33,7 @@ export const VERSION = "0.1.0"
 export default {
     name: "trace-otlp",
     version: VERSION,
-    dispachApi: "^0.3",
+    dispachApi: "^0.3 || ^0.4",
     permissions: [
         // Whatever `endpoint` names; a static declaration cannot know it.
         { kind: "network", hosts: ["*"] },

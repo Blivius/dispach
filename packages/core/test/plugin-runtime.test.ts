@@ -69,7 +69,7 @@ function fixtureProvider(): ToolProvider {
 const FIXTURE_PLUGIN: Plugin = {
     name: "fixture",
     version: "1.0.0",
-    dispachApi: "^0.3",
+    dispachApi: "^0.3 || ^0.4",
     permissions: [{ kind: "network", hosts: ["example.invalid"] }],
     setup(context) {
         context.defineToolProvider("fixture", () => fixtureProvider())
@@ -100,7 +100,7 @@ describe("what a plugin is handed", () => {
         const plugin: Plugin = {
             name: "env-reader",
             version: "1.0.0",
-            dispachApi: "^0.3",
+            dispachApi: "^0.3 || ^0.4",
             setup(context) {
                 seen = {
                     fromDotEnv: context.env.FROM_DOTENV,
@@ -234,7 +234,7 @@ describe("middleware through a real turn", () => {
     const MIDDLEWARE_PLUGIN: Plugin = {
         name: "gate",
         version: "1.0.0",
-        dispachApi: "^0.3",
+        dispachApi: "^0.3 || ^0.4",
         setup(context) {
             context.use({
                 name: "refuse-everything",

@@ -337,7 +337,7 @@ export const relayChannel: ChannelFactory = (context) => {
 export default {
     name: "relay",
     version: "0.1.0",
-    dispachApi: "^0.3",
+    dispachApi: "^0.4",
     permissions: [
         { kind: "network", hosts: ["<channels[].replyUrl>"] },
         { kind: "env", vars: ["RELAY_SECRET"] },
