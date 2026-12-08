@@ -13,6 +13,19 @@ dispach config allow milo @ada_lovelace
 dispach channels list milo
 ```
 
+A refused sender hears nothing unless the channel sets `refusedReply`: that text goes once to the chat, in a direct chat only, and is remembered across restarts. `maxAgeMs` drops a message older than it by the provider's timestamp, reported as `agent.channel.rejected` with reason `stale`, so what piled up while a channel was disconnected is not answered late. Both are in the [manifest reference](../reference/manifest-fields.md).
+
+```yaml
+channels:
+  - type: whatsapp
+    id: wa
+    allowFrom: ["8801711223344"]
+    refusedReply: "This number only answers its owner."
+    maxAgeMs: 600000          # ignore anything older than 10 minutes
+```
+
+**Files.** A file sent on Telegram or WhatsApp is saved in the agent's workspace under `inbox/<date>/` and its text goes into the turn: plain text, CSV, Markdown and JSON, plus PDF, Word, Excel and PowerPoint through the bundled `@dispach/media-documents`. A WhatsApp file keeps its caption. Over 20 MB the sender is told, and the channel reports `agent.channel.error` `file_too_large`. WhatsApp sends a long reply in parts of at most 4,000 characters.
+
 **WhatsApp: pair a spare number.** The WhatsApp channel uses Baileys, which works by reverse-engineering WhatsApp Web. WhatsApp's terms do not permit that, and a banned number has no appeal path, during development too. `init --whatsapp connected --whatsapp-number <digits>` sets `pairWith`, the account the agent runs as; pairing is an eight-character code typed into the phone under *Linked devices*:
 
 ```bash
@@ -25,6 +38,20 @@ In a group, an agent answers only when it is @mentioned (on WhatsApp, also when 
 ## Schedules
 
 Schedules support cron, interval, and one-shot triggers. Named time zones and daylight-saving transitions are handled by the scheduler. Manifest schedules are declarative; reconciliation restores their configured state after restart.
+
+An `every` schedule takes an optional `start`, its first occurrence; the series is `start` plus whole intervals, and an interval of whole days stays at `start`'s time of day across daylight saving. `jitter: none` fires at the occurrence itself instead of the default offset of up to 15 minutes.
+
+```yaml
+schedules:
+  - id: fortnightly-review
+    kind: every
+    expr: 14d
+    start: "2026-12-14T09:00:00+06:00"
+    timezone: Asia/Dhaka
+    jitter: none
+    task: "Write the fortnightly review."
+    deliver: { channel: tg, to: "123456789" }
+```
 
 Validate a schedule through the CLI or configuration API before relying on it. The same parser runs for validation and execution, so an invalid cron expression cannot pass one path and fail the other.
 
