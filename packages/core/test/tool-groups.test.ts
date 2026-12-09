@@ -431,6 +431,55 @@ describe("a turn's catalogue", () => {
     })
 })
 
+describe("a call opens its set (decision 18.9)", () => {
+    test("tools_load names each set's tools, so the model has something to call", () => {
+        const loader = toolsLoadTool(GROUPS)
+        expect(loader.spec.summary).toContain(
+            "crm (deals, contacts and proposals; tools: crm_list, crm_update)",
+        )
+        expect(loader.spec.summary).toContain("gmail (the person's Gmail; tools: gmail_fetch)")
+    })
+
+    test("a call to a tool in an unloaded set runs in the same step, and the set sticks", async () => {
+        const { runtime, requests, names, ran, send } = await agentWith((step) =>
+            step === 1 ? { call: "gmail_fetch" } : { text: "John said yes." },
+        )
+        const result = await send("what did John say yesterday?")
+        expect(result.text).toBe("John said yes.")
+        // The call was made while the set was closed, and ran — no load step, no repair step.
+        expect(names(requests[0])).toEqual(["projects", "tools_load"])
+        expect(ran).toEqual(["gmail_fetch"])
+        expect(requests.length).toBe(2)
+        // The step after it carries the set's schemas, and so does the next turn.
+        expect(names(requests[1])).toContain("gmail_fetch")
+        await send("ok")
+        expect(names(requests[2])).toContain("gmail_fetch")
+        await runtime.stop()
+    })
+
+    test("a call cannot open a set the turn may not use: it stays a repair", async () => {
+        const { runtime, agent, requests, ran } = await agentWith(
+            (step) => (step === 1 ? { call: "gmail_fetch" } : { text: "I can't." }),
+            undefined,
+            ["gmail_fetch"],
+        )
+        await runtime.conversations.registerParticipant({ id: "user:owner", name: "Owner" })
+        await runtime.conversations.registerParticipant({ id: "user:bob", name: "Bob" })
+        await runtime.conversations.assign({
+            agentId: "grouped",
+            participantId: "user:owner",
+            channelIds: [],
+        })
+        await agent.send("what did John say?", {
+            sessionKey: "api:bob",
+            participant: { id: "user:bob", via: "api" },
+        })
+        expect(ran).toEqual([])
+        expect((requests.at(-1)?.tools ?? []).map((spec) => spec.name)).not.toContain("gmail_fetch")
+        await runtime.stop()
+    })
+})
+
 describe("readsAsMissed", () => {
     test("a reply that has nothing, cannot see or check something, or offers to look", () => {
         // The reply measured on a real silo with Gmail withheld (2026-11-26).

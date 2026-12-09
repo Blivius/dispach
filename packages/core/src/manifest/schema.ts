@@ -658,7 +658,7 @@ export const ToolsSchema = z
          */
         groups: z.record(groupName, ToolGroupSchema).default({}).meta({
             description:
-                "Named sets of pinned tools kept out of the request until a conversation needs them. A keyword in the person's message, or a `tools_load` call, loads a group for the rest of the session. Names are a lowercase letter, then letters, digits, `-` or `_`.",
+                "Named sets of pinned tools kept out of the request until a conversation needs them. A keyword in the person's message, a `tools_load` call, or a call to one of the group's tools loads a group for the rest of the session; that call runs in the same step. Names are a lowercase letter, then letters, digits, `-` or `_`.",
         }),
         local: z
             .array(z.string().min(1))
