@@ -913,6 +913,33 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
         // rest of *this* turn. Biome's linter would rather this were const; it cannot be.
         let tools = viewFor(phase)
 
+        /**
+         * Loads a set into the catalogue from the next step of this turn (decision 18.2), for `tools_load`
+         * and for a call to one of the set's tools (18.9). Returns the slugs that reached the model — the
+         * view in force, since a phase may hide some of the set. None reached: the load is undone, so the
+         * set is not loaded behind a "nothing was loaded" error and `tools_load` still offers it after a
+         * `phase_set` that would let it through.
+         */
+        const loadGroup = (name: string): readonly string[] => {
+            const had = loadedGroups.has(name)
+            const rebuild = (): ToolRuntime | undefined => {
+                baseTools = build()
+                views.clear()
+                return viewFor(phase)
+            }
+            loadedGroups.add(name)
+            const next = rebuild()
+            const group = groups.find((one) => one.name === name)
+            const reached = (group?.tools ?? []).filter((slug) => next?.registry.has(slug) === true)
+            if (reached.length > 0) {
+                tools = next
+                return reached
+            }
+            if (!had) loadedGroups.delete(name)
+            tools = rebuild()
+            return []
+        }
+
         while (steps < input.limits.maxSteps) {
             if (link.signal.aborted) break
 
@@ -1550,6 +1577,28 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                 )
             }
 
+            // Call-to-load (decision 18.9): a call to a tool in a set this turn has not loaded opens the
+            // set and runs in this step, where it used to be refused as a tool that does not exist. The
+            // model knows the name from `tools_load`'s list, so asking it to load first and call second
+            // is a second step of its own for nothing — and a model that stopped after the load left the
+            // person a turn short. `loadGroup` keeps a load only when a tool reached the view in force,
+            // so a set this turn may not use (a non-owner's turn, a phase that hides it) stays closed
+            // and the call is the usual repair. Not when a call is unreadable: nothing in the step runs.
+            if (unreadable.length === 0 && groups.length > 0) {
+                const offered = tools.registry
+                const closed = parsed.intents
+                    .filter((intent) => !offered.has(intent.slug))
+                    .map((intent) => normaliseSlug(intent.slug))
+                for (const group of groups) {
+                    if (
+                        !loadedGroups.has(group.name) &&
+                        group.tools.some((slug) => closed.includes(normaliseSlug(slug)))
+                    ) {
+                        loadGroup(group.name)
+                    }
+                }
+            }
+
             // The catalogue these calls run against, kept: a call in this step may replace `tools`
             // (`phase_set`, `tools_load`, a mid-turn pin), and what a call *was* is a fact about the
             // catalogue that ran it. Read from the new one, the last group's `tools_load` was gone from
@@ -1627,34 +1676,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                               // the next turn would make the backstop a second message from the person.
                               ...(groups.length === 0
                                   ? {}
-                                  : {
-                                        loadToolGroup: async (name: string) => {
-                                            const had = loadedGroups.has(name)
-                                            const rebuild = (): ToolRuntime | undefined => {
-                                                baseTools = build()
-                                                views.clear()
-                                                return viewFor(phase)
-                                            }
-                                            loadedGroups.add(name)
-                                            // The view in force — a phase may hide some of the set —
-                                            // so an empty answer means nothing reached the model.
-                                            const next = rebuild()
-                                            const group = groups.find((one) => one.name === name)
-                                            const reached = (group?.tools ?? []).filter(
-                                                (slug) => next?.registry.has(slug) === true,
-                                            )
-                                            if (reached.length > 0) {
-                                                tools = next
-                                                return reached
-                                            }
-                                            // Nothing reached: undo it, so the set is not loaded behind
-                                            // a "nothing was loaded" error and `tools_load` still offers
-                                            // it after a `phase_set` that would let it through.
-                                            if (!had) loadedGroups.delete(name)
-                                            tools = rebuild()
-                                            return []
-                                        },
-                                    }),
+                                  : { loadToolGroup: async (name: string) => loadGroup(name) }),
                               ...(input.phases === undefined
                                   ? {}
                                   : {

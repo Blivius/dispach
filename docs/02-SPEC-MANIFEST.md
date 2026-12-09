@@ -603,8 +603,11 @@ earlier message with a keyword, a call to one of its tools, or a `tools_load` re
 stored conversation once it has a checkpoint. Only the person's own messages count, never a runtime note.
 So a group loads at most once per conversation, and the cached prefix changes with it once. While a group
 this turn could load is withheld, the catalogue offers `tools_load(group)`, which loads a set from the next
-step of the same turn; every phase's allow list includes it, as it does `phase_set`. A set whose tools the
-turn's allowlist removes entirely (the owner's own tools in a turn that is not the owner's) is not offered.
+step of the same turn; every phase's allow list includes it, as it does `phase_set`. Its description
+lists each withheld set's tool names, and a call to one of them opens the set and runs in the same step
+(decision 18.9) rather than being refused as a tool that does not exist; the step after carries the set's
+schemas, and a call with wrong arguments is the ordinary repair. A set whose tools the
+turn's allowlist removes entirely (the owner's own tools in a turn that is not the owner's) is not offered, and a call cannot open it.
 A reply that says it has nothing, or offers to look, before the turn looked in any set is nudged once to
 load one. A schedule's run, a subagent's handed call, a handoff, a peer ask, a turn an agent sent, a turn
 with an explicit `toolsAllow`, and any turn under a policy that would refuse `tools_load` get every tool.

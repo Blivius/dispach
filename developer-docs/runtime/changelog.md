@@ -4,7 +4,9 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Changed
+
+- A call to a tool in a `tools.groups` set that is not loaded yet now opens the set and runs in the same step, where it was refused as a tool that does not exist. `tools_load`'s description lists each withheld set's tool names so the model can call one directly; a turn that needs a held-back tool no longer spends a step loading it first (decision 18.9).
 
 ## 0.4.2 — 2026-12-08
 

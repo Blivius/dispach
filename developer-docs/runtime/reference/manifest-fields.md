@@ -299,7 +299,7 @@ id: milo
 | `tools.pinned` | `string[]` | `[]` | The provider tools this agent may call, by slug, resolved at load. A slug no provider resolves is a warning and the tool is absent. |
 | `tools.search` | `object` | `{}` | Runtime search over the providers' tool catalogue (not web search). Not available in this release. |
 | `tools.search.enabled` | `boolean` | `false` | Reserved. `true` is refused at load: runtime tool search stays off by design, so pin the tools instead. |
-| `tools.groups` | `map of object` | `{}` | Named sets of pinned tools kept out of the request until a conversation needs them. A keyword in the person's message, or a `tools_load` call, loads a group for the rest of the session. Names are a lowercase letter, then letters, digits, `-` or `_`. |
+| `tools.groups` | `map of object` | `{}` | Named sets of pinned tools kept out of the request until a conversation needs them. A keyword in the person's message, a `tools_load` call, or a call to one of the group's tools loads a group for the rest of the session; that call runs in the same step. Names are a lowercase letter, then letters, digits, `-` or `_`. |
 | `tools.groups.<name>.description` | `string` | required | One line the model reads in `tools_load` while the group is not loaded, saying what the set is for. |
 | `tools.groups.<name>.tools` | `string[]` | required | The group's tools: slugs from `pinned` or `local`. A slug belongs to at most one group. |
 | `tools.groups.<name>.keywords` | `string[]` | `[]` | Words that load the group when the person's message mentions one, matched at the start of a word and ignoring case, so `email` also matches "emails". Empty, the group loads only through `tools_load` or earlier use in the session. |

@@ -18,6 +18,10 @@
  * - **`tools_load` is the backstop, not the mechanism.** Its description names every set that is not
  *   loaded and that this turn could load, so a request the keywords missed ("what did John say
  *   yesterday?") can still reach the mail tools in the same turn, one step later.
+ * - **A call opens its set (decision 18.9).** `tools_load` lists each set's tool names, and a call to
+ *   one of them loads the set and runs in the same step (`runTurnCore`), so the load costs no step of
+ *   its own. The model calls with the arguments it can infer; a wrong one is the ordinary repair, and
+ *   the step after it carries the set's full schemas.
  *
  * Keywords match at the **start** of a word, where knowledge matches whole words. The two want
  * opposite errors: a knowledge entry that activates wrongly displaces a better one under a budget, while
@@ -223,7 +227,11 @@ export function reachableGroups(
  */
 export function toolsLoadTool(notLoaded: readonly ToolGroup[]): Tool {
     const names = notLoaded.map((group) => group.name)
-    const listed = notLoaded.map((group) => `${group.name} (${group.description})`).join("; ")
+    // Each set's tool names, because a call to one opens its set in the same step (decision 18.9): the
+    // names are what make that reachable, at a few tokens a tool against a whole schema each.
+    const listed = notLoaded
+        .map((group) => `${group.name} (${group.description}; tools: ${group.tools.join(", ")})`)
+        .join("; ")
     return {
         spec: {
             slug: TOOLS_LOAD,
@@ -232,9 +240,9 @@ export function toolsLoadTool(notLoaded: readonly ToolGroup[]): Tool {
             // say yesterday?" with Gmail not loaded, the model answered from memory that it had nothing
             // and offered to search, where with every tool loaded it searched. Saying "I have nothing"
             // without looking is the one outcome that is a wrong answer rather than a slower one.
-            summary: `Loads a set of your tools that is not in your list yet. Not loaded: ${listed}. Before telling the person you have nothing, cannot see something or cannot check it, load the set where the answer could be and look.`,
+            summary: `Loads a set of your tools that is not in your list yet. Not loaded: ${listed}. You can also call any tool named here directly, with the arguments it needs: the call opens its set and runs. Before telling the person you have nothing, cannot see something or cannot check it, use the set where the answer could be and look.`,
             whenToUse:
-                "the request needs a tool from one of the sets named here, or asks about something that could be in one of them (a message, a deal, an event) — load that set, then use its tools in your next step of this turn",
+                "the request needs a tool from one of the sets named here and you do not know its arguments, or asks about something that could be in one of them (a message, a deal, an event) — load that set, then use its tools in your next step of this turn",
             whenNotToUse:
                 "the tools you already have can do it, or the person only wants an answer, an opinion or a draft that needs nothing from these sets",
             mutating: false,
