@@ -11,7 +11,7 @@ The catalogue is capped by `tools.budget.max` (default <!-- fact:default:tools.b
 - Pinning more slugs than the cap fails the load with `tool_budget_exceeded`. Only the author can decide what to give up.
 - One pinned slug expanding into many tools at resolution is a runtime fact. The registry trims, holds `tools.budget.reserveWrite` (default <!-- fact:default:tools.budget.reserveWrite -->6<!-- /fact -->) slots for mutating tools so a large read surface cannot starve the writes, keeps manifest order as priority order, and reports what it dropped as `tool_budget_trimmed`.
 
-Tool groups (`tools.groups`) do not change this. Every grouped slug is still pinned; a group only decides when its tools are in the request. The harness loads a group when the person's message mentions one of its keywords, keeps it for the rest of the session, and the model can load one itself with `tools_load`.
+Tool groups (`tools.groups`) do not change this. Every grouped slug is still pinned; a group only decides when its tools are in the request. The harness loads a group when the person's message mentions one of its keywords, keeps it for the rest of the session, and the model can load one itself with `tools_load`. `tools_load` lists each withheld group's tool names, and a call to one of them opens its group and runs in the same step, so reaching a held-back tool costs no extra step.
 
 ## Providers
 
