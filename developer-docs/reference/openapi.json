@@ -3119,6 +3119,97 @@
                 }
             }
         },
+        "/v1/auth/openai": {
+            "get": {
+                "summary": "Whether Sign in with ChatGPT is offered here, and which accounts are signed in. The same as GET /v1/auth/chatgpt, its older name.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "available": {
+                                            "type": "boolean"
+                                        },
+                                        "accounts": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "account": {
+                                                        "type": "string"
+                                                    },
+                                                    "active": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "plan": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "signedInAt": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "account",
+                                                    "active",
+                                                    "plan",
+                                                    "signedInAt"
+                                                ]
+                                            }
+                                        },
+                                        "manageUrl": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "available",
+                                        "accounts",
+                                        "manageUrl"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/auth/chatgpt": {
             "get": {
                 "summary": "Whether Sign in with ChatGPT is offered here, and which accounts are signed in.",
@@ -3210,6 +3301,76 @@
                 }
             }
         },
+        "/v1/auth/openai/login": {
+            "post": {
+                "summary": "Start a ChatGPT sign-in: the URL to open. OpenAI sends the browser back to /auth/callback. The same as POST /v1/auth/chatgpt/login.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "url": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "url"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the server is not bound to loopback; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host did not offer the sign-in file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/auth/chatgpt/login": {
             "post": {
                 "summary": "Start a ChatGPT sign-in: the URL to open. OpenAI sends the browser back to /auth/callback.",
@@ -3232,6 +3393,80 @@
                                     },
                                     "required": [
                                         "url"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the server is not bound to loopback; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host did not offer the sign-in file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openai/logout": {
+            "post": {
+                "summary": "Revoke and forget the active ChatGPT account; a saved OpenAI API key stays. The same as POST /v1/auth/chatgpt/logout.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "signedOut": {
+                                            "type": "boolean"
+                                        },
+                                        "revoked": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "signedOut",
+                                        "revoked"
                                     ]
                                 }
                             }
@@ -3348,6 +3583,528 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/Error"
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openrouter": {
+            "get": {
+                "summary": "Whether the OpenRouter sign-in is offered here, and whether a key it made is saved.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "available": {
+                                            "type": "boolean"
+                                        },
+                                        "saved": {
+                                            "type": "boolean"
+                                        },
+                                        "keyEnding": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "available",
+                                        "saved"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openrouter/login": {
+            "post": {
+                "summary": "Start an OpenRouter sign-in: the URL to open. OpenRouter creates a key on the person's account and sends the browser back to /auth/openrouter/callback, which saves it.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "url": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "url"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the server is not bound to loopback; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host offered no OpenRouter sign-in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openrouter/logout": {
+            "post": {
+                "summary": "Forget the saved OpenRouter key. It still exists on OpenRouter until revoked there.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "signedOut": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "signedOut"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the server is not bound to loopback; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host offered no OpenRouter sign-in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/providers": {
+            "get": {
+                "summary": "Every model provider an agent can use: models.dev's catalogue plus local servers, with the endpoint, the key variable and any sign-in.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "providers"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "providers": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    },
+                                                    "group": {
+                                                        "type": "string"
+                                                    },
+                                                    "transport": {
+                                                        "type": "string"
+                                                    },
+                                                    "baseUrl": {
+                                                        "type": "string"
+                                                    },
+                                                    "keyEnv": {
+                                                        "type": "string"
+                                                    },
+                                                    "keyless": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "signIn": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "openai",
+                                                            "openrouter"
+                                                        ]
+                                                    },
+                                                    "doc": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "name",
+                                                    "group",
+                                                    "transport",
+                                                    "baseUrl",
+                                                    "keyless"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "providers"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host serves no catalogue",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/providers/{id}/models": {
+            "post": {
+                "summary": "List a provider's models live, with a key from the body, a saved credential or the environment. A refused key or an unreachable endpoint is a 200 with ok: false and a hint.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "providers"
+                ],
+                "x-capability": "admin",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "description": "The agent's id, as in its manifest.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "ok": {
+                                                    "type": "boolean",
+                                                    "const": true
+                                                },
+                                                "models": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id"
+                                                        ]
+                                                    }
+                                                },
+                                                "hidden": {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                }
+                                            },
+                                            "required": [
+                                                "ok",
+                                                "models",
+                                                "hidden"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "ok": {
+                                                    "type": "boolean",
+                                                    "const": false
+                                                },
+                                                "kind": {
+                                                    "type": "string"
+                                                },
+                                                "reason": {
+                                                    "type": "string"
+                                                },
+                                                "hint": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "ok",
+                                                "kind",
+                                                "reason",
+                                                "hint"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The body is not JSON, is over the size limit, or fails its schema: request_body_invalid, or the failing field's own code.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "no provider has this id",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host serves no catalogue",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "baseUrl": {
+                                        "code": "provider_base_url_invalid",
+                                        "hint": "An http(s) URL ending at the version segment, e.g. https://openrouter.ai/api/v1. Omit it for the catalogue's own.",
+                                        "description": "The endpoint to list, when it differs from the catalogue's.",
+                                        "type": "string",
+                                        "format": "uri"
+                                    },
+                                    "apiKey": {
+                                        "code": "provider_api_key_invalid",
+                                        "hint": "The key itself, to try before saving it. Omit it to use a saved credential or the variable the catalogue names.",
+                                        "description": "A key to list with, used for this one request and never stored. Send it only over loopback or TLS.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "credential": {
+                                        "code": "provider_credential_invalid",
+                                        "hint": "A saved credential's name, as `auth list` prints it: openrouter, or openrouter@work.",
+                                        "description": "A key saved on this machine with `auth add`, by name.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "region": {
+                                        "code": "provider_region_invalid",
+                                        "hint": "An AWS region such as eu-west-2. Bedrock only.",
+                                        "description": "Bedrock: the region to list.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "profile": {
+                                        "code": "provider_profile_invalid",
+                                        "hint": "A named AWS profile. Bedrock only.",
+                                        "description": "Bedrock: a named AWS profile; absent, the default credential chain.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    }
+                                }
+                            },
+                            "example": {
+                                "credential": "openrouter"
                             }
                         }
                     }

@@ -34,7 +34,7 @@ export function ChatGPTPlanCard(props: {
                     <p className="muted">
                         Let your own agents use your ChatGPT plan for OpenAI models: set a role's{" "}
                         <code>api: openai-responses</code> and{" "}
-                        <code>options: {"{ auth: chatgpt }"}</code>. Only your own turns on this
+                        <code>options: {"{ auth: openai }"}</code>. Only your own turns on this
                         machine use it.
                     </p>
                     <button type="button" disabled={props.busy} onClick={props.onSignIn}>

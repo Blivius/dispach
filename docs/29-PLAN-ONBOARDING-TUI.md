@@ -5,8 +5,8 @@ reasoning. This file sets the order and the bar. Each phase gets one GitHub issu
 
 | Phase | What | Status |
 | --- | --- | --- |
-| 40 | Provider foundation: catalogue from models.dev, live model listing, local detection, a verify call | built, 2026-12-11; three live checks wait on keys |
-| 41 | Credentials and `auth`: `packages/auth` on `oauth4webapi`, the machine store, the chatgpt → openai rename, Bedrock | planned |
+| 40 | Provider foundation: catalogue from models.dev, live model listing, local detection, a verify call | built, 2026-12-11; live on every provider but llama-server |
+| 41 | Credentials and `auth`: the machine store, OpenAI and OpenRouter sign-ins, the chatgpt → openai rename, Bedrock API keys | built, 2026-12-11; live sign-ins pending (Moeen's browser) |
 | 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | planned |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | planned |
 | 44 | The TUI overhaul on Ink 8 | planned |
@@ -78,19 +78,19 @@ wizard does, so today neither is in `dist` at all (checked by grep), and a lazy-
 ## Phase 41 — credentials and `auth`
 
 **Deliverables.**
-- `packages/auth`, built on `oauth4webapi`. It holds the store (`<stateDir>/credentials/<provider>[@label].json`, mode 0600,
-  atomic, locked on refresh) and three sign-ins: OpenAI (ported), OpenRouter and Hugging Face. Core keeps only the
-  `PlanCredentials` interface it is already handed.
+- The store (`<stateDir>/credentials/<provider>[@label].json`, mode 0600, atomic, locked) and two sign-ins: OpenAI (the
+  existing flow, unchanged in core) and OpenRouter (in the CLI). Hugging Face is key-only, and there is no `packages/auth`
+  and no `oauth4webapi` (21.17). One OpenAI file holds the sign-in and a key (21.18).
 - The manifest gets `credential:` on a model role, and `options.auth: openai` with `chatgpt` as an alias.
-- `auth list`; `auth <provider> login|logout|status` with `--device` and `--label`; `auth add <provider>` for keys (prompt or
-  stdin, never argv); `auth bedrock`; `auth openai status` lists the plan's models.
+- `auth list`; `auth <provider> login|logout|status` with `--device` and `--label`; `auth add <provider>` for keys (a hidden
+  prompt only: never argv, never a pipe); `auth bedrock`; `auth openai status` lists the plan's models.
 - The `/v1/auth/:provider*`, `GET /v1/providers` and `POST /v1/providers/:id/models` routes. Every `chatgpt` name stays as an
   alias.
 
 **Non-goals.** Copilot, xAI, MiniMax, Kimi, Meta (21.3); a keychain (21.5); any wizard change (42).
 
 **Acceptance.**
-- The existing ChatGPT-plan tests pass, unchanged, against the port.
+- The existing ChatGPT-plan tests pass, unchanged.
 - OpenAI login works in a browser and through a device code or pasted redirect, over SSH into the container.
 - OpenRouter PKCE creates a key.
 - `auth chatgpt status` and the old routes still answer.

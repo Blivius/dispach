@@ -86,6 +86,11 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "credential": {
+                      "description": "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$"
+                    },
                     "temperature": {
                       "description": "Sampling temperature, passed through to the endpoint.",
                       "type": "number",
@@ -333,6 +338,11 @@
                             "description": "The NAME of the environment variable holding the API key, never the key itself. Omit it for an endpoint that needs no key; a named variable that is unset fails the load.",
                             "type": "string",
                             "minLength": 1
+                          },
+                          "credential": {
+                            "description": "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$"
                           },
                           "temperature": {
                             "description": "Sampling temperature, passed through to the endpoint.",
@@ -611,6 +621,11 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "credential": {
+                      "description": "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$"
+                    },
                     "temperature": {
                       "description": "Sampling temperature, passed through to the endpoint.",
                       "type": "number",
@@ -858,6 +873,11 @@
                             "description": "The NAME of the environment variable holding the API key, never the key itself. Omit it for an endpoint that needs no key; a named variable that is unset fails the load.",
                             "type": "string",
                             "minLength": 1
+                          },
+                          "credential": {
+                            "description": "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$"
                           },
                           "temperature": {
                             "description": "Sampling temperature, passed through to the endpoint.",
@@ -1135,6 +1155,11 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "credential": {
+                      "description": "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$"
+                    },
                     "temperature": {
                       "description": "Sampling temperature, passed through to the endpoint.",
                       "type": "number",
@@ -1382,6 +1407,11 @@
                             "description": "The NAME of the environment variable holding the API key, never the key itself. Omit it for an endpoint that needs no key; a named variable that is unset fails the load.",
                             "type": "string",
                             "minLength": 1
+                          },
+                          "credential": {
+                            "description": "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$"
                           },
                           "temperature": {
                             "description": "Sampling temperature, passed through to the endpoint.",
@@ -1659,6 +1689,11 @@
                 "type": "string",
                 "minLength": 1
               },
+              "credential": {
+                "description": "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$"
+              },
               "temperature": {
                 "description": "Sampling temperature, passed through to the endpoint.",
                 "type": "number",
@@ -1906,6 +1941,11 @@
                       "description": "The NAME of the environment variable holding the API key, never the key itself. Omit it for an endpoint that needs no key; a named variable that is unset fails the load.",
                       "type": "string",
                       "minLength": 1
+                    },
+                    "credential": {
+                      "description": "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$"
                     },
                     "temperature": {
                       "description": "Sampling temperature, passed through to the endpoint.",

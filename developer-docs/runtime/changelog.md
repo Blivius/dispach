@@ -4,7 +4,17 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- `auth` saves API keys once per machine: `auth add <provider>` (a hidden prompt, checked against the provider), `auth list`, `auth remove`. A model role uses one with `credential: <provider>[@label]` instead of `apiKeyEnv`.
+- `auth openrouter login` creates an OpenRouter key on your account through its sign-in, with a paste mode for SSH and containers.
+- `auth bedrock` checks the AWS chain or a profile in a region; `auth bedrock --api-key` saves a Bedrock API key, which `bedrock-converse` then uses instead of the chain.
+- `auth openai status` lists the models your ChatGPT plan can use.
+- `GET /v1/providers`, `POST /v1/providers/:id/models` and `/v1/auth/openrouter*` for onboarding from the console. The client gains `providers()`, `providerModels()` and `openrouter*()`.
+
+### Changed
+
+- Sign in with ChatGPT is `auth openai`, `options.auth: openai`, `/v1/auth/openai*` and the client's `openai*()` methods. Every `chatgpt` name still works, and an existing `credentials/chatgpt.json` stays where it is.
 
 ## 0.4.3 — 2026-12-09
 

@@ -45,12 +45,35 @@ model:
 
 Keep the secret in the named environment variable. A literal key in the manifest fails validation.
 
-### Your ChatGPT plan instead of a key
+### A key saved once for every agent
 
-Sign in once, then point a role at OpenAI's Responses API with `auth: chatgpt`:
+`auth add` asks for a key at a hidden prompt, checks it against the provider, and saves it on this
+machine. A role then names it with `credential` instead of `apiKeyEnv`:
 
 ```sh
-dispach auth chatgpt login
+dispach auth add openrouter           # or: dispach auth openrouter login, which creates one
+dispach auth list
+```
+
+```yaml
+model:
+  main:
+    id: deepseek/deepseek-v4-flash
+    baseUrl: https://openrouter.ai/api/v1
+    credential: openrouter
+```
+
+`--label work` saves a second key for the same provider as `openrouter@work`. The manifest holds the
+name only; the key lives in `~/.dispach/credentials/`, mode 0600. A role cannot set both `credential`
+and `apiKeyEnv`. On Bedrock, `auth bedrock --api-key` saves a Bedrock API key, and a role naming it
+uses that key instead of the AWS credential chain.
+
+### Your ChatGPT plan instead of a key
+
+Sign in once, then point a role at OpenAI's Responses API with `auth: openai`:
+
+```sh
+dispach auth openai login             # --device over SSH or in a container
 ```
 
 ```yaml
@@ -58,7 +81,7 @@ model:
   main:
     id: gpt-6.1-sol
     api: openai-responses
-    options: { auth: chatgpt }
+    options: { auth: openai }
     fallbacks:
       - id: gpt-6.1-sol
         api: openai-responses
@@ -67,7 +90,8 @@ model:
 
 The plan pays only for your own turns on this machine: `run`, or `serve` bound to `127.0.0.1`. A
 channel peer's turn, a public server, or a plan at its usage limit moves to `fallbacks`, so add one
-on a key if the agent must keep answering. `temperature` and `topP` are not sent on the plan. Claude
+on a key if the agent must keep answering. `auth openai status` lists the models the plan can use.
+`auth: chatgpt` and `auth chatgpt …` are the older names and still work. `temperature` and `topP` are not sent on the plan. Claude
 and Gemini subscriptions may not be used by other apps, so those models use API keys.
 
 The model's tool dialect is explicit configuration. The schema default is `nlt`, but `init` writes `native` where the capability registry knows the model calls tools natively, and `nlt` otherwise. Use `native` for those models: on the multi-turn harness benchmark it tied or beat `nlt` on all 14 models measured both ways. Dispach does not change dialect when the model ID changes.

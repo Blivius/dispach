@@ -104,6 +104,15 @@ and WebSocket surfaces can return:
 | `provisioning_not_supported` | 501 | This server was built with no provisioner: an embedder over its own agent store. The container has one. |
 | `chatgpt_plan_not_local` | 403 | A `/v1/auth/chatgpt` route on a server not bound to loopback. A ChatGPT plan pays for one person's own turns on their own machine (decision 18.3). |
 | `chatgpt_plan_not_supported` | 501 | A `/v1/auth/chatgpt` route on a server whose host offered no sign-in file: an embedder's handler. |
+| `sign_in_not_local` | 403 | A `/v1/auth/openrouter` route on a server not bound to loopback. OpenRouter returns the browser to localhost, which is this machine only on a loopback bind. |
+| `sign_in_not_supported` | 501 | A `/v1/auth/openrouter` route on a server whose host offered no OpenRouter sign-in: an embedder's handler. |
+| `providers_not_supported` | 501 | `/v1/providers` on a server whose host serves no provider catalogue: an embedder's handler. |
+| `provider_not_found` | 404 | `POST /v1/providers/:id/models` named no provider in the catalogue. |
+| `provider_base_url_invalid` | 400 | `baseUrl` in a model-listing body is not a URL. |
+| `provider_api_key_invalid` | 400 | `apiKey` in a model-listing body is empty or not a string. |
+| `provider_credential_invalid` | 400 | `credential` in a model-listing body is empty or not a string. |
+| `provider_region_invalid` | 400 | `region` in a model-listing body is empty or not a string. |
+| `provider_profile_invalid` | 400 | `profile` in a model-listing body is empty or not a string. |
 | `provisioning_not_local` | 403 | `POST /v1/agents` with neither a loopback bind nor a credential carrying `admin`. What is refused is a filesystem write on a server that required **no** credential and is reachable from the network. The bind-only version of this refused the safer case, since a token-less loopback server was allowed while an authenticated public one was not. |
 | `request_body_invalid` | 400 | A body failed its schema and the failing field declared no code of its own. Carries the field. |
 | `agent_stop_invalid` | 400 | `stop` was sent a `reason` that is not a string. |
@@ -369,15 +378,39 @@ GET  /v1/backup?include=env,git,home
 GET  /v1/openapi.json    → the generated OpenAPI 3.1 document
 GET  /docs               → a browser reference over it
 
-GET  /v1/auth/chatgpt          → { available, accounts[{ account, active, plan, signedInAt }], manageUrl }
-POST /v1/auth/chatgpt/login    → { url }   open it; OpenAI returns the browser to GET /auth/callback
-POST /v1/auth/chatgpt/logout   → { signedOut, revoked }
+GET  /v1/auth/openai           → { available, accounts[{ account, active, plan, signedInAt }], manageUrl }
+POST /v1/auth/openai/login     → { url }   open it; OpenAI returns the browser to GET /auth/callback
+POST /v1/auth/openai/logout    → { signedOut, revoked }   a saved OpenAI API key stays
+GET  /v1/auth/chatgpt          → the same as /v1/auth/openai: its name before decision 21.7, kept
+POST /v1/auth/chatgpt/login    → the same as /v1/auth/openai/login
+POST /v1/auth/chatgpt/logout   → the same as /v1/auth/openai/logout
 GET  /auth/callback            → an HTML page: OpenAI returns the browser here. Open (a redirect
                                  carries no header); completes only the sign-in this server started,
                                  matched on that attempt's state
                                  Sign in with ChatGPT (decision 18.3): loopback binds only (403
                                  chatgpt_plan_not_local), and only where the host offered the sign-in
                                  file (501 chatgpt_plan_not_supported)
+
+GET  /v1/auth/openrouter          → { available, saved, keyEnding? }
+POST /v1/auth/openrouter/login    → { url }   OpenRouter creates a key on the person's account and
+                                    returns the browser to GET /auth/openrouter/callback
+POST /v1/auth/openrouter/logout   → { signedOut }   forgets the saved key; it still exists on OpenRouter
+GET  /auth/openrouter/callback    → an HTML page; saves the key as the credential `openrouter`.
+                                    Open, and completes only the sign-in this server started
+                                    Loopback binds only (403 sign_in_not_local), and only where the host
+                                    offered it (501 sign_in_not_supported), decision 21.3
+
+GET  /v1/providers                → { providers: [{ id, name, group, transport, baseUrl, keyEnv?,
+                                     keyless, signIn?, doc? }] }   (admin) models.dev's
+                                    catalogue plus local servers (decision 21.2). 501
+                                    providers_not_supported where the host serves none
+POST /v1/providers/:id/models       { baseUrl?, apiKey?, credential?, region?, profile? }
+                                  → { ok: true, models: [{ id, … }], hidden }
+                                  | { ok: false, kind, reason, hint }   a refused key or an unreachable
+                                    endpoint is an answer, not an error. 404 provider_not_found
+                                    A saved or ambient key is sent only to the catalogue's own
+                                    endpoint: with another baseUrl, only `apiKey` is used, and a
+                                    `credential` is refused
 
 GET  /v1/provision       → { available, local, allowed, steps[] }
 POST /v1/agents            { answers: {step: value, …} }
@@ -1164,6 +1197,15 @@ here that the server does not register, or a registered route missing from here,
 | `GET /v1/auth/chatgpt` | `admin` |
 | `POST /v1/auth/chatgpt/login` | `admin` |
 | `POST /v1/auth/chatgpt/logout` | `admin` |
+| `GET /v1/auth/openai` | `admin` |
+| `POST /v1/auth/openai/login` | `admin` |
+| `POST /v1/auth/openai/logout` | `admin` |
+| `GET /v1/auth/openrouter` | `admin` |
+| `POST /v1/auth/openrouter/login` | `admin` |
+| `POST /v1/auth/openrouter/logout` | `admin` |
+| `GET /auth/openrouter/callback` | `open` |
+| `GET /v1/providers` | `admin` |
+| `POST /v1/providers/:id/models` | `admin` |
 | `POST /v1/agents/:id/reload` | `admin` |
 | `POST /v1/agents/:id/tools/refresh` | `admin` |
 | `GET /v1/agents/:id/vars` | `admin` |

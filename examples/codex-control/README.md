@@ -21,7 +21,7 @@ Run it on your own machine: Codex needs your repos and your Codex sign-in, and t
 only for the owner's own turns on a loopback host (decision 18.3).
 
 1. **Codex.** Install the `codex` CLI and sign in once by running `codex`.
-2. **Your plan.** Run `dispach auth chatgpt login`. ChatGPT's settings then list the agent under
+2. **Your plan.** Run `dispach auth openai login`. ChatGPT's settings then list the agent under
    Connected App Limits.
 3. **A bot.** Create one with @BotFather and copy `.env.example` to `.env`. Fill in
    `TELEGRAM_BOT_TOKEN`, a long random `API_TOKEN`, and `FALLBACK_API_KEY`.
