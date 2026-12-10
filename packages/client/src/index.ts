@@ -876,6 +876,31 @@ export interface ChatGPTPlanLike {
     readonly manageUrl: string
 }
 
+/** One provider, as `GET /v1/providers` serves it (decision 21.2). */
+export interface ProviderLike {
+    readonly id: string
+    readonly name: string
+    readonly group: string
+    readonly transport: string
+    /** Empty when the person supplies the endpoint (Azure, a custom server). */
+    readonly baseUrl: string
+    readonly keyEnv?: string
+    readonly keyless: boolean
+    /** The sign-in this server offers for it. */
+    readonly signIn?: "openai" | "openrouter"
+    readonly doc?: string
+}
+
+/** A live listing, `POST /v1/providers/:id/models`. A refused key is an answer here, not a thrown error. */
+export type ModelListingLike =
+    | {
+          readonly ok: true
+          readonly models: readonly ({ readonly id: string } & Record<string, unknown>)[]
+          /** How many the provider listed that cannot be an agent's model. */
+          readonly hidden: number
+      }
+    | { readonly ok: false; readonly kind: string; readonly reason: string; readonly hint: string }
+
 /**
  * One provisioning question, as `GET /v1/provision` serves it.
  *
@@ -1193,11 +1218,40 @@ export interface DispachClient {
      */
     provision(): Promise<ProvisionOfferLike>
     /** Sign in with ChatGPT (decision 18.3): offered only by a loopback host the CLI started. */
-    chatgptPlan(): Promise<ChatGPTPlanLike>
+    openaiPlan(): Promise<ChatGPTPlanLike>
     /** Start a ChatGPT sign-in; open the returned URL. OpenAI returns the browser to this server. */
+    openaiSignIn(): Promise<{ readonly url: string }>
+    /** Revoke and forget the active ChatGPT account. A saved OpenAI API key stays. */
+    openaiSignOut(): Promise<{ readonly signedOut: boolean; readonly revoked: boolean }>
+    /** @deprecated `openaiPlan`, under its name before decision 21.7. Same route, same answer. */
+    chatgptPlan(): Promise<ChatGPTPlanLike>
+    /** @deprecated `openaiSignIn`. */
     chatgptSignIn(): Promise<{ readonly url: string }>
-    /** Revoke and forget the active ChatGPT account. */
+    /** @deprecated `openaiSignOut`. */
     chatgptSignOut(): Promise<{ readonly signedOut: boolean; readonly revoked: boolean }>
+    /** Whether this server offers the OpenRouter sign-in, and whether a key it made is saved. */
+    openrouterStatus(): Promise<{
+        readonly available: boolean
+        readonly saved: boolean
+        readonly keyEnding?: string
+    }>
+    /** Start an OpenRouter sign-in, which creates a key on the person's account; open the returned URL. */
+    openrouterSignIn(): Promise<{ readonly url: string }>
+    /** Forget the saved OpenRouter key. It still exists on OpenRouter until revoked there. */
+    openrouterSignOut(): Promise<{ readonly signedOut: boolean }>
+    /** Every provider an agent can use, for onboarding. */
+    providers(): Promise<{ readonly providers: readonly ProviderLike[] }>
+    /** List a provider's models live; `apiKey` is used for this request only and never stored. */
+    providerModels(
+        id: string,
+        request?: {
+            readonly baseUrl?: string
+            readonly apiKey?: string
+            readonly credential?: string
+            readonly region?: string
+            readonly profile?: string
+        },
+    ): Promise<ModelListingLike>
     /**
      * Create an agent and adopt it into this host.
      *
@@ -1833,6 +1887,28 @@ export function createClient(options: ClientOptions): DispachClient {
         },
 
         provision: () => json<ProvisionOfferLike>("GET", "/v1/provision"),
+        openaiPlan: () => json<ChatGPTPlanLike>("GET", "/v1/auth/openai"),
+        openaiSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/openai/login"),
+        openaiSignOut: () =>
+            json<{ readonly signedOut: boolean; readonly revoked: boolean }>(
+                "POST",
+                "/v1/auth/openai/logout",
+            ),
+        openrouterStatus: () =>
+            json<{
+                readonly available: boolean
+                readonly saved: boolean
+                readonly keyEnding?: string
+            }>("GET", "/v1/auth/openrouter"),
+        openrouterSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/openrouter/login"),
+        openrouterSignOut: () =>
+            json<{ readonly signedOut: boolean }>("POST", "/v1/auth/openrouter/logout"),
+        providers: () =>
+            json<{ readonly providers: readonly ProviderLike[] }>("GET", "/v1/providers"),
+        providerModels: (id, request = {}) =>
+            json<ModelListingLike>("POST", `/v1/providers/${encodeURIComponent(id)}/models`, {
+                body: request,
+            }),
         chatgptPlan: () => json<ChatGPTPlanLike>("GET", "/v1/auth/chatgpt"),
         chatgptSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/chatgpt/login"),
         chatgptSignOut: () =>

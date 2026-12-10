@@ -18,6 +18,7 @@ import {
     type ApprovalRegistry,
     createApprovalRegistry,
     createHandler,
+    type ProvidersOption,
     type Provisioner,
     type SecretAdmin,
 } from "@dispach/server"
@@ -108,6 +109,8 @@ async function harness(
         secrets?: SecretAdmin
         /** The model endpoint itself, for a turn that must fail. Overrides `reply`. */
         modelFetch?: typeof fetch
+        /** The provider routes' host half, with a loopback bind. */
+        providers?: ProvidersOption
     } = {},
 ) {
     const dir = mkdtempSync(join(tmpdir(), "client-test-"))
@@ -132,6 +135,9 @@ async function harness(
             ? {}
             : { provision: options.provision, origin: { host: "127.0.0.1" } }),
         ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
+        ...(options.providers === undefined
+            ? {}
+            : { providers: options.providers, origin: { host: "127.0.0.1" } }),
     })
 
     /**
@@ -1213,5 +1219,32 @@ describe("an error that stands for several", () => {
         expect(error.message).toBe(
             "Manifest failed 2 validation rules.\n  - model.main.baseUrl: first is wrong\n  - second is wrong\n  hint: Each failure below names its field path and its fix.",
         )
+    })
+})
+
+describe("onboarding routes", () => {
+    test("providerModels sends its body to the provider named, and openaiPlan reaches the renamed route", async () => {
+        const asked: unknown[] = []
+        const { client, runtime } = await harness({
+            providers: {
+                list: async () => [],
+                models: async (id, request) => {
+                    asked.push({ id, ...request })
+                    return { ok: false, kind: "unauthorized", reason: "no", hint: "a key" }
+                },
+            },
+        })
+        expect(await client.providerModels("open router", { region: "eu-west-2" })).toEqual({
+            ok: false,
+            kind: "unauthorized",
+            reason: "no",
+            hint: "a key",
+        })
+        expect(asked).toEqual([{ id: "open router", region: "eu-west-2" }])
+        expect(await client.providers()).toEqual({ providers: [] })
+        // No sign-in file offered: the renamed route answers exactly as the old one does.
+        expect((await client.openaiPlan()).available).toBe(false)
+        expect((await client.chatgptPlan()).available).toBe(false)
+        await runtime.stop()
     })
 })
