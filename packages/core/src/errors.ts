@@ -331,9 +331,13 @@ export function modelHttpError(
         hint:
             status === 401 || status === 403
                 ? "Check the API key named by model.main.apiKeyEnv, and that baseUrl points at the right provider."
-                : status === 404
-                  ? "baseUrl must end at the version segment, e.g. https://api.example.com/v1 — the runtime appends /chat/completions itself."
-                  : "Retried on 429 and 5xx already. If this persists, the endpoint is genuinely unavailable or the model id is not served there.",
+                : status === 404 && /\bmodel/i.test(body)
+                  ? // The path was right and the id was not: Ollama says "model 'x' not found", OpenAI
+                    // "The model `x` does not exist". Blaming the URL there sent people to fix a correct one.
+                    "The endpoint does not serve this model id. Check the spelling against the provider's model list (an Ollama model needs `ollama pull` first)."
+                  : status === 404
+                    ? "baseUrl must end at the version segment, e.g. https://api.example.com/v1 — the runtime appends /chat/completions itself."
+                    : "Retried on 429 and 5xx already. If this persists, the endpoint is genuinely unavailable or the model id is not served there.",
     })
 }
 
