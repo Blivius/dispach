@@ -10,7 +10,7 @@
  * which assumes a value that does not change. These tokens rotate: every refresh returns a new refresh
  * token and the old one stops working. So they live in one file in the sandbox at 0600, written
  * atomically, and every refresh holds a lock — two processes racing a rotating token would sign the
- * person out. The manifest names the mechanism (`options.auth: chatgpt`) and never holds a value.
+ * person out. The manifest names the mechanism (`options.auth: openai`, formerly `chatgpt`) and never holds a value.
  *
  * Core reads and writes the file but never chooses its path, and never touches the network before a
  * model call: the CLI and the server pass the path, and only the first call reads it.
@@ -75,6 +75,13 @@ export interface PlanAccount {
 }
 
 export interface PlanCredentialFile {
+    /**
+     * An OpenAI API key saved beside the sign-in (`auth add openai`, decision 21.5). The plan's code
+     * never reads it; every writer here spreads the file so that none of them drops it.
+     */
+    readonly key?: string
+    readonly keyEnv?: string
+    readonly keySavedAt?: string
     /** `urn:uuid:…`, generated once per sandbox and never derived from anything about the person. */
     readonly hostId: string
     /** The `sub` calls use when a role names no account. */
@@ -105,12 +112,16 @@ export function readPlanFile(path: string): PlanCredentialFile | undefined {
 }
 
 /** Atomic and private: a reader never sees half a file, and nobody else can read a whole one. */
-export function writePlanFile(path: string, file: PlanCredentialFile): void {
+export function writePrivateJson(path: string, value: unknown): void {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     const temporary = `${path}.${process.pid}.tmp`
-    writeFileSync(temporary, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 })
+    writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 })
     chmodSync(temporary, 0o600)
     renameSync(temporary, path)
+}
+
+export function writePlanFile(path: string, file: PlanCredentialFile): void {
+    writePrivateJson(path, file)
 }
 
 /** The file, created with its host id when absent. The host id must exist before the first sign-in. */
@@ -143,8 +154,8 @@ export async function withPlanLock<T>(path: string, work: () => Promise<T>): Pro
             if (Date.now() > deadline)
                 throw new ConfigError({
                     code: "plan_credentials_locked",
-                    message: `The ChatGPT sign-in file is locked by another process (${lock}).`,
-                    hint: "Another process is refreshing the sign-in. If none is running, delete the .lock file beside it.",
+                    message: `The credential file is locked by another process (${lock}).`,
+                    hint: "Another process is refreshing a sign-in or saving a key. If none is running, delete the .lock file beside it.",
                 })
             await new Promise((resolve) => setTimeout(resolve, 100))
         }
@@ -228,7 +239,7 @@ async function tokenRequest(
             status: response.status,
             code: "plan_token_refused",
             message: `OpenAI's sign-in refused the token request (${response.status}): ${text.slice(0, 300)}`,
-            hint: `Sign in again with \`${BRAND.slug} auth chatgpt login\`. If it keeps failing, OpenAI's sign-in may be unavailable for this account.`,
+            hint: `Sign in again with \`${BRAND.slug} auth openai login\`. If it keeps failing, OpenAI's sign-in may be unavailable for this account.`,
             ...(oauthError(text) === undefined ? {} : { detail: oauthError(text) as string }),
         })
     }
@@ -292,7 +303,7 @@ export async function verifyIdToken(
         new ConfigError({
             code: "plan_id_token_invalid",
             message: `The ChatGPT sign-in returned an ID token that did not verify: ${why}.`,
-            hint: `Sign in again with \`${BRAND.slug} auth chatgpt login\`. Nothing was saved.`,
+            hint: `Sign in again with \`${BRAND.slug} auth openai login\`. Nothing was saved.`,
         })
     const [head, body, signature] = idToken.split(".")
     if (head === undefined || body === undefined || signature === undefined)
@@ -339,7 +350,7 @@ export function accountFrom(
             code: "plan_refresh_token_missing",
             message:
                 "The ChatGPT sign-in returned no refresh token, so it would stop working within an hour.",
-            hint: `Sign in again with \`${BRAND.slug} auth chatgpt login\` and allow offline access.`,
+            hint: `Sign in again with \`${BRAND.slug} auth openai login\` and allow offline access.`,
         })
     return {
         sub: String(claims.sub),
@@ -382,7 +393,7 @@ export function planCredentials(
     path: string,
     fetch: FetchLike = globalThis.fetch,
 ): PlanCredentials {
-    const signIn = `\`${BRAND.slug} auth chatgpt login\``
+    const signIn = `\`${BRAND.slug} auth openai login\``
     const pick = (file: PlanCredentialFile | undefined, wanted?: string): PlanAccount => {
         const accounts = Object.values(file?.accounts ?? {})
         const account =
@@ -607,19 +618,21 @@ export async function signOutPlan(
     if (account === undefined) return undefined
     const revoked = await revokePlanAccount(account, fetch)
     await withPlanLock(path, async () => {
-        const file = planFile(path)
+        // Spread, not rebuilt: the file may also hold an API key (`auth add openai`, decision 21.5),
+        // and signing out of the plan must not forget it.
+        const { active, ...file } = planFile(path)
         const { [sub]: _gone, ...rest } = file.accounts
         const remaining = Object.keys(rest)
         writePlanFile(path, {
-            hostId: file.hostId,
+            ...file,
             accounts: rest,
-            ...(file.active === sub
+            ...(active === sub
                 ? remaining[0] === undefined
                     ? {}
                     : { active: remaining[0] }
-                : file.active === undefined
+                : active === undefined
                   ? {}
-                  : { active: file.active }),
+                  : { active }),
         })
     })
     return revoked

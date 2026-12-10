@@ -190,6 +190,7 @@ export type {
 } from "./manifest/schema.ts"
 export {
     AgentManifestSchema,
+    CREDENTIAL_NAME,
     customRoleNames,
     DEFAULT_MODEL_API,
     isReservedRole,
@@ -307,9 +308,15 @@ export {
     type PlanAccount,
     type PlanCredentialFile,
     type PlanCredentials,
+    pkcePair,
     planCredentials,
+    planFile,
+    randomToken,
     readPlanFile,
     signOutPlan,
+    withPlanLock,
+    writePlanFile,
+    writePrivateJson,
 } from "./model/chatgpt-plan.ts"
 export {
     adaptiveFields,
@@ -325,6 +332,7 @@ export {
     OPENAI_RESPONSES_TRANSPORT,
     responsesBody,
     responsesChunks,
+    usesPlan,
 } from "./model/openai-responses.ts"
 export {
     DEFAULT_PROMPT_STYLE,
@@ -349,13 +357,16 @@ export type {
     ToolDefinition,
 } from "./model/provider.ts"
 export {
+    type CredentialSource,
     type ResolvedRole,
     type ResolvedRoles,
     type ResolveRolesOptions,
     type RoleWindow,
     requestParamsFor,
     resolveRoles,
+    type StoredKey,
     windowReport,
+    withCredential,
 } from "./model/roles.ts"
 export { parseSSE, type SSEEvent } from "./model/sse.ts"
 export {

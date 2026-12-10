@@ -39,6 +39,7 @@ import type { AgentManifest, TeamMemberConfig } from "../manifest/schema.ts"
 import type { MediaProviderFactory } from "../media/provider.ts"
 import type { PlanCredentials } from "../model/chatgpt-plan.ts"
 import type { FetchLike } from "../model/provider.ts"
+import type { CredentialSource } from "../model/roles.ts"
 import { BUILT_IN_TRANSPORTS, type ModelTransport } from "../model/transport.ts"
 import {
     agentPluginSupply,
@@ -208,9 +209,14 @@ export interface RuntimeOptions {
     /**
      * The signed-in ChatGPT plan (decision 18.3). A host passes it only when it is local — `run`, or
      * `serve` bound to loopback — so a public or shared host never spends one person's plan. Absent,
-     * a role on `options.auth: chatgpt` fails over to its fallbacks.
+     * a role on `options.auth: openai` fails over to its fallbacks.
      */
     readonly planCredentials?: PlanCredentials
+    /**
+     * Keys saved on this machine (decision 21.5), for a role that names one with `credential:`.
+     * Absent, such a role refuses the load and says to use `apiKeyEnv`.
+     */
+    readonly credentials?: CredentialSource
     /**
      * Media providers beyond the built-in `openai`, by the name `media.*.provider` selects. Supplied
      * by the host or by a plugin through `defineMediaProvider` — `aws` from media-aws.
@@ -2769,6 +2775,7 @@ function instantiateAgent(input: {
         ...(options.planCredentials === undefined
             ? {}
             : { planCredentials: options.planCredentials }),
+        ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
         mediaProviders: new Map(Object.entries(supply.mediaProviders)),
         // The manifest's live env, not the ambient one: it layers the real environment
         // over any `.env` beside the manifest, which is what the load-time key check
