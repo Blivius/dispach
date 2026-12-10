@@ -124,3 +124,13 @@ export function containerCredentials(
         return cached
     }
 }
+
+/**
+ * The SDK settings for a Bedrock API key: bearer auth, preferred over SigV4. Without one the client
+ * keeps the default chain, exactly as before a key could be named.
+ */
+export function bearerAuth(token: string | undefined) {
+    return token === undefined || token === ""
+        ? {}
+        : { token: { token }, authSchemePreference: ["httpBearerAuth"] }
+}

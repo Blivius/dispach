@@ -11,7 +11,7 @@
  * command that never lists Bedrock models never parses it.
  */
 
-import { containerCredentials } from "./credentials.ts"
+import { bearerAuth, containerCredentials } from "./credentials.ts"
 
 export interface BedrockModel {
     /** What goes in `model.<role>.id`: a bare model id or an inference profile id. */
@@ -78,6 +78,8 @@ export function bedrockModelsFrom(
 export interface ListBedrockOptions {
     readonly region: string
     readonly profile?: string
+    /** A Bedrock API key, used instead of the credential chain. */
+    readonly bearerToken?: string
     readonly signal?: AbortSignal
 }
 
@@ -93,6 +95,7 @@ export async function listBedrockModels(options: ListBedrockOptions): Promise<Be
         maxAttempts: 2,
         ...(options.profile === undefined ? {} : { profile: options.profile }),
         ...(container === undefined ? {} : { credentials: container }),
+        ...bearerAuth(options.bearerToken),
     })
     const send = { abortSignal: options.signal ?? AbortSignal.timeout(10_000) }
     const foundation = await client.send(new sdk.ListFoundationModelsCommand({}), send)
