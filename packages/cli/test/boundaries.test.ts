@@ -104,6 +104,8 @@ describe("the pure modules stay pure", () => {
         "lib/wrap.ts",
         "lib/args.ts",
         "lib/init-flow.ts",
+        // The catalogue's strip and transport mapping: shared by the refresh script and init, and one day the console.
+        "lib/catalogue.ts",
         "lib/templates.ts",
         "lib/theme.ts",
         "lib/select.ts",
