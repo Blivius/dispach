@@ -73,6 +73,7 @@ import {
 import { keyValue } from "#lib/render"
 import { priorMessages, reopenNote, resumeNotice } from "#lib/resume"
 import { listAgents, pluginRoot, storePath } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
 import type { RunOptions } from "#lib/schema"
 import { screenColumns } from "#lib/screen"
 import {
@@ -311,6 +312,8 @@ export async function runCommand(options: RunOptions): Promise<number> {
             modelTransports: MODEL_TRANSPORTS,
             // `run` is a person at their own terminal: the local host decision 18.3 allows.
             planCredentials: planCredentials(planCredentialsPath()),
+            // Keys saved with `auth add`, for a role that names one (decision 21.5).
+            credentials: savedKeySource(),
             mediaProviders: MEDIA_PROVIDERS,
             builtInPlugins: BUILT_IN_PLUGINS,
             pluginRoot: pluginRoot(),

@@ -43,6 +43,7 @@ import {
     TOOL_PROVIDERS,
 } from "#lib/providers"
 import { pluginRoot } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
 import type { ValidateOptions } from "#lib/schema"
 
 /**
@@ -141,6 +142,7 @@ export async function validateCommand(options: ValidateOptions): Promise<number>
         // provider opens no socket.
         const resolvedRoles = resolveRoles(manifest, {
             env: loaded.env,
+            credentials: savedKeySource(),
             transports: new Map([
                 ...BUILT_IN_TRANSPORTS,
                 ...Object.entries(supply.modelTransports),

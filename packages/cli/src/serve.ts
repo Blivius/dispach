@@ -74,6 +74,8 @@ import {
     templatesDir,
     writeHostToken,
 } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
+import { openRouterSignIn, providersRoutes } from "#lib/serve-auth"
 import { loopStallFrom, startLoopWatchdog } from "#lib/watchdog"
 
 export interface ServeOptions {
@@ -446,6 +448,9 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
         ...(isLoopbackHost(host ?? "127.0.0.1")
             ? { planCredentials: planCredentials(planCredentialsPath(env)) }
             : {}),
+        // Keys saved with `auth add` (decision 21.5). Unlike the plan these are API keys an operator
+        // saved for the machine's agents, so a public bind may use them too.
+        credentials: savedKeySource(env),
         // The one call site that passes this. See the file comment.
         startChannels: true,
         // Same rule and the same reason: `serve` is the only command that fires schedules. A REPL
@@ -586,6 +591,10 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
                 // Sign in with ChatGPT from the console (decision 18.3). The routes refuse on a
                 // non-loopback bind themselves, the same gate as provisioning.
                 chatgptPlan: { path: planCredentialsPath(env) },
+                // OpenRouter's sign-in and the provider catalogue for onboarding (decisions 21.2, 21.3).
+                // The sign-in routes refuse off loopback; the catalogue is admin-scoped.
+                openrouterSignIn: openRouterSignIn(env),
+                providers: providersRoutes(env),
                 provision: {
                     steps: () => provisionSteps({ agentDirBase: agentsDir(env) }),
                     create: (answers) =>

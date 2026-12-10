@@ -66,6 +66,7 @@ import {
 } from "#lib/providers"
 import { keyValue, type Row } from "#lib/render"
 import { listAgents, pluginDir, pluginRoot, storePath } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
 import type { PluginsOptions } from "#lib/schema"
 import { looksLikePath } from "#lib/source-cache"
 import { isSourceName, parseSourceUrl } from "#lib/sources"
@@ -94,6 +95,8 @@ async function listCommand(options: PluginsOptions): Promise<number> {
         agents: [options.manifestPath],
         toolProviders: TOOL_PROVIDERS,
         modelTransports: MODEL_TRANSPORTS,
+        // Keys saved with `auth add`, for a role that names one (decision 21.5).
+        credentials: savedKeySource(),
         mediaProviders: MEDIA_PROVIDERS,
         builtInPlugins: BUILT_IN_PLUGINS,
         pluginRoot: pluginRoot(options.env),

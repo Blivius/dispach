@@ -536,9 +536,16 @@ async function dispatch(argv: readonly string[]): Promise<number> {
 
         case "auth": {
             const { authCommand } = await import("#auth")
+            const label = flags.str("label")
+            const region = flags.str("region")
+            const profile = flags.str("profile")
             return await authCommand({
-                provider: manifestPath ?? "",
-                action: positionals[1] ?? "",
+                args: positionals,
+                ...(label === undefined ? {} : { label }),
+                ...(region === undefined ? {} : { region }),
+                ...(profile === undefined ? {} : { profile }),
+                ...(flags.bool("device") ? { device: true } : {}),
+                ...(flags.bool("api-key") ? { apiKey: true } : {}),
                 ...(flags.bool("no-open") ? { noOpen: true } : {}),
                 ...(flags.bool("json") ? { json: true } : {}),
             })

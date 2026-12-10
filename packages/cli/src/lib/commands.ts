@@ -971,42 +971,64 @@ export const COMMANDS: readonly CommandSpec[] = [
     },
     {
         /**
-         * Sign in with ChatGPT (decision 18.3). `inSession: "hidden"`: a sign-in opens a browser and
-         * waits for it, which a pane would sit on. Not `credential`: that mints keys *for* this server,
-         * and this signs in *to* someone else's.
+         * Credentials this machine's agents use: saved keys and the sign-ins providers allow
+         * (decisions 18.3, 21.3–21.7). `inSession: "hidden"`: a sign-in opens a browser and waits,
+         * and a key is typed at a hidden prompt — a pane would sit on both. Not `credential`: that
+         * mints keys *for* this server, and this signs in *to* someone else's.
          */
         name: "auth",
         inSession: "hidden",
-        // Signs in to OpenAI, not to a host: no server is involved.
+        // Signs in to providers and saves keys on this machine: no server is involved.
         needsServer: false,
-        summary: "sign in with ChatGPT so your own agents can use your ChatGPT plan",
+        summary: "save API keys and sign in to OpenAI or OpenRouter for your agents",
         args: [
             {
                 name: "provider",
-                required: true,
-                help: "who to sign in with",
+                required: false,
+                help: "a provider, or what to do (list is the default)",
                 choices: [
-                    { value: "chatgpt", help: "your ChatGPT plan, through OpenAI's Responses API" },
+                    { value: "list", help: "what is saved on this machine" },
+                    { value: "add", help: "save a provider's API key: auth add <provider>" },
+                    { value: "remove", help: "forget a saved key: auth remove <provider>[@label]" },
+                    { value: "openai", help: "Sign in with ChatGPT (also: chatgpt)" },
+                    { value: "openrouter", help: "sign in to OpenRouter, which creates a key" },
+                    {
+                        value: "bedrock",
+                        help: "check AWS access to Bedrock, or save a Bedrock API key",
+                    },
                 ],
             },
             {
                 name: "action",
-                required: true,
-                help: "what to do",
+                required: false,
+                help: "for a sign-in, what to do (status is the default); for add and remove, the provider",
                 choices: [
-                    { value: "login", help: "sign in in the browser and save the account" },
-                    { value: "logout", help: "revoke and forget the active account" },
-                    { value: "status", help: "which accounts are signed in" },
+                    { value: "login", help: "sign in in the browser and save it" },
+                    { value: "logout", help: "sign out, or forget the key a sign-in created" },
+                    { value: "status", help: "what is signed in, and the plan's models" },
                 ],
             },
         ],
         flags: [
             {
+                name: "label",
+                kind: "string",
+                help: "save under <provider>@<label>, to keep several keys",
+            },
+            {
+                name: "device",
+                kind: "boolean",
+                help: "no browser on this machine (SSH, a container): paste the result back instead",
+            },
+            { name: "region", kind: "string", help: "bedrock: the AWS region" },
+            { name: "profile", kind: "string", help: "bedrock: a named AWS profile" },
+            { name: "api-key", kind: "boolean", help: "bedrock: save a Bedrock API key instead" },
+            {
                 name: "no-open",
                 kind: "boolean",
                 help: "print the sign-in link instead of opening a browser",
             },
-            { name: "json", kind: "boolean", help: "status as JSON" },
+            { name: "json", kind: "boolean", help: "output as JSON" },
         ],
     },
     {

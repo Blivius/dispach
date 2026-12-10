@@ -168,6 +168,8 @@ interface Override {
     readonly transport?: CatalogueTransport
     readonly lister?: ListerKind
     readonly group?: ProviderGroup
+    /** Where models.dev's variable list does not name the one key a person would paste. */
+    readonly keyEnv?: string
 }
 
 /**
@@ -205,6 +207,8 @@ export const OVERRIDES: Readonly<Record<string, Override>> = {
         transport: "bedrock-converse",
         lister: "bedrock",
         group: "bedrock",
+        // models.dev lists the access-key pair; the one key a person pastes is a Bedrock API key.
+        keyEnv: "AWS_BEARER_TOKEN_BEDROCK",
     },
     // A resource URL only the person knows, and a deployment name rather than a model id.
     azure: { baseUrl: "", lister: "none" },
@@ -320,7 +324,7 @@ export function buildCatalogue(snapshot: CatalogueSnapshot): Catalogue {
             continue
         }
         const transport = override?.transport ?? transportOf(provider.npm)
-        const keyEnv = keyEnvOf(provider.env)
+        const keyEnv = override?.keyEnv ?? keyEnvOf(provider.env)
         const entry: CatalogueProvider = {
             id,
             name: provider.name,

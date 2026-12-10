@@ -23,6 +23,7 @@ import {
 } from "#lib/providers"
 import { duration, keyValue, type Row } from "#lib/render"
 import { listAgents, pluginRoot, type SandboxAgent, storePath } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
 import type { AgentsOptions } from "#lib/schema"
 
 export interface SandboxAgentStatus extends SandboxAgent {
@@ -91,6 +92,8 @@ export async function agentsCommand(options: AgentsOptions): Promise<number> {
         agents: [...options.manifestPaths],
         toolProviders: TOOL_PROVIDERS,
         modelTransports: MODEL_TRANSPORTS,
+        // Keys saved with `auth add`, for a role that names one (decision 21.5).
+        credentials: savedKeySource(),
         mediaProviders: MEDIA_PROVIDERS,
         builtInPlugins: BUILT_IN_PLUGINS,
         pluginRoot: pluginRoot(),

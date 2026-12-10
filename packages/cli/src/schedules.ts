@@ -26,6 +26,7 @@ import {
 } from "#lib/providers"
 import { ago } from "#lib/render"
 import { pluginRoot, storePath } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
 import type { SchedulesOptions } from "#lib/schema"
 
 function pad(value: string, width: number): string {
@@ -208,6 +209,8 @@ export async function schedulesCommand(options: SchedulesOptions): Promise<numbe
         store: options.store ?? storePath(),
         toolProviders: TOOL_PROVIDERS,
         modelTransports: MODEL_TRANSPORTS,
+        // Keys saved with `auth add`, for a role that names one (decision 21.5).
+        credentials: savedKeySource(),
         mediaProviders: MEDIA_PROVIDERS,
         builtInPlugins: BUILT_IN_PLUGINS,
         pluginRoot: pluginRoot(),

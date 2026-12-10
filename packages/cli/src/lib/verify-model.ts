@@ -15,6 +15,7 @@ import {
     BRAND,
     BUILT_IN_TRANSPORTS,
     type ChatRequest,
+    type CredentialSource,
     isHarnessError,
     type ModelRoleConfig,
     type ModelTransport,
@@ -37,6 +38,8 @@ export interface VerifyOptions {
     readonly env?: Readonly<Record<string, string>>
     /** Every transport the binary carries; the built-in three when absent. */
     readonly transports?: Readonly<Record<string, ModelTransport>>
+    /** Saved keys, for a role that names one with `credential:`. */
+    readonly credentials?: CredentialSource
     readonly fetch?: typeof fetch
     readonly now?: () => number
 }
@@ -75,6 +78,7 @@ export async function verifyModel(options: VerifyOptions): Promise<VerifyOutcome
         const { main } = resolveRoles(manifest, {
             transports,
             env: options.env ?? {},
+            ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
             retry: { attempts: 1, baseDelayMs: 0, maxDelayMs: 0 },
             ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         })
