@@ -97,9 +97,13 @@ import {
     MessageAccepted,
     MessageBody,
     MessagePage,
+    ModelListing,
+    ModelListingRequest,
     NoteBody,
     NoteList,
     OpenApiDocument,
+    OpenRouterLogout,
+    OpenRouterStatus,
     Participant,
     ParticipantBody,
     ParticipantList,
@@ -109,6 +113,7 @@ import {
     Project,
     ProjectBody,
     ProjectList,
+    ProviderList,
     ProvisionBody,
     ProvisionResult,
     ProvisionSteps,
@@ -443,6 +448,69 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         statuses: [
             { code: 403, when: "the server is not bound to loopback" },
             { code: 501, when: "the host did not offer the sign-in file" },
+        ],
+    },
+    "GET /v1/auth/openai": {
+        responses: { 200: ChatGPTPlanStatus },
+        summary:
+            "Whether Sign in with ChatGPT is offered here, and which accounts are signed in. The same as GET /v1/auth/chatgpt, its older name.",
+    },
+    "POST /v1/auth/openai/login": {
+        summary:
+            "Start a ChatGPT sign-in: the URL to open. OpenAI sends the browser back to /auth/callback. The same as POST /v1/auth/chatgpt/login.",
+        responses: { 200: ChatGPTPlanLogin },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host did not offer the sign-in file" },
+        ],
+    },
+    "POST /v1/auth/openai/logout": {
+        summary:
+            "Revoke and forget the active ChatGPT account; a saved OpenAI API key stays. The same as POST /v1/auth/chatgpt/logout.",
+        responses: { 200: ChatGPTPlanLogout },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host did not offer the sign-in file" },
+        ],
+    },
+    "GET /v1/auth/openrouter": {
+        responses: { 200: OpenRouterStatus },
+        summary:
+            "Whether the OpenRouter sign-in is offered here, and whether a key it made is saved.",
+    },
+    "POST /v1/auth/openrouter/login": {
+        summary:
+            "Start an OpenRouter sign-in: the URL to open. OpenRouter creates a key on the person's account and sends the browser back to /auth/openrouter/callback, which saves it.",
+        responses: { 200: ChatGPTPlanLogin },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host offered no OpenRouter sign-in" },
+        ],
+    },
+    "POST /v1/auth/openrouter/logout": {
+        summary:
+            "Forget the saved OpenRouter key. It still exists on OpenRouter until revoked there.",
+        responses: { 200: OpenRouterLogout },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host offered no OpenRouter sign-in" },
+        ],
+    },
+    "GET /v1/providers": {
+        responses: { 200: ProviderList },
+        summary:
+            "Every model provider an agent can use: models.dev's catalogue plus local servers, with the endpoint, the key variable and any sign-in.",
+        statuses: [{ code: 501, when: "the host serves no catalogue" }],
+    },
+    "POST /v1/providers/:id/models": {
+        responses: { 200: ModelListing },
+        summary:
+            "List a provider's models live, with a key from the body, a saved credential or the environment. A refused key or an unreachable endpoint is a 200 with ok: false and a hint.",
+        body: ModelListingRequest,
+        example: { credential: "openrouter" },
+        statuses: [
+            { code: 404, when: "no provider has this id" },
+            { code: 501, when: "the host serves no catalogue" },
         ],
     },
     "GET /v1/provision": {

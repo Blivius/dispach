@@ -1696,3 +1696,70 @@ function unwrap(schema: z.ZodType | undefined): z.ZodType | undefined {
     }
     return current
 }
+
+/** `POST /v1/providers/:id/models`: which endpoint and which key to list with. Every field optional. */
+export const ModelListingRequest = z.object({
+    baseUrl: refuse(z.string().url().optional(), {
+        code: "provider_base_url_invalid",
+        hint: "An http(s) URL ending at the version segment, e.g. https://openrouter.ai/api/v1. Omit it for the catalogue's own.",
+        description: "The endpoint to list, when it differs from the catalogue's.",
+    }),
+    apiKey: refuse(z.string().min(1).optional(), {
+        code: "provider_api_key_invalid",
+        hint: "The key itself, to try before saving it. Omit it to use a saved credential or the variable the catalogue names.",
+        description:
+            "A key to list with, used for this one request and never stored. Send it only over loopback or TLS.",
+    }),
+    credential: refuse(z.string().min(1).optional(), {
+        code: "provider_credential_invalid",
+        hint: "A saved credential's name, as `auth list` prints it: openrouter, or openrouter@work.",
+        description: "A key saved on this machine with `auth add`, by name.",
+    }),
+    region: refuse(z.string().min(1).optional(), {
+        code: "provider_region_invalid",
+        hint: "An AWS region such as eu-west-2. Bedrock only.",
+        description: "Bedrock: the region to list.",
+    }),
+    profile: refuse(z.string().min(1).optional(), {
+        code: "provider_profile_invalid",
+        hint: "A named AWS profile. Bedrock only.",
+        description: "Bedrock: a named AWS profile; absent, the default credential chain.",
+    }),
+})
+
+/** `GET /v1/providers`. */
+export const ProviderList = z.looseObject({
+    providers: z.array(
+        z.looseObject({
+            id: str,
+            name: str,
+            group: str,
+            transport: str,
+            baseUrl: z.string(),
+            keyEnv: str.optional(),
+            keyless: z.boolean(),
+            signIn: z.enum(["openai", "openrouter"]).optional(),
+            doc: str.optional(),
+        }),
+    ),
+})
+
+/** `POST /v1/providers/:id/models`. */
+export const ModelListing = z.union([
+    z.looseObject({
+        ok: z.literal(true),
+        models: z.array(z.looseObject({ id: str })),
+        hidden: z.number().int(),
+    }),
+    z.looseObject({ ok: z.literal(false), kind: str, reason: str, hint: str }),
+])
+
+/** `GET /v1/auth/openrouter`. */
+export const OpenRouterStatus = z.looseObject({
+    available: z.boolean(),
+    saved: z.boolean(),
+    keyEnding: str.optional(),
+})
+
+/** `POST /v1/auth/openrouter/logout`. */
+export const OpenRouterLogout = z.looseObject({ signedOut: z.boolean() })

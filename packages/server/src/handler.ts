@@ -130,6 +130,7 @@ import {
     KeyBody,
     MembersBody,
     MessageBody,
+    ModelListingRequest,
     NoteBody,
     ParticipantBody,
     PhaseBody,
@@ -278,10 +279,23 @@ export interface HandlerOptions {
     readonly provision?: Provisioner
     /**
      * The sign-in file for Sign in with ChatGPT (decision 18.3), injected by the CLI. The routes under
-     * `/v1/auth/chatgpt` answer only on a loopback bind: OpenAI's direct flow is for locally hosted
-     * apps, and a plan belongs to the person at this machine. Absent answers `501`.
+     * `/v1/auth/openai` (and `/v1/auth/chatgpt`, its older name) answer only on a loopback bind:
+     * OpenAI's direct flow is for locally hosted apps, and a plan belongs to the person at this
+     * machine. Absent answers `501`.
      */
     readonly chatgptPlan?: PlanSignInOption
+    /**
+     * OpenRouter's sign-in, which creates an API key on the person's account and saves it on this
+     * machine (decision 21.3). Injected because saving a key is the CLI's (`auth`'s store), and the
+     * same loopback rule as the ChatGPT plan applies: the browser comes back to this server. Absent
+     * answers `501`.
+     */
+    readonly openrouterSignIn?: KeySignInOption
+    /**
+     * The provider catalogue and live model listing, for onboarding (decision 21.2). Injected
+     * because the catalogue is the CLI's. Absent answers `501`.
+     */
+    readonly providers?: ProvidersOption
     /**
      * What the CLI injects for the channel actions. Absent answers `501`.
      *
@@ -377,6 +391,64 @@ export interface AgentRemover {
 export interface PlanSignInOption {
     /** The sign-in file, `~/<stateDir>/credentials/chatgpt.json`. */
     readonly path: string
+}
+
+/** What the CLI injects for a sign-in that ends in a saved API key. See `HandlerOptions.openrouterSignIn`. */
+export interface KeySignInOption {
+    /** Start one. `callbackUrl` is this server's own `/auth/<provider>/callback`. */
+    begin(callbackUrl: string): {
+        readonly url: string
+        /** Finish from the callback's query: check it, exchange the code, save the key. */
+        complete(query: URLSearchParams): Promise<{ readonly saved: string }>
+    }
+    status(): { readonly saved: boolean; readonly keyEnding?: string }
+    /** Forget the saved key. `false` when none was saved. */
+    logout(): Promise<boolean>
+}
+
+/** One catalogue row, as `GET /v1/providers` serves it. */
+export interface ProviderWire {
+    readonly id: string
+    readonly name: string
+    readonly group: string
+    readonly transport: string
+    readonly baseUrl: string
+    readonly keyEnv?: string
+    readonly keyless: boolean
+    /** The sign-in this server offers for it, when there is one. */
+    readonly signIn?: "openai" | "openrouter"
+    readonly doc?: string
+}
+
+/** A live listing, or why it failed; `POST /v1/providers/:id/models`. */
+export type ModelListingWire =
+    | {
+          readonly ok: true
+          readonly models: readonly Record<string, unknown>[]
+          /** How many the provider listed that cannot be an agent's model (embeddings, speech…). */
+          readonly hidden: number
+      }
+    | {
+          readonly ok: false
+          readonly kind: string
+          readonly reason: string
+          readonly hint: string
+      }
+
+/** What the CLI injects for the provider routes. See `HandlerOptions.providers`. */
+export interface ProvidersOption {
+    list(): Promise<readonly ProviderWire[]>
+    /** `undefined` when no provider has that id. */
+    models(
+        id: string,
+        request: {
+            readonly baseUrl?: string | undefined
+            readonly apiKey?: string | undefined
+            readonly credential?: string | undefined
+            readonly region?: string | undefined
+            readonly profile?: string | undefined
+        },
+    ): Promise<ModelListingWire | undefined>
 }
 
 /** What the CLI injects for `POST /v1/agents`. See `HandlerOptions.provision`. */
@@ -1614,7 +1686,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 {
                     code: "chatgpt_plan_not_supported",
                     message: "This server does not offer Sign in with ChatGPT.",
-                    hint: "It is offered by `serve` from the CLI, where the sign-in file lives. Sign in from a terminal with `auth chatgpt login`.",
+                    hint: "It is offered by `serve` from the CLI, where the sign-in file lives. Sign in from a terminal with `auth openai login`.",
                 },
                 501,
             )
@@ -1639,35 +1711,41 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         }))
     }
 
-    router.add(
-        "GET",
-        "/v1/auth/chatgpt",
-        () => {
-            const path = options.chatgptPlan?.path
-            const available = path !== undefined && provisioningIsLocal()
-            return json({
-                available,
-                accounts: available && path !== undefined ? planAccounts(path) : [],
-                manageUrl: CHATGPT_AUTH.usageUrl,
-            })
-        },
-        { capability: "admin" },
-    )
-
-    router.add(
-        "POST",
-        "/v1/auth/chatgpt/login",
-        (context) => {
-            const path = planPath()
-            if (typeof path !== "string") return path
-            // The port the browser reached this server on. On a loopback bind the origin policy has
-            // already refused any `Host` that is not this machine, so the header names this socket.
-            const redirect = `http://127.0.0.1:${context.url.port}${CHATGPT_AUTH.callbackPath}`
-            pendingPlan = beginPlanSignIn(path, redirect)
-            return json({ url: pendingPlan.url })
-        },
-        { capability: "admin" },
-    )
+    // The handlers are named once and registered under both spellings: `openai` since decision 21.7,
+    // `chatgpt` before it. The wire is append-only, so the old paths answer exactly as they did.
+    const planStatus: Handler = () => {
+        const path = options.chatgptPlan?.path
+        const available = path !== undefined && provisioningIsLocal()
+        return json({
+            available,
+            accounts: available && path !== undefined ? planAccounts(path) : [],
+            manageUrl: CHATGPT_AUTH.usageUrl,
+        })
+    }
+    const planLogin: Handler = (context) => {
+        const path = planPath()
+        if (typeof path !== "string") return path
+        // The port the browser reached this server on. On a loopback bind the origin policy has
+        // already refused any `Host` that is not this machine, so the header names this socket.
+        const redirect = `http://127.0.0.1:${context.url.port}${CHATGPT_AUTH.callbackPath}`
+        pendingPlan = beginPlanSignIn(path, redirect)
+        return json({ url: pendingPlan.url })
+    }
+    const planLogout: Handler = async () => {
+        const path = planPath()
+        if (typeof path !== "string") return path
+        const file = readPlanFile(path)
+        const sub = file?.active ?? Object.keys(file?.accounts ?? {})[0]
+        if (sub === undefined) return json({ signedOut: false, revoked: false })
+        const revoked = await signOutPlan(path, sub)
+        return json({ signedOut: true, revoked: revoked === true })
+    }
+    router.add("GET", "/v1/auth/openai", planStatus, { capability: "admin" })
+    router.add("GET", "/v1/auth/chatgpt", planStatus, { capability: "admin" })
+    router.add("POST", "/v1/auth/openai/login", planLogin, { capability: "admin" })
+    router.add("POST", "/v1/auth/chatgpt/login", planLogin, { capability: "admin" })
+    router.add("POST", "/v1/auth/openai/logout", planLogout, { capability: "admin" })
+    router.add("POST", "/v1/auth/chatgpt/logout", planLogout, { capability: "admin" })
 
     /**
      * Where OpenAI sends the browser back. Open, because a redirect carries no credential; safe,
@@ -1708,17 +1786,144 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         { capability: "open" },
     )
 
+    // ─── OpenRouter: a sign-in that creates a key (decision 21.3) ────────────────────────
+
+    let pendingOpenRouter: ReturnType<KeySignInOption["begin"]> | undefined
+    /** The injected sign-in, or the refusal that answers instead. Loopback only, like the plan. */
+    const openrouter = (): KeySignInOption | Response => {
+        if (options.openrouterSignIn === undefined)
+            return fail(
+                {
+                    code: "sign_in_not_supported",
+                    message: "This server does not offer the OpenRouter sign-in.",
+                    hint: "It is offered by `serve` from the CLI, where saved keys live. Sign in from a terminal with `auth openrouter login`.",
+                },
+                501,
+            )
+        if (!provisioningIsLocal())
+            return fail(
+                {
+                    code: "sign_in_not_local",
+                    message:
+                        "The OpenRouter sign-in is offered only on a server bound to loopback.",
+                    hint: "OpenRouter sends the browser back to localhost, which is this machine only when the server is bound there. On a shared server, save a key with `auth add openrouter` on the host.",
+                },
+                403,
+            )
+        return options.openrouterSignIn
+    }
+
+    router.add(
+        "GET",
+        "/v1/auth/openrouter",
+        () => {
+            const signIn = options.openrouterSignIn
+            const available = signIn !== undefined && provisioningIsLocal()
+            return json({ available, ...(available ? signIn.status() : { saved: false }) })
+        },
+        { capability: "admin" },
+    )
+
     router.add(
         "POST",
-        "/v1/auth/chatgpt/logout",
+        "/v1/auth/openrouter/login",
+        (context) => {
+            const signIn = openrouter()
+            if (signIn instanceof Response) return signIn
+            // OpenRouter accepts a localhost callback on any port; this server's own port.
+            pendingOpenRouter = signIn.begin(
+                `http://localhost:${context.url.port}/auth/openrouter/callback`,
+            )
+            return json({ url: pendingOpenRouter.url })
+        },
+        { capability: "admin" },
+    )
+
+    router.add(
+        "POST",
+        "/v1/auth/openrouter/logout",
         async () => {
-            const path = planPath()
-            if (typeof path !== "string") return path
-            const file = readPlanFile(path)
-            const sub = file?.active ?? Object.keys(file?.accounts ?? {})[0]
-            if (sub === undefined) return json({ signedOut: false, revoked: false })
-            const revoked = await signOutPlan(path, sub)
-            return json({ signedOut: true, revoked: revoked === true })
+            const signIn = openrouter()
+            if (signIn instanceof Response) return signIn
+            return json({ signedOut: await signIn.logout() })
+        },
+        { capability: "admin" },
+    )
+
+    /** OpenRouter's return. Open for the reason `/auth/callback` is: it completes only a sign-in started here. */
+    router.add(
+        "GET",
+        "/auth/openrouter/callback",
+        async (context) => {
+            const page = (title: string, body: string, status = 200) =>
+                new Response(
+                    `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font-family:system-ui;padding:3rem"><h1>${title}</h1><p>${body}</p><p><a href="/">Back to the console</a></p></body>`,
+                    { status, headers: { "content-type": "text/html; charset=utf-8" } },
+                )
+            const pending = pendingOpenRouter
+            if (pending === undefined)
+                return page("No sign-in in progress", "Start it again from the console.", 400)
+            pendingOpenRouter = undefined
+            try {
+                const { saved } = await pending.complete(context.url.searchParams)
+                return page(
+                    "OpenRouter key saved",
+                    `Saved as ${escapeHtml(saved)}. Its usage is billed to your own OpenRouter credits.`,
+                )
+            } catch (error) {
+                return page(
+                    "Sign-in not completed",
+                    escapeHtml(error instanceof Error ? error.message : String(error)),
+                    400,
+                )
+            }
+        },
+        { capability: "open" },
+    )
+
+    // ─── Providers and their models, for onboarding (decision 21.2) ──────────────────────
+
+    const providersRefusal = () =>
+        fail(
+            {
+                code: "providers_not_supported",
+                message: "This server does not serve the provider catalogue.",
+                hint: "It is served by `serve` from the CLI, which carries the catalogue. An embedder's handler lists its own models.",
+            },
+            501,
+        )
+
+    router.add(
+        "GET",
+        "/v1/providers",
+        async () => {
+            if (options.providers === undefined) return providersRefusal()
+            return json({ providers: await options.providers.list() })
+        },
+        { capability: "admin" },
+    )
+
+    router.add(
+        "POST",
+        "/v1/providers/:id/models",
+        async (context) => {
+            if (options.providers === undefined) return providersRefusal()
+            const body = await readJson(context.request, 16 * 1024)
+            if (body.kind === "error") return fail(body.error, 400)
+            const parsed = parseBody(ModelListingRequest, body.value ?? {})
+            if (!parsed.ok) return fail(parsed.error, 400)
+            const id = context.params.id ?? ""
+            const listing = await options.providers.models(id, parsed.value)
+            if (listing === undefined)
+                return fail(
+                    {
+                        code: "provider_not_found",
+                        message: `No provider called "${id}".`,
+                        hint: "GET /v1/providers lists every provider id.",
+                    },
+                    404,
+                )
+            return json(listing)
         },
         { capability: "admin" },
     )
@@ -5310,6 +5515,8 @@ function isOpenPath(pathname: string): boolean {
          * the server it lands on is loopback-only.
          */
         pathname === CHATGPT_AUTH.callbackPath ||
+        // OpenRouter's return (decision 21.3): open for the same reason, matched on that attempt's state.
+        pathname === "/auth/openrouter/callback" ||
         /**
          * The UI shell and its two assets.
          *
