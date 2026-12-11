@@ -45,10 +45,13 @@ import {
 } from "#lib/agent-template"
 import { ambientEnv } from "#lib/ambient"
 import { inContainer } from "#lib/bootstrap"
+import { loadCatalogue } from "#lib/catalogue-store"
 import { setChannelCredential, setChannelEnabled, unpairChannel } from "#lib/channel-actions"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
 import { isLoopbackHost } from "#lib/daemon-plan"
 import { claimSignals, onExit } from "#lib/exit"
+import type { QuestionDefaults } from "#lib/init-flow"
+import { listRole, verifyRole } from "#lib/init-live"
 import { claimHostLease, HOST_LEASE, hostableAgents, manifestForId } from "#lib/lifecycle"
 import { claimManifest } from "#lib/owner"
 import { planCredentialsPath } from "#lib/plan"
@@ -61,7 +64,7 @@ import {
     scriptRunner,
     TOOL_PROVIDERS,
 } from "#lib/providers"
-import { provisionAgent, provisionSteps } from "#lib/provision"
+import { provisionAgent, provisionRole, provisionSteps } from "#lib/provision"
 import { relayClient } from "#lib/relay-client"
 import {
     agentsDir,
@@ -75,7 +78,7 @@ import {
     writeHostToken,
 } from "#lib/sandbox"
 import { savedKeySource } from "#lib/saved-keys"
-import { openRouterSignIn, providersRoutes } from "#lib/serve-auth"
+import { listingWire, openRouterSignIn, providersRoutes } from "#lib/serve-auth"
 import { loopStallFrom, startLoopWatchdog } from "#lib/watchdog"
 
 export interface ServeOptions {
@@ -114,6 +117,15 @@ function defaultServerConfig(): ReturnType<typeof AgentManifestSchema.parse>["se
 
 export async function serveCommand(options: ServeOptions): Promise<number> {
     const env = ambientEnv(options.manifestPaths)
+    /**
+     * Provisioning's defaults: the provider catalogue, read on the first request that needs it (a lazy chunk, and
+     * never at boot), and keys written to the agent's own `.env` rather than this machine's store.
+     */
+    const provisionDefaults = async (): Promise<QuestionDefaults> => ({
+        agentDirBase: agentsDir(env),
+        catalogue: (await loadCatalogue({ refresh: false })).catalogue,
+        keysTo: "agent",
+    })
     const drainMs = drainFrom(env)
     const loopStallS = loopStallFrom(env)
 
@@ -596,9 +608,28 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
                 openrouterSignIn: openRouterSignIn(env),
                 providers: providersRoutes(env),
                 provision: {
-                    steps: () => provisionSteps({ agentDirBase: agentsDir(env) }),
-                    create: (answers) =>
-                        provisionAgent({ answers, defaults: { agentDirBase: agentsDir(env) } }),
+                    steps: async (answers) => provisionSteps(await provisionDefaults(), answers),
+                    create: async (answers) =>
+                        provisionAgent({ answers, defaults: await provisionDefaults() }),
+                    // The wizard's own listing and check, over the role `POST /v1/agents` would write (42b).
+                    models: async (answers, slot) =>
+                        listingWire(
+                            await listRole(
+                                provisionRole(answers, await provisionDefaults(), slot),
+                                env,
+                            ),
+                        ),
+                    verify: async (answers, slot) => {
+                        const role = provisionRole(answers, await provisionDefaults(), slot)
+                        if (role.id === "")
+                            throw new HarnessError({
+                                code: "provision_model_required",
+                                message: "There is no model id to check.",
+                                hint: "Send answers.model, or answers.fallbackModel for the fallback; POST /v1/provision/models lists what the provider serves.",
+                                field: slot === "main" ? "model" : "fallbackModel",
+                            })
+                        return verifyRole(role, env)
+                    },
                     // Over this runtime's own store, so the agent is adopted already owned.
                     claim: async (manifestPath) => {
                         await claimManifest(runtime.store, manifestPath, agentsDir(env))

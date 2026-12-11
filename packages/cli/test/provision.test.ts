@@ -18,8 +18,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type HarnessError, loadManifest } from "@dispach/core"
+import { loadCatalogue } from "#lib/catalogue-store"
 import { dirFor, SECRET_STEPS, STEP_ORDER } from "#lib/init-flow"
-import { FLAG_FOR, provisionAgent, provisionSteps, toProvisionStep } from "#lib/provision"
+import {
+    FLAG_FOR,
+    provisionAgent,
+    provisionRole,
+    provisionSteps,
+    toProvisionStep,
+} from "#lib/provision"
 
 const dirs: string[] = []
 afterEach(() => {
@@ -667,3 +674,113 @@ describe("every answer the wizard has is reachable at the terminal", () => {
 
 /** What `REFUSED_STEPS` holds: a provisioned agent's directory, and installing a service unit. */
 const REFUSED_FROM_THE_WIRE = new Set(["dir", "dirChoice", "daemon"])
+
+describe("a form's answers re-walk the questions (42b)", () => {
+    /**
+     * `GET /v1/provision` is walked from the defaults, so a form that picked DeepSeek was still offered
+     * OpenAI's endpoint, key prompt and gpt-5-6-sol — and sent them, because the form pre-fills every
+     * answer. The re-walk serves the defaults that follow the answers given.
+     */
+    async function withCatalogue(): Promise<Parameters<typeof provisionSteps>[0]> {
+        const { catalogue } = await loadCatalogue({
+            refresh: false,
+            cachePath: join(sandbox(), "c.json"),
+        })
+        return { agentDirBase: sandbox(), catalogue, keysTo: "agent" }
+    }
+    const fallbackOf = (steps: ReturnType<typeof provisionSteps>, step: string) =>
+        steps.find((entry) => entry.step === step)
+
+    test("what follows the provider is that provider's", async () => {
+        const steps = provisionSteps(await withCatalogue(), { preset: "deepseek" })
+        expect(fallbackOf(steps, "baseUrl")?.fallback).toBe("https://api.deepseek.com")
+        expect(fallbackOf(steps, "model")?.fallback).toBe("deepseek-v4-flash")
+        expect(fallbackOf(steps, "apiKey")?.prompt).toBe("DeepSeek API key")
+        // The answer stays on the step it answers; the step's fallback is still the default.
+        expect(fallbackOf(steps, "preset")?.fallback).toBe("openai")
+    })
+
+    test("a choice the question asks for and does not offer takes the default", async () => {
+        // OpenAI's walk asks how to reach it and offers no AWS profile; taken as given, `auth: profile`
+        // put the profile step on OpenAI's path, unconditionally visible.
+        const steps = provisionSteps(await withCatalogue(), { preset: "openai", auth: "profile" })
+        expect(fallbackOf(steps, "profile")?.requires).toEqual({
+            step: "preset",
+            value: "amazon-bedrock",
+        })
+    })
+
+    test("a choice the question does not offer is passed over", async () => {
+        // `profile` is a Bedrock way in; left over after switching to DeepSeek it must not open the profile step.
+        const steps = provisionSteps(await withCatalogue(), {
+            preset: "deepseek",
+            auth: "profile",
+        })
+        // DeepSeek has one way in, so its walk asks no auth question and reaches no profile step:
+        // both are served only behind the provider that opens them, and a form for DeepSeek hides them.
+        expect(fallbackOf(steps, "auth")?.requires?.step).toBe("preset")
+        expect(fallbackOf(steps, "profile")?.requires).toEqual({
+            step: "preset",
+            value: "amazon-bedrock",
+        })
+    })
+
+    test("an answer the API refuses is refused here too", async () => {
+        const defaults = await withCatalogue()
+        expect(() => provisionSteps(defaults, { dir: "/tmp/x" })).toThrow(
+            expect.objectContaining({ code: "provision_directory_refused" }),
+        )
+    })
+
+    test("the key prompt does not promise the machine store over the API", async () => {
+        const { keysTo: _, ...machine } = await withCatalogue()
+        expect(fallbackOf(provisionSteps(machine, { preset: "deepseek" }), "apiKey")?.prompt).toBe(
+            "DeepSeek API key — saved on this machine for every agent",
+        )
+    })
+
+    test("the fallback's role is its own provider, endpoint and key", async () => {
+        const defaults = await withCatalogue()
+        const answers = {
+            preset: "deepseek",
+            apiKey: "sk-main",
+            model: "deepseek-v4-flash",
+            fallback: "anthropic",
+            fallbackApiKey: "sk-fallback",
+            fallbackModel: "claude-haiku-4-5",
+        }
+        const fallback = provisionRole(answers, defaults, "fallback")
+        expect(fallback.provider).toBe("anthropic")
+        expect(fallback.api).toBe("anthropic-messages")
+        expect(fallback.apiKey).toBe("sk-fallback")
+        expect(fallback.id).toBe("claude-haiku-4-5")
+        expect(provisionRole(answers, defaults, "main").apiKey).toBe("sk-main")
+        expect(() =>
+            provisionRole({ preset: "deepseek", fallback: "none" }, defaults, "fallback"),
+        ).toThrow(expect.objectContaining({ code: "provision_role_unknown" }))
+    })
+
+    test("a key sent over the API lands in the agent's .env under the provider's name", async () => {
+        const defaults = await withCatalogue()
+        const result = provisionAgent({
+            answers: {
+                user: "M",
+                name: "Deep",
+                purpose: "x",
+                preset: "deepseek",
+                apiKey: "sk-deep",
+                model: "deepseek-v4-flash",
+                fallback: "anthropic",
+                fallbackApiKey: "sk-anth",
+                fallbackModel: "claude-haiku-4-5",
+            },
+            defaults,
+        })
+        const env = readFileSync(join(result.dir, ".env"), "utf8")
+        expect(env).toContain("DEEPSEEK_API_KEY=sk-deep")
+        expect(env).toContain("ANTHROPIC_API_KEY=sk-anth")
+        const manifest = readFileSync(result.manifestPath, "utf8")
+        expect(manifest).toContain("baseUrl: https://api.deepseek.com")
+        expect(manifest).not.toContain("credential:")
+    })
+})

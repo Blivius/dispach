@@ -6,7 +6,7 @@
 
 import type { FetchLike } from "@dispach/core"
 import { listBedrockModels } from "@dispach/model-bedrock"
-import type { KeySignInOption, ProvidersOption } from "@dispach/server"
+import type { KeySignInOption, ModelListingWire, ProvidersOption } from "@dispach/server"
 import { type CatalogueProvider, providerById } from "#lib/catalogue"
 import { loadCatalogue } from "#lib/catalogue-store"
 import { listModels, type ModelListing } from "#lib/model-list"
@@ -66,11 +66,16 @@ export function providersRoutes(env: Env, fetch?: typeof globalThis.fetch): Prov
         },
         async models(id, request) {
             const listing = await listProvider(id, request, env, fetch)
-            return listing?.ok === true
-                ? { ...listing, models: listing.models.map((model) => ({ ...model })) }
-                : listing
+            return listing === undefined ? undefined : listingWire(listing)
         },
     }
+}
+
+/** A listing as the wire carries it: each model a plain record. */
+export function listingWire(listing: ModelListing): ModelListingWire {
+    return listing.ok
+        ? { ...listing, models: listing.models.map((model) => ({ ...model })) }
+        : listing
 }
 
 /** A provider's live listing with the key `keyFor` picks; `undefined` when no provider has that id. */

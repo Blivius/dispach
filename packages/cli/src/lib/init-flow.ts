@@ -135,6 +135,8 @@ const FEATURED = [
 
 /** Every provider the wizard offers, in the order it offers them; the custom endpoint last. */
 export function providersOf(defaults: QuestionDefaults): readonly CatalogueProvider[] {
+    const cached = PROVIDERS_OF.get(defaults)
+    if (cached !== undefined) return cached
     const all = defaults.catalogue?.providers ?? PRESET_PROVIDERS
     const detected = new Set((defaults.detected ?? []).map((server) => server.id))
     const rank = (provider: CatalogueProvider): number => {
@@ -145,8 +147,16 @@ export function providersOf(defaults: QuestionDefaults): readonly CatalogueProvi
         return provider.group === "local" ? 3 : 4
     }
     // A stable sort, so the catalogue's own order (by name) survives inside each rank.
-    return [...all].sort((a, b) => rank(a) - rank(b)).concat(CUSTOM_PROVIDER)
+    const ordered = [...all].sort((a, b) => rank(a) - rank(b)).concat(CUSTOM_PROVIDER)
+    PROVIDERS_OF.set(defaults, ordered)
+    return ordered
 }
+
+/**
+ * `providersOf` per defaults object. `provisionSteps` walks once per choice of every step, and each walk asks for a
+ * provider by id several times: sorting 326 rows on every ask made one walk 0.5 s.
+ */
+const PROVIDERS_OF = new WeakMap<QuestionDefaults, readonly CatalogueProvider[]>()
 
 /** A provider by id, old preset ids included. */
 export function providerFor(
@@ -1174,6 +1184,11 @@ export interface QuestionDefaults {
      * the listing and the check use, and it beats the agent's `.env` at run time, so it is not "not set yet".
      */
     readonly envKeys?: ReadonlySet<string>
+    /**
+     * Where a typed key ends up: the machine store (`init`, 21.20) or the agent's own `.env` (`POST /v1/agents`, which
+     * writes no file outside the agent). Only the key prompts read it. Absent is the machine store.
+     */
+    readonly keysTo?: "machine" | "agent"
     /** Live model listings, by `listingKey`. The wizard fills these in as it goes; a scripted run has none. */
     readonly listings?: Readonly<Record<string, ModelListing>>
 }
@@ -1351,7 +1366,9 @@ export function nextQuestion(
                         main?.apiKeyEnv !== undefined &&
                         defaults.envKeys?.has(main.apiKeyEnv) === true
                             ? `${provider?.name ?? "Model"} API key — ${main.apiKeyEnv} is set here, enter keeps using it`
-                            : `${provider?.name ?? "Model"} API key — saved on this machine for every agent`,
+                            : defaults.keysTo === "agent"
+                              ? `${provider?.name ?? "Model"} API key`
+                              : `${provider?.name ?? "Model"} API key — saved on this machine for every agent`,
                     // Empty is allowed and means "I supply it another way": the manifest then names the variable and
                     // the next steps say where to put it. There is deliberately no flag for this: a key passed on the
                     // command line lands in shell history, which is why `--yes` takes the empty answer.
@@ -1399,7 +1416,9 @@ export function nextQuestion(
                         fallbackRole?.apiKeyEnv !== undefined &&
                         defaults.envKeys?.has(fallbackRole.apiKeyEnv) === true
                             ? `${other?.name ?? "Fallback"} API key — ${fallbackRole.apiKeyEnv} is set here, enter keeps using it`
-                            : `${other?.name ?? "Fallback"} API key — saved on this machine`,
+                            : defaults.keysTo === "agent"
+                              ? `${other?.name ?? "Fallback"} API key`
+                              : `${other?.name ?? "Fallback"} API key — saved on this machine`,
                     fallback: "",
                     optional: true,
                 }

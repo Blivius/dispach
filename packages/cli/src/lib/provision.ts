@@ -45,6 +45,8 @@ import {
     planFiles,
     type Question,
     type QuestionDefaults,
+    type RoleAnswer,
+    type RoleSlot,
     roleFor,
     SECRET_STEPS,
     STEP_ORDER,
@@ -669,7 +671,16 @@ const WALK_GUARD = 64
  * `REFUSED_STEPS` is omitted rather than offered: a question the route rejects is a field that
  * cannot be submitted, which is worse than not asking.
  */
-export function provisionSteps(defaults: QuestionDefaults): readonly ProvisionStep[] {
+export function provisionSteps(
+    defaults: QuestionDefaults,
+    given: Readonly<Record<string, string>> = {},
+): readonly ProvisionStep[] {
+    /**
+     * Answers already given, which the walk takes where it would take a default (42b). A step's
+     * `fallback` is still the default *in that context*, so a form re-asking with `preset: deepseek`
+     * is served DeepSeek's endpoint, key prompt and model rather than OpenAI's.
+     */
+    const chosen = provisionAnswers(given, defaults)
     const found = new Map<InitStep, ProvisionStep>()
     const walked = new Set<string>()
 
@@ -686,7 +697,14 @@ export function provisionSteps(defaults: QuestionDefaults): readonly ProvisionSt
         for (let guard = 0; guard < WALK_GUARD; guard += 1) {
             const question: Question | undefined = nextQuestion(answers, defaults)
             if (question === undefined) break
-            const value = canonical(question)
+            // A given answer counts only where this question offers it: `auth: profile` left over from Bedrock
+            // must not walk DeepSeek into an AWS profile question.
+            const given = chosen[question.step]
+            const offered =
+                given !== undefined &&
+                (question.options === undefined ||
+                    question.options.some((option) => option.value === given))
+            const value = offered ? given : canonical(question)
             if (!REFUSED_STEPS.has(question.step) && !found.has(question.step)) {
                 found.set(question.step, toProvisionStep(question, opened))
             }
@@ -728,32 +746,19 @@ export function provisionSteps(defaults: QuestionDefaults): readonly ProvisionSt
     )
 }
 
-export interface ProvisionRequest {
-    /** A subset of the steps. Anything absent takes its default, as `init --yes` does. */
-    readonly answers: Readonly<Record<string, string>>
-    readonly defaults: QuestionDefaults
-}
-
-export interface ProvisionResult {
-    readonly agentId: string
-    readonly dir: string
-    readonly manifestPath: string
-    /** Relative paths written, so a caller can report what it made without re-reading the disk. */
-    readonly files: readonly string[]
-}
-
 /**
- * Validate a partial answer set, fill the rest from defaults, and write the agent.
+ * A caller's answers, each refused by name or validated by the step's own validator.
  *
- * The HTTP twin of `init --yes --name x --preset y`, and deliberately built from the same three
- * calls in the same order: `validateAnswer` per supplied step, `fillDefaults` for the rest,
- * `complete` as the funnel. A route that assembled answers any other way would be a second
- * definition of what a valid agent is.
+ * One function for every route that takes answers — create, the re-walk and the role routes — so a
+ * value the form may send to one is a value the others accept.
  */
-export function provisionAgent(input: ProvisionRequest): ProvisionResult {
+export function provisionAnswers(
+    raw: Readonly<Record<string, string>>,
+    defaults: QuestionDefaults,
+): PartialAnswers {
     const partial: PartialAnswers = {}
 
-    for (const [key, raw] of Object.entries(input.answers)) {
+    for (const [key, value] of Object.entries(raw)) {
         const step = key as InitStep
         if (!(step in FLAG_FOR)) {
             throw new HarnessError({
@@ -788,26 +793,76 @@ export function provisionAgent(input: ProvisionRequest): ProvisionResult {
          * question, and the problem is that the half implementing it lives in `init.ts`. Refusing
          * it after validation would report it as an invalid value, which is a lie about why.
          */
-        const refusedChoice = REFUSED_CHOICES.get(step)?.get(raw.trim().toLowerCase())
+        const refusedChoice = REFUSED_CHOICES.get(step)?.get(value.trim().toLowerCase())
         if (refusedChoice !== undefined) {
             throw new HarnessError({
                 code: refusedChoice.code,
-                message: `${key} is ${JSON.stringify(raw)}, which this runtime cannot do over the API.`,
+                message: `${key} is ${JSON.stringify(value)}, which this runtime cannot do over the API.`,
                 hint: refusedChoice.hint,
                 field: key,
             })
         }
-        const checked = validateAnswer(step, raw, input.defaults)
+        const checked = validateAnswer(step, value, defaults)
         if (!checked.ok) {
             throw new HarnessError({
                 code: "provision_answer_invalid",
-                message: `${key} is ${JSON.stringify(raw)}, which ${checked.reason}`,
+                message: `${key} is ${JSON.stringify(value)}, which ${checked.reason}`,
                 hint: "GET /v1/provision lists every step with its prompt, its default and its choices, generated from the same walk the terminal wizard uses.",
                 field: key,
             })
         }
         partial[step] = checked.value
     }
+    return partial
+}
+
+/**
+ * The role a form's answers describe, for the listing and the check (42b).
+ *
+ * `roleFor`, the derivation `complete()` writes the manifest from, so the role listed and checked
+ * over the wire is the role `POST /v1/agents` then writes.
+ */
+export function provisionRole(
+    raw: Readonly<Record<string, string>>,
+    defaults: QuestionDefaults,
+    slot: RoleSlot,
+): RoleAnswer {
+    const role = roleFor(provisionAnswers(raw, defaults), defaults, slot)
+    if (role === undefined) {
+        throw new HarnessError({
+            code: "provision_role_unknown",
+            message: "The answers name no provider for this model.",
+            hint: "Send answers.preset with a provider id from GET /v1/providers, and for the fallback answers.fallback too.",
+            field: slot === "main" ? "preset" : "fallback",
+        })
+    }
+    return role
+}
+
+export interface ProvisionRequest {
+    /** A subset of the steps. Anything absent takes its default, as `init --yes` does. */
+    readonly answers: Readonly<Record<string, string>>
+    readonly defaults: QuestionDefaults
+}
+
+export interface ProvisionResult {
+    readonly agentId: string
+    readonly dir: string
+    readonly manifestPath: string
+    /** Relative paths written, so a caller can report what it made without re-reading the disk. */
+    readonly files: readonly string[]
+}
+
+/**
+ * Validate a partial answer set, fill the rest from defaults, and write the agent.
+ *
+ * The HTTP twin of `init --yes --name x --preset y`, and deliberately built from the same three
+ * calls in the same order: `validateAnswer` per supplied step, `fillDefaults` for the rest,
+ * `complete` as the funnel. A route that assembled answers any other way would be a second
+ * definition of what a valid agent is.
+ */
+export function provisionAgent(input: ProvisionRequest): ProvisionResult {
+    const partial: PartialAnswers = { ...provisionAnswers(input.answers, input.defaults) }
 
     // Everything unanswered takes its default, and anything with no default is refused by name,
     // naming the answer keys an HTTP caller can actually supply.
