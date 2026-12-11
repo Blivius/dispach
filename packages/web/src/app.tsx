@@ -22,6 +22,8 @@ import type {
     AgentConfig,
     ChatGPTPlanLike,
     DispachClient,
+    ModelCheckLike,
+    ModelListingLike,
     PendingApproval,
     ProvisionedAgentLike,
     ProvisionOfferLike,
@@ -46,7 +48,14 @@ import { hrefFor, type PanelName, placeFrom } from "./lib/deep-link.ts"
 import { afterUserScroll } from "./lib/follow.ts"
 import { type LiveStream, liveStream } from "./lib/live.ts"
 import { paletteEntries } from "./lib/palette.ts"
-import { initialAnswers, missingAnswers, payloadFor } from "./lib/provision-form.ts"
+import {
+    carryAnswers,
+    initialAnswers,
+    missingAnswers,
+    payloadFor,
+    roleKey,
+    walkAnswers,
+} from "./lib/provision-form.ts"
 import {
     conversationLabel,
     isPersonalConversation,
@@ -63,7 +72,7 @@ import {
     type ResolvedCapabilities,
     type SecretRow,
 } from "./models.tsx"
-import { Onboarding } from "./onboarding.tsx"
+import { type ModelSlot, type ModelState, Onboarding } from "./onboarding.tsx"
 import {
     AddChannel,
     BackupPanel,
@@ -1515,6 +1524,119 @@ function Workspace(props: {
     const [touched, setTouched] = useState(false)
     const [creating, setCreating] = useState(false)
     const [created, setCreated] = useState<ProvisionedAgentLike>()
+    /** Each model field's listing and check (42b). A check is for the answers it ran with, so any change clears it. */
+    const [models, setModels] = useState<Readonly<Partial<Record<ModelSlot, ModelState>>>>({})
+    /** A check failed: the next submit creates without checking again. */
+    const [unverified, setUnverified] = useState(false)
+    /** The newest re-walk; an older one answering late is dropped. */
+    const walkSeq = useRef(0)
+
+    /**
+     * An answer, and when it was a choice, the questions again from the server's walk.
+     *
+     * `GET /v1/provision` is walked from the defaults, so everything that follows the provider was
+     * OpenAI's. Re-asking on each choice keeps the per-provider rules on the server, in the walk the
+     * terminal uses; `carryAnswers` replaces only what was still a default.
+     */
+    const answerStep = useCallback(
+        (step: string, value: string) => {
+            const next = { ...answers, [step]: value }
+            setAnswers(next)
+            setUnverified(false)
+            setModels((previous) => ({
+                ...(previous.main === undefined
+                    ? {}
+                    : { main: { ...previous.main, check: undefined } }),
+                ...(previous.fallback === undefined
+                    ? {}
+                    : { fallback: { ...previous.fallback, check: undefined } }),
+            }))
+            const before = offer?.steps
+            if (before?.find((entry) => entry.step === step)?.choices === undefined) return
+            const seq = ++walkSeq.current
+            void (async () => {
+                try {
+                    const { steps } = await clientRef.current.provisionSteps(
+                        walkAnswers(before, next),
+                    )
+                    if (seq !== walkSeq.current) return
+                    setOffer((previous) =>
+                        previous === undefined ? previous : { ...previous, steps },
+                    )
+                    setAnswers((current) => carryAnswers(before, steps, current))
+                } catch (caught) {
+                    if (seq === walkSeq.current) setError(describe(caught))
+                }
+            })()
+        },
+        [answers, offer],
+    )
+
+    /** List what a model field's provider serves, once per provider, endpoint and key. */
+    const listModels = useCallback(
+        (slot: ModelSlot) => {
+            if (offer === undefined) return
+            const key = roleKey(offer.steps, answers, slot)
+            const known = models[slot]
+            if (known?.key === key && known.listing !== undefined) return
+            setModels((previous) => ({ ...previous, [slot]: { key, listing: "loading" } }))
+            void (async () => {
+                let listing: ModelListingLike
+                try {
+                    listing = await clientRef.current.provisionModels(
+                        payloadFor(offer.steps, answers),
+                        slot,
+                    )
+                } catch (caught) {
+                    listing = { ok: false, kind: "error", reason: describe(caught), hint: "" }
+                }
+                setModels((previous) =>
+                    previous[slot]?.key === key
+                        ? { ...previous, [slot]: { ...previous[slot], listing } }
+                        : previous,
+                )
+            })()
+        },
+        [offer, answers, models],
+    )
+
+    /** One short turn with a tool through each model the form names, before anything is written. */
+    const checkModels = useCallback(async (): Promise<boolean> => {
+        if (offer === undefined) return false
+        const payload = payloadFor(offer.steps, answers)
+        const slots: ModelSlot[] =
+            payload.fallback === undefined || payload.fallback === "none"
+                ? ["main"]
+                : ["main", "fallback"]
+        const checking = (check: ModelState["check"]) => (previous: typeof models) => {
+            const next: Partial<Record<ModelSlot, ModelState>> = { ...previous }
+            for (const slot of slots) next[slot] = { ...previous[slot], check }
+            return next
+        }
+        setModels(checking("checking"))
+        const results = await Promise.all(
+            slots.map(async (slot): Promise<ModelCheckLike> => {
+                try {
+                    return await clientRef.current.provisionVerify(payload, slot)
+                } catch (caught) {
+                    return {
+                        ok: false,
+                        toolCall: false,
+                        elapsedMs: 0,
+                        error: { message: describe(caught) },
+                    }
+                }
+            }),
+        )
+        setModels((previous) => {
+            const next: Partial<Record<ModelSlot, ModelState>> = { ...previous }
+            slots.forEach((slot, index) => {
+                next[slot] = { ...previous[slot], check: results[index] }
+            })
+            return next
+        })
+        return results.every((result) => result.ok)
+    }, [offer, answers])
 
     useEffect(() => {
         if (panel !== "new" || offer !== undefined) return
@@ -1560,6 +1682,11 @@ function Workspace(props: {
         setCreating(true)
         setError(undefined)
         try {
+            // Checked first, as `init` does (21.8). A failure stops here once; the next submit is "create anyway".
+            if (!unverified && !(await checkModels())) {
+                setUnverified(true)
+                return
+            }
             const result = await clientRef.current.createAgent(payloadFor(offer.steps, answers))
             setCreated(result)
             setAgents(await clientRef.current.agents())
@@ -1568,7 +1695,7 @@ function Workspace(props: {
         } finally {
             setCreating(false)
         }
-    }, [offer, answers])
+    }, [offer, answers, unverified, checkModels])
 
     /**
      * Move, and put it in the address bar.
@@ -2043,12 +2170,16 @@ function Workspace(props: {
                                         touched={touched}
                                         {...(error === undefined ? {} : { error })}
                                         {...(created === undefined ? {} : { result: created })}
-                                        onAnswer={(step, value) =>
-                                            setAnswers((previous) => ({
-                                                ...previous,
-                                                [step]: value,
-                                            }))
-                                        }
+                                        models={models}
+                                        unverified={unverified}
+                                        onAnswer={answerStep}
+                                        onList={listModels}
+                                        onCheck={() => {
+                                            setCreating(true)
+                                            void checkModels()
+                                                .then((passed) => setUnverified(!passed))
+                                                .finally(() => setCreating(false))
+                                        }}
                                         onSubmit={() => void createAgent()}
                                         /*
                                          * Straight into the new agent's chat, and the listing was
