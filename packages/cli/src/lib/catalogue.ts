@@ -281,7 +281,10 @@ function transportOf(npm: string | undefined): CatalogueTransport {
  * the AWS chain). Prefer a name that says key or token.
  */
 export function keyEnvOf(env: readonly string[] | undefined): string | undefined {
-    return env?.find((name) => /(_API_KEY|_TOKEN|_KEY)$/.test(name)) ?? env?.[0]
+    const name = env?.find((candidate) => /(_API_KEY|_TOKEN|_KEY)$/.test(candidate)) ?? env?.[0]
+    // A name that starts with a digit cannot be exported by any shell (`302AI_API_KEY`), so it gets a leading
+    // underscore, which keeps it recognisable and valid (decision 21.19).
+    return name !== undefined && /^[0-9]/.test(name) ? `_${name}` : name
 }
 
 function modelsOf(provider: SnapshotProvider): CatalogueModel[] {

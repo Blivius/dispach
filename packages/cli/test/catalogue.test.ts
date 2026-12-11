@@ -95,6 +95,13 @@ describe("buildCatalogue", () => {
         expect(keyEnvOf(["ONLY_NAME"])).toBe("ONLY_NAME")
     })
 
+    test("a key variable no shell can export gets a leading underscore (21.19)", () => {
+        expect(keyEnvOf(["302AI_API_KEY"])).toBe("_302AI_API_KEY")
+        for (const provider of catalogue.providers) {
+            if (provider.keyEnv !== undefined) expect(provider.keyEnv).toMatch(/^[A-Z_][A-Z0-9_]*$/)
+        }
+    })
+
     test("an unreachable provider is set aside with its reason, never silently dropped", () => {
         expect(providerById(catalogue, "google-vertex")).toBeUndefined()
         expect(providerById(catalogue, "nowhere")).toBeUndefined()
