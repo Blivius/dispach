@@ -117,6 +117,11 @@ describe("the built bundle", () => {
         // An exception name the SDK writes as a string, so minification keeps it; media-aws never
         // names it. Transcribe is for voice notes only, so paying for it at startup is pure waste.
         ["Transcribe", "TranscribeStreamingServiceException"],
+        // The control plane `init` and `auth bedrock` list models with (21.4); never needed to run a turn.
+        ["Bedrock control plane", "AmazonBedrockControlPlaneService"],
+        // The models.dev snapshot (21.2), read by `init` and the providers routes only. A provider id no
+        // command's own code names.
+        ["catalogue snapshot", '"302ai"'],
     ])("the %s SDK is behind a dynamic import, and still loads", async (_name, MARKER) => {
         if (!existsSync(ENTRY)) return
         const dist = dirname(ENTRY)
