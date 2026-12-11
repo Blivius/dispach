@@ -22,6 +22,7 @@ import { WizardApp } from "#components/WizardApp"
 import type { BrowseRow, InstallReport } from "#lib/browse"
 import type { EditorRow } from "#lib/config-editor"
 import { MAX_TRANSCRIPT_ITEMS } from "#lib/const"
+import { listingKey, type QuestionDefaults, roleFor } from "#lib/init-flow"
 import type { SandboxAgent } from "#lib/sandbox"
 import type { AppProps } from "#lib/schema"
 import type { CatalogueEntry } from "#lib/source-cache"
@@ -400,6 +401,116 @@ describe("SkillBrowser", () => {
 
 describe("WizardApp", () => {
     /**
+     * A provider's listing is the long list (21.1): 325 providers, a few hundred models on a gateway. Typed into
+     * rather than scrolled, and windowed, so the frame is still no taller than an 80×24 terminal.
+     */
+    test("a long model listing is filtered by typing and fits 80×24", async () => {
+        const given = {
+            user: "Moeen",
+            name: "milo",
+            purpose: "x",
+            preset: "ollama",
+            baseUrl: "http://localhost:11434/v1",
+        }
+        const base: QuestionDefaults = { agentDirBase: "/home/x/.brand/agents" }
+        const role = roleFor(given, base, "main")
+        if (role === undefined) throw new Error("no role for ollama")
+        const models = [
+            ...Array.from({ length: 40 }, (_, at) => ({
+                id: `model-${String(at).padStart(2, "0")}`,
+            })),
+            { id: "qwen3.5:9b" },
+        ]
+        const harness = mount(
+            h(WizardApp, {
+                title: "Setup",
+                given,
+                defaults: {
+                    ...base,
+                    listings: { [listingKey(role)]: { ok: true, models, hidden: 3 } },
+                },
+                onDone: () => {},
+            }),
+            { columns: 80, rows: 24 },
+        )
+        const opened = harness.frame()
+        expect(opened.text).toContain("41 listed (3 that are not chat models hidden)")
+        expect(opened.lines.length).toBeLessThanOrEqual(24)
+        expect(overflowing(opened, 80)).toEqual([])
+
+        await harness.press(..."qwen".split(""))
+        const filtered = harness.frame()
+        harness.unmount()
+        expect(filtered.text).toContain("qwen3.5:9b")
+        expect(filtered.text).toContain("1 of 41")
+        expect(filtered.text).not.toContain("model-00")
+        expect(filtered.lines.length).toBeLessThanOrEqual(24)
+    })
+
+    test("text that names no listed model is offered as the id, typed", async () => {
+        const given = {
+            user: "Moeen",
+            name: "milo",
+            purpose: "x",
+            preset: "ollama",
+            baseUrl: "http://localhost:11434/v1",
+        }
+        const base: QuestionDefaults = { agentDirBase: "/home/x/.brand/agents" }
+        const role = roleFor(given, base, "main")
+        if (role === undefined) throw new Error("no role for ollama")
+        const harness = mount(
+            h(WizardApp, {
+                title: "Setup",
+                given,
+                defaults: {
+                    ...base,
+                    listings: {
+                        [listingKey(role)]: { ok: true, models: [{ id: "llama3" }], hidden: 0 },
+                    },
+                },
+                onDone: () => {},
+            }),
+            { columns: 80, rows: 24 },
+        )
+        await harness.press(..."my-finetune".split(""))
+        const frame = harness.frame()
+        harness.unmount()
+        expect(frame.text).toContain("use this id as typed")
+        expect(frame.text).toContain("0 of 1")
+    })
+
+    /**
+     * Twenty answered lines above a question push the question box off an 80×24 terminal, and an overflowing
+     * frame scrolls the buffer rather than showing a scrollbar. The earlier answers are counted on one line.
+     */
+    test("answers that do not fit above the question are counted, not drawn", async () => {
+        const harness = mount(
+            h(WizardApp, {
+                title: "Setup",
+                given: {
+                    user: "Moeen",
+                    name: "milo",
+                    purpose: "x",
+                    preset: "ollama",
+                    fallback: "none",
+                    model: "qwen3.5:9b",
+                    baseUrl: "http://localhost:11434/v1",
+                    // Answered, or the presses below reach it and enter picks "search the catalogues": a clone.
+                    skills: "none",
+                },
+                defaults: { agentDirBase: "/home/x/.brand/agents" },
+                onDone: () => {},
+            }),
+            { columns: 80, rows: 20 },
+        )
+        for (let at = 0; at < 6; at += 1) await harness.press(KEY.enter)
+        const frame = harness.frame()
+        harness.unmount()
+        expect(frame.lines.length).toBeLessThanOrEqual(20)
+        expect(frame.text).toMatch(/… \d+ earlier answers?/)
+    })
+
+    /**
      * The location menu, at the widths a terminal actually is.
      *
      * Its first row carries an absolute path *and* a reason, and the first version folded both into one
@@ -418,6 +529,7 @@ describe("WizardApp", () => {
                         name: "milo",
                         purpose: "x",
                         preset: "ollama",
+                        fallback: "none",
                         model: "qwen3.5:9b",
                         baseUrl: "http://localhost:11434/v1",
                         system: "none",
@@ -480,6 +592,7 @@ describe("WizardApp", () => {
                     name: "milo",
                     purpose: "x",
                     preset: "ollama",
+                    fallback: "none",
                     model: "qwen3.5:9b",
                     baseUrl: "http://localhost:11434/v1",
                     system: "none",

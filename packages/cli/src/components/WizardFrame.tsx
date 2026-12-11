@@ -13,15 +13,32 @@ export interface WizardFrameProps {
     readonly total: number
     /** Already-answered questions, rendered ✓ label value. Esc pops the last one. */
     readonly answered: readonly { readonly label: string; readonly value: string }[]
+    /**
+     * Answers above `answered` left off the screen, counted on one dim line. Twenty answers above an 80×24 question
+     * push the question box off the bottom; the earlier ones are still in the summary before anything is written.
+     */
+    readonly earlier?: number
     readonly hint: string
     readonly children: ReactNode
 }
 
-export function WizardFrame({ step, total, answered, hint, children }: WizardFrameProps) {
+export function WizardFrame({
+    step,
+    total,
+    answered,
+    earlier = 0,
+    hint,
+    children,
+}: WizardFrameProps) {
     // Sized from the longest label, with a gap: a fixed 18 ran "Background service" (18) into its value.
     const width = Math.max(18, ...answered.map((entry) => entry.label.length + 2))
     return (
         <Box flexDirection="column">
+            {earlier > 0 ? (
+                <Text dimColor>
+                    {GLYPH.ellipsis} {earlier} earlier {earlier === 1 ? "answer" : "answers"}
+                </Text>
+            ) : null}
             {answered.map((entry) => (
                 <Text key={entry.label}>
                     <Text color={THEME.success}>{GLYPH.check}</Text>
