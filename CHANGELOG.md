@@ -9,9 +9,11 @@
 - `auth bedrock` checks the AWS chain or a profile in a region; `auth bedrock --api-key` saves a Bedrock API key, which `bedrock-converse` then uses instead of the chain.
 - `auth openai status` lists the models your ChatGPT plan can use.
 - `GET /v1/providers`, `POST /v1/providers/:id/models` and `/v1/auth/openrouter*` for onboarding from the console. The client gains `providers()`, `providerModels()` and `openrouter*()`.
+- `init` asks for the provider from the full models.dev list (type to filter), how to reach it (sign in, a saved key, a new key, the AWS chain or a profile), then lists the models it serves and checks the one you pick with a short turn. A fallback model, on the same provider or another, is written as `model.main.fallbacks`. Flags: `--provider`, `--auth`, `--profile`, `--credential`, `--fallback-provider`, `--fallback-model`, `--fallback-base-url`, `--fallback-region`.
 
 ### Changed
 
+- `init` names the key after the provider (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
 - Sign in with ChatGPT is `auth openai`, `options.auth: openai`, `/v1/auth/openai*` and the client's `openai*()` methods. Every `chatgpt` name still works, and an existing `credentials/chatgpt.json` stays where it is.
 
 ## 0.4.3 — 2026-12-09

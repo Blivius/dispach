@@ -160,6 +160,8 @@ and WebSocket surfaces can return:
 | `provision_unknown_answer` | 400 | A key that is not a question this runtime asks. |
 | `provision_directory_refused` | 400 | `dir` or `dirChoice` over the wire. The sandbox decides; see above. |
 | `provision_daemon_refused` | 400 | `daemon` over the wire. The host answering the request is already the daemon. |
+| `provision_sign_in_refused` | 400 | `auth: "signin"`, which opens a browser on the host for its operator. Send `apiKey`, or sign in at a terminal. |
+| `provision_credential_refused` | 400 | `auth: "saved"` or `credential`: a key saved on the host is its operator's, never another person's agent's (decision 21.20). Send `apiKey`, which goes to that agent's `.env`. |
 | `provision_skills_search_refused` | 400 | `skills: "find"`, which needs an interactive picker. Points at `skills install`. |
 | `schedule_manifest_owned` | 409 | `PATCH` or `DELETE` on a schedule the manifest declares. Reconciliation restores every field from the file at the next boot, so the write would be undone and reported as success. Change the manifest entry instead. |
 | `config_path_unknown` | 400 | `PATCH /config` named a field this surface does not set. Carries the nearest real path or, for `channels[].allowFrom`, the action that does set it. In a `changes[]` batch, every unknown path is named with its index and `field` is `changes.<i>.path` of the first. |

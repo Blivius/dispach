@@ -22,7 +22,7 @@ DISPACH_HOME=/tmp/dispach-sandbox dispach run
 dispach config milo
 dispach config list milo
 dispach config set milo model.main.id gpt-4.1-mini
-dispach config env milo MODEL_API_KEY
+dispach config env milo OPENAI_API_KEY
 ```
 
 The interactive editor and HTTP configuration endpoint use the same field catalogue. Validation happens before a file is replaced. The HTTP response reports persistence and activation separately: `applied: false` means the file was saved and the change is not yet in force, and `pending.code` says why:
@@ -40,7 +40,7 @@ model:
   main:
     id: gpt-4.1-mini
     baseUrl: https://api.openai.com/v1
-    apiKeyEnv: MODEL_API_KEY
+    apiKeyEnv: OPENAI_API_KEY
 ```
 
 Keep the secret in the named environment variable. A literal key in the manifest fails validation.

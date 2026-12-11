@@ -6,8 +6,8 @@ reasoning. This file sets the order and the bar. Each phase gets one GitHub issu
 | Phase | What | Status |
 | --- | --- | --- |
 | 40 | Provider foundation: catalogue from models.dev, live model listing, local detection, a verify call | built, 2026-12-11; live on every provider but llama-server |
-| 41 | Credentials and `auth`: the machine store, OpenAI and OpenRouter sign-ins, the chatgpt → openai rename, Bedrock API keys | built, 2026-12-11; live sign-ins pending (Moeen's browser) |
-| 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | planned |
+| 41 | Credentials and `auth`: the machine store, OpenAI and OpenRouter sign-ins, the chatgpt → openai rename, Bedrock API keys | built, 2026-12-11; live sign-ins confirmed |
+| 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) built 2026-12-11, live runs pending; 42b (web) next |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | planned |
 | 44 | The TUI overhaul on Ink 8 | planned |
 | 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | planned; a parallel track |
@@ -106,6 +106,22 @@ wizard does, so today neither is in `dist` at all (checked by grep), and a lazy-
 - Web onboarding uses `/v1/providers`. The two web bugs above are fixed.
 
 **Non-goals.** Approvals (43); any visual restyle beyond the picker (44).
+
+**Split (Moeen, 2026-12-11).** 42a is the CLI wizard and its flags; 42b the web. Built in 42a:
+- Steps `preset` (the provider, `--provider`), `auth`, `baseUrl`, `region`, `profile`, `apiKey`, `model`, `fallback`,
+  `fallbackBaseUrl`, `fallbackRegion`, `fallbackApiKey`, `fallbackModel`, all pure in `init-flow.ts`.
+- The key variable is the provider's own (`OPENAI_API_KEY`; `_302AI_API_KEY` for a digit-led one, 21.19). A key typed
+  in the wizard goes to the machine store and the manifest names it (`credential: deepseek`, or `deepseek@<agent>`
+  when a different key is saved there already, 21.20). `--preset` stays an alias and `bedrock` maps to
+  `amazon-bedrock` (21.21).
+- The picker is `components/FilterList.tsx` over `lib/fuzzy.ts` (four tiers, no dependency) rather than a separate
+  `ModelPicker`: one type-to-filter list serves the 325 providers and every listing, and text that names no listed
+  model is offered as the id. No provider pre-filter: the filter does that job.
+- Interludes in `WizardApp`: the sign-in (its paste prompt in the wizard's own field), the listing (once per
+  connection; a same-provider fallback reuses it) and the check after each model, with retry / pick another / keep.
+- `lib/init-live.ts` holds everything that touches the network or the store; `init --yes` reaches neither
+  (`init-live.test.ts`), and refuses a sign-in or saved key the machine does not have (`cli_init_not_signed_in`).
+- Answered lines above the question are capped and counted, and long lists are windowed, so 80×24 holds.
 
 **Acceptance.**
 - Every provider path gets two `init` runs end to end, inside the container. Each run lists models, writes a primary and a
