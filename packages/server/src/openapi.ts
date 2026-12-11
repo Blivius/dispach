@@ -97,6 +97,7 @@ import {
     MessageAccepted,
     MessageBody,
     MessagePage,
+    ModelCheck,
     ModelListing,
     ModelListingRequest,
     NoteBody,
@@ -116,7 +117,10 @@ import {
     ProviderList,
     ProvisionBody,
     ProvisionResult,
+    ProvisionRoleBody,
+    ProvisionStepList,
     ProvisionSteps,
+    ProvisionStepsBody,
     Ready,
     RecallBody,
     RecallSet,
@@ -516,6 +520,41 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
     "GET /v1/provision": {
         responses: { 200: ProvisionSteps },
         summary: "The questions creating an agent asks, and whether this server can answer them.",
+    },
+    "POST /v1/provision/steps": {
+        responses: { 200: ProvisionStepList },
+        summary:
+            "The questions again, walked from the answers given so far, so the endpoint, key prompt and model that follow a provider are that provider's. A form re-asks when a choice changes.",
+        body: ProvisionStepsBody,
+        example: { answers: { preset: "deepseek" } },
+        statuses: [
+            { code: 400, when: "an answer is invalid or cannot be given over the API" },
+            { code: 501, when: "the server has no provisioner" },
+        ],
+    },
+    "POST /v1/provision/models": {
+        responses: { 200: ModelListing },
+        summary:
+            "List the models of the provider a form's answers name, with the key in them. A refused key or an unreachable endpoint is a 200 with ok: false and a hint.",
+        body: ProvisionRoleBody,
+        example: { answers: { preset: "deepseek", apiKey: "sk-…" }, slot: "main" },
+        statuses: [
+            { code: 400, when: "an answer is invalid, or names no provider" },
+            { code: 403, when: "provisioning is refused to this caller" },
+            { code: 501, when: "the server has no provisioner" },
+        ],
+    },
+    "POST /v1/provision/verify": {
+        responses: { 200: ModelCheck },
+        summary:
+            "One short turn with a tool through the model a form's answers name, the check init makes before writing. A model that fails is a 200 with ok: false and the reason.",
+        body: ProvisionRoleBody,
+        example: { answers: { preset: "deepseek", model: "deepseek-chat" }, slot: "main" },
+        statuses: [
+            { code: 400, when: "an answer is invalid, or there is no model id" },
+            { code: 403, when: "provisioning is refused to this caller" },
+            { code: 501, when: "the server has no provisioner" },
+        ],
     },
     "POST /v1/agents": {
         summary:

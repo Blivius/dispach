@@ -137,6 +137,8 @@ import {
     PresenceBody,
     ProjectBody,
     ProvisionBody,
+    ProvisionRoleBody,
+    ProvisionStepsBody,
     parseBody,
     RecallBody,
     ResolveBody,
@@ -453,8 +455,16 @@ export interface ProvidersOption {
 
 /** What the CLI injects for `POST /v1/agents`. See `HandlerOptions.provision`. */
 export interface Provisioner {
-    /** Every question, in asking order, with defaults and choices. Served as-is. */
-    steps(): readonly ProvisionStepWire[]
+    /**
+     * Every question, in asking order, with defaults and choices. Served as-is.
+     *
+     * `answers` are the ones a form has so far (`POST /v1/provision/steps`): the walk takes them where it would take a
+     * default, so what follows a provider (its endpoint, key prompt, model) is that provider's. Throws a
+     * `HarnessError` for a bad answer, as `create` does.
+     */
+    steps(
+        answers?: Readonly<Record<string, string>>,
+    ): readonly ProvisionStepWire[] | Promise<readonly ProvisionStepWire[]>
     /**
      * Create the agent and return where it landed.
      *
@@ -462,12 +472,17 @@ export interface Provisioner {
      * those to `400` and passes the hint through, because the implementation knows why far better
      * than the route does.
      */
-    create(answers: Readonly<Record<string, string>>): {
-        readonly agentId: string
-        readonly manifestPath: string
-        readonly dir: string
-        readonly files: readonly string[]
-    }
+    create(answers: Readonly<Record<string, string>>): ProvisionedWire | Promise<ProvisionedWire>
+    /**
+     * The models the provider in `answers` serves, listed with the key in `answers` (`POST /v1/provision/models`).
+     * Optional, so an embedder's provisioner without it still compiles; the route then answers 501.
+     */
+    models?(
+        answers: Readonly<Record<string, string>>,
+        slot: RoleSlotWire,
+    ): Promise<ModelListingWire>
+    /** One short turn with a tool, through the model `answers` names (`POST /v1/provision/verify`). Optional. */
+    verify?(answers: Readonly<Record<string, string>>, slot: RoleSlotWire): Promise<VerifyWire>
     /**
      * Make the sandbox's owner the owner of an agent `create` just wrote, before it is adopted
      * (decision 15.7): `create` writes `sessions.scope: owner`, which needs somebody to be the owner.
@@ -482,7 +497,7 @@ export interface Provisioner {
         readonly template: string
         readonly name: string
         readonly vars: Readonly<Record<string, string>>
-    }): ReturnType<Provisioner["create"]>
+    }): ProvisionedWire
     /**
      * Apply changed vars to an agent made from a template (pilot.5): only files nobody edited since
      * they were rendered are rewritten. Optional, so an embedder's provisioner without it still
@@ -503,6 +518,26 @@ export interface Provisioner {
     templateOf?(
         agentDir: string,
     ): { readonly template: string; readonly vars: Readonly<Record<string, string>> } | undefined
+}
+
+/** Where `Provisioner.create` wrote an agent. */
+export interface ProvisionedWire {
+    readonly agentId: string
+    readonly manifestPath: string
+    readonly dir: string
+    readonly files: readonly string[]
+}
+
+/** Which of a form's two models a listing or a check is for. */
+export type RoleSlotWire = "main" | "fallback"
+
+/** `POST /v1/provision/verify`: whether one short turn with a tool worked. */
+export interface VerifyWire {
+    readonly ok: boolean
+    /** The model called the offered tool, which `dialect: native` needs. */
+    readonly toolCall: boolean
+    readonly elapsedMs: number
+    readonly error?: { readonly message: string; readonly hint?: string }
 }
 
 /** One template as the wire carries it. Structural, so `packages/cli` needs no import from here. */
@@ -1634,10 +1669,30 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         { capability: "open" },
     )
 
+    const provisionUnsupported = (): Response =>
+        fail(
+            {
+                code: "provisioning_not_supported",
+                message: "This server cannot create agents.",
+                hint: "Creating one writes a directory of files from a question set this process was not given — an embedder mounting this handler over its own agent store is the case that lands here. Run `init` where the sandbox is, or mount an agent directory.",
+            },
+            501,
+        )
+    const provisionNotLocal = (): Response =>
+        fail(
+            {
+                code: "provisioning_not_local",
+                message:
+                    "Creating an agent needs either a loopback bind or a credential with the admin capability.",
+                hint: "This route writes files and starts an agent. A token-less loopback server is a supported configuration, so on a non-loopback bind it asks for a credential instead — set server.tokenEnv (the container's DISPACH_API_TOKEN does this) or present an operator key minted with `can: [admin]`. What is refused is provisioning on a server that required no credential at all and is reachable from the network.",
+            },
+            403,
+        )
+
     router.add(
         "GET",
         "/v1/provision",
-        (context) =>
+        async (context) =>
             json({
                 available: options.provision !== undefined,
                 // A fact about the bind, kept because it is one and because removing a field is a
@@ -1654,9 +1709,76 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                  * wrong one.
                  */
                 allowed: mayProvision(context.principal),
-                steps: options.provision?.steps() ?? [],
+                steps: (await options.provision?.steps()) ?? [],
             }),
         { capability: "read" },
+    )
+
+    /**
+     * The questions again, walked from the answers a form has so far (42b).
+     *
+     * `GET /v1/provision` is walked from the defaults, so every default that follows the provider was
+     * OpenAI's: a form that picked DeepSeek sent OpenAI's endpoint and model. A form re-asks here when a
+     * choice changes, and the walk is the terminal's, so the browser keeps no per-provider rules.
+     */
+    router.add(
+        "POST",
+        "/v1/provision/steps",
+        async (context) => {
+            if (options.provision === undefined) return provisionUnsupported()
+            const body = await readJson(context.request)
+            if (body.kind === "error") return fail(body.error, 400)
+            const parsed = parseBody(ProvisionStepsBody, body.value ?? {})
+            if (!parsed.ok) return fail(parsed.error, 400)
+            try {
+                return json({ steps: await options.provision.steps(parsed.value.answers ?? {}) })
+            } catch (error) {
+                if (isHarnessError(error)) return fail(error.toDetail(), 400)
+                throw error
+            }
+        },
+        { capability: "admin" },
+    )
+
+    /**
+     * A listing and a check for the model a form names, over the role `POST /v1/agents` would write.
+     * Gated like creating, because both send a key to a provider and may use one saved on this host.
+     */
+    const roleRoute =
+        (
+            run: (
+                provision: Provisioner,
+                answers: Readonly<Record<string, string>>,
+                slot: RoleSlotWire,
+            ) => Promise<unknown> | undefined,
+        ): Handler =>
+        async (context) => {
+            const provision = options.provision
+            if (provision === undefined) return provisionUnsupported()
+            if (!mayProvision(context.principal)) return provisionNotLocal()
+            const body = await readJson(context.request, 64 * 1024)
+            if (body.kind === "error") return fail(body.error, 400)
+            const parsed = parseBody(ProvisionRoleBody, body.value ?? {})
+            if (!parsed.ok) return fail(parsed.error, 400)
+            try {
+                const result = run(provision, parsed.value.answers, parsed.value.slot ?? "main")
+                return result === undefined ? provisionUnsupported() : json(await result)
+            } catch (error) {
+                if (isHarnessError(error)) return fail(error.toDetail(), 400)
+                throw error
+            }
+        }
+    router.add(
+        "POST",
+        "/v1/provision/models",
+        roleRoute((provision, answers, slot) => provision.models?.(answers, slot)),
+        { capability: "admin" },
+    )
+    router.add(
+        "POST",
+        "/v1/provision/verify",
+        roleRoute((provision, answers, slot) => provision.verify?.(answers, slot)),
+        { capability: "admin" },
     )
 
     /**
@@ -1933,27 +2055,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         "/v1/agents",
         async (context) => {
             const provision = options.provision
-            if (provision === undefined) {
-                return fail(
-                    {
-                        code: "provisioning_not_supported",
-                        message: "This server cannot create agents.",
-                        hint: "Creating one writes a directory of files from a question set this process was not given — an embedder mounting this handler over its own agent store is the case that lands here. Run `init` where the sandbox is, or mount an agent directory.",
-                    },
-                    501,
-                )
-            }
-            if (!mayProvision(context.principal)) {
-                return fail(
-                    {
-                        code: "provisioning_not_local",
-                        message:
-                            "Creating an agent needs either a loopback bind or a credential with the admin capability.",
-                        hint: "This route writes files and starts an agent. A token-less loopback server is a supported configuration, so on a non-loopback bind it asks for a credential instead — set server.tokenEnv (the container's DISPACH_API_TOKEN does this) or present an operator key minted with `can: [admin]`. What is refused is provisioning on a server that required no credential at all and is reachable from the network.",
-                    },
-                    403,
-                )
-            }
+            if (provision === undefined) return provisionUnsupported()
+            if (!mayProvision(context.principal)) return provisionNotLocal()
 
             const body = await readJson(context.request)
             if (body.kind === "error") return fail(body.error, 400)
@@ -1997,11 +2100,11 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 )
             }
 
-            let created: ReturnType<Provisioner["create"]>
+            let created: ProvisionedWire
             try {
                 created =
                     template === undefined
-                        ? provision.create(answers ?? {})
+                        ? await provision.create(answers ?? {})
                         : provision.createFromTemplate({
                               template,
                               name: parsed.value.name ?? "",

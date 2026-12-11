@@ -119,6 +119,8 @@ and WebSocket surfaces can return:
 | `provision_answers_required` | 400 | The body has neither `answers` nor `template`. |
 | `provision_body_ambiguous` | 400 | The body has both `answers` and `template`. Refused rather than letting one win, because a caller who sent both believes both applied. |
 | `provision_template_invalid` | 400 | `template` is not a string. |
+| `provision_answers_invalid` | 400 | `answers` in a re-walk body (`POST /v1/provision/steps`) is not an object of strings. |
+| `provision_slot_invalid` | 400 | `slot` in a listing or check body is neither `main` nor `fallback`. |
 | `provision_name_required` | 400 | A `template` body with no `name`, or `name` is not a string. The id is derived from it. |
 | `provision_agent_exists` | 400 | An agent directory with the id derived from `name` already exists. Nothing is overwritten. |
 | `template_not_found` | 400 | No template by that name in this server's sandbox. The hint lists the ones there are. |
@@ -415,6 +417,16 @@ POST /v1/providers/:id/models       { baseUrl?, apiKey?, credential?, region?, p
                                     `credential` is refused
 
 GET  /v1/provision       → { available, local, allowed, steps[] }
+POST /v1/provision/steps   { answers?: {step: value, …} }   → { steps[] }   (admin; 42b) the same walk,
+                           taking each given answer where it would take a default, so the endpoint, key
+                           prompt and model that follow a provider are that provider's. A form re-asks
+                           when a choice changes; an answer a question does not offer is passed over
+POST /v1/provision/models  { answers, slot?: "main" | "fallback" }   (admin, gated like POST /v1/agents)
+                         → the listing shape of POST /v1/providers/:id/models, for the role the answers
+                           describe: `roleFor`, the derivation POST /v1/agents writes from
+POST /v1/provision/verify  { answers, slot? }   (admin, gated like POST /v1/agents)
+                         → { ok, toolCall, elapsedMs, error?: { message, hint? } }   one short turn with
+                           a tool, init's check (21.8). A failed model is a 200 with ok: false
 POST /v1/agents            { answers: {step: value, …} }
                            | { template, name, vars?: {var: value, …} }
                          → 201 { id, dir, files[], adopted[] }
@@ -1208,6 +1220,9 @@ here that the server does not register, or a registered route missing from here,
 | `GET /auth/openrouter/callback` | `open` |
 | `GET /v1/providers` | `admin` |
 | `POST /v1/providers/:id/models` | `admin` |
+| `POST /v1/provision/steps` | `admin` |
+| `POST /v1/provision/models` | `admin` |
+| `POST /v1/provision/verify` | `admin` |
 | `POST /v1/agents/:id/reload` | `admin` |
 | `POST /v1/agents/:id/tools/refresh` | `admin` |
 | `GET /v1/agents/:id/vars` | `admin` |

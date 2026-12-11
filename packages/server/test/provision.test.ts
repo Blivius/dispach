@@ -581,3 +581,124 @@ describe("an agent's secrets", () => {
         await runtime.stop()
     })
 })
+
+describe("the form's re-walk, listing and check (42b)", () => {
+    /** The fake records what each route was asked with; the real walk and role are the CLI's to test. */
+    function roleProvisioner(manifestPath: string) {
+        const asked: { route: string; answers: Record<string, string>; slot?: string }[] = []
+        const base = fakeProvisioner(manifestPath)
+        const provisioner: Provisioner = {
+            ...base,
+            steps: async (answers) => {
+                asked.push({ route: "steps", answers: { ...answers } })
+                if (answers?.preset === "nope")
+                    throw new HarnessError({
+                        code: "provision_answer_invalid",
+                        message: 'preset is "nope"',
+                        hint: "pick a provider",
+                        field: "preset",
+                    })
+                return base.steps()
+            },
+            models: async (answers, slot) => {
+                asked.push({ route: "models", answers: { ...answers }, slot })
+                return { ok: true, models: [{ id: "deepseek-v4-flash" }], hidden: 2 }
+            },
+            verify: async (answers, slot) => {
+                asked.push({ route: "verify", answers: { ...answers }, slot })
+                return {
+                    ok: false,
+                    toolCall: false,
+                    elapsedMs: 12,
+                    error: { message: "401 from the provider", hint: "check the key" },
+                }
+            },
+        }
+        return { provisioner, asked }
+    }
+
+    test("the answers reach the walk, and a bad one is refused with its own hint", async () => {
+        const dir = workspace(OTHER)
+        const { provisioner, asked } = roleProvisioner(`${dir}/agent.yaml`)
+        const { runtime, call } = await harness({
+            token: TOKEN,
+            provision: provisioner,
+            origin: { host: "127.0.0.1" },
+        })
+        const ok = await local(call)("POST", "/v1/provision/steps", {
+            body: { answers: { preset: "deepseek" } },
+        })
+        expect(ok.status).toBe(200)
+        const body = (await ok.json()) as { steps: unknown[] }
+        expect(Array.isArray(body.steps)).toBe(true)
+        expect(asked.at(-1)).toEqual({ route: "steps", answers: { preset: "deepseek" } })
+
+        const bad = await local(call)("POST", "/v1/provision/steps", {
+            body: { answers: { preset: "nope" } },
+        })
+        expect(bad.status).toBe(400)
+        expect(((await bad.json()) as { error: { hint: string } }).error.hint).toBe(
+            "pick a provider",
+        )
+        await runtime.stop()
+    })
+
+    test("listing and checking pass the answers and the slot through", async () => {
+        const dir = workspace(OTHER)
+        const { provisioner, asked } = roleProvisioner(`${dir}/agent.yaml`)
+        const { runtime, call } = await harness({
+            token: TOKEN,
+            provision: provisioner,
+            origin: { host: "127.0.0.1" },
+        })
+        const answers = { preset: "deepseek", apiKey: "sk-x", fallback: "anthropic" }
+        const listed = await local(call)("POST", "/v1/provision/models", { body: { answers } })
+        expect(await listed.json()).toEqual({
+            ok: true,
+            models: [{ id: "deepseek-v4-flash" }],
+            hidden: 2,
+        })
+        expect(asked.at(-1)).toEqual({ route: "models", answers, slot: "main" })
+
+        // A model that fails its check is an answer, not an error: 200 with ok false.
+        const checked = await local(call)("POST", "/v1/provision/verify", {
+            body: { answers, slot: "fallback" },
+        })
+        expect(checked.status).toBe(200)
+        expect(((await checked.json()) as { ok: boolean }).ok).toBe(false)
+        expect(asked.at(-1)).toEqual({ route: "verify", answers, slot: "fallback" })
+
+        const slot = await local(call)("POST", "/v1/provision/verify", {
+            body: { answers, slot: "third" },
+        })
+        expect(((await slot.json()) as { error: { code: string } }).error.code).toBe(
+            "provision_slot_invalid",
+        )
+        await runtime.stop()
+    })
+
+    test("they are gated like creating, and absent they say so", async () => {
+        const dir = workspace(OTHER)
+        const { provisioner } = roleProvisioner(`${dir}/agent.yaml`)
+        // No credential on a public bind: a key would be sent to a provider for anybody.
+        const open = await harness({ provision: provisioner, origin: { host: "0.0.0.0" } })
+        const refused = await open.call("POST", "/v1/provision/verify", {
+            body: { answers: { preset: "deepseek" } },
+            headers: { host: "example.com:7420" },
+        })
+        expect(refused.status).toBe(403)
+        await open.runtime.stop()
+
+        // An embedder's provisioner from before these routes: steps and create only.
+        const { runtime, call } = await harness({
+            token: TOKEN,
+            provision: fakeProvisioner(`${dir}/agent.yaml`),
+            origin: { host: "127.0.0.1" },
+        })
+        const missing = await local(call)("POST", "/v1/provision/models", {
+            body: { answers: { preset: "deepseek" } },
+        })
+        expect(missing.status).toBe(501)
+        await runtime.stop()
+    })
+})

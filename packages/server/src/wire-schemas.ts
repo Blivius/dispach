@@ -1253,6 +1253,9 @@ export const ProvisionSteps = z.looseObject({
     steps: z.array(ProvisionStep),
 })
 
+/** `POST /v1/provision/steps`. */
+export const ProvisionStepList = z.looseObject({ steps: z.array(ProvisionStep) })
+
 /** `GET /v1/auth/chatgpt`. */
 export const ChatGPTPlanStatus = z.looseObject({
     available: z.boolean(),
@@ -1696,6 +1699,61 @@ function unwrap(schema: z.ZodType | undefined): z.ZodType | undefined {
     }
     return current
 }
+
+/** `POST /v1/provision/steps`: the answers a form has so far. */
+export const ProvisionStepsBody = z.object({
+    answers: refuse(
+        z
+            .record(
+                z.string(),
+                refuse(z.string(), {
+                    code: "provision_answer_invalid",
+                    hint: "Answers are strings, as POST /v1/agents takes them.",
+                    description: "One answer.",
+                }),
+            )
+            .optional(),
+        {
+            code: "provision_answers_invalid",
+            hint: 'Send { "answers": { "preset": "deepseek" } }: the choices made so far. Secrets are not needed to re-walk.',
+            description:
+                "The answers given so far. The walk takes each where it would take a default, so what follows them is served for them.",
+        },
+    ),
+})
+
+/** `POST /v1/provision/models` and `/verify`: a form's answers, and which of its two models. */
+export const ProvisionRoleBody = z.object({
+    answers: refuse(
+        z.record(
+            z.string(),
+            refuse(z.string(), {
+                code: "provision_answer_invalid",
+                hint: "Answers are strings, as POST /v1/agents takes them.",
+                description: "One answer.",
+            }),
+        ),
+        {
+            code: "provision_answers_required",
+            hint: 'Send { "answers": { "preset": "deepseek", "apiKey": "…", "model": "deepseek-chat" } }, the same answers POST /v1/agents takes.',
+            description:
+                "The form's answers. The role is derived from them exactly as POST /v1/agents writes it; a key in them is used for this request and never stored.",
+        },
+    ),
+    slot: refuse(z.enum(["main", "fallback"]).optional(), {
+        code: "provision_slot_invalid",
+        hint: "main or fallback. Absent is main.",
+        description: "Which model: the main one or the fallback.",
+    }),
+})
+
+/** `POST /v1/provision/verify`. */
+export const ModelCheck = z.looseObject({
+    ok: z.boolean(),
+    toolCall: z.boolean(),
+    elapsedMs: z.number(),
+    error: z.looseObject({ message: str, hint: str.optional() }).optional(),
+})
 
 /** `POST /v1/providers/:id/models`: which endpoint and which key to list with. Every field optional. */
 export const ModelListingRequest = z.object({

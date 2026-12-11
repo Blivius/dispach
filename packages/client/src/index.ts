@@ -901,6 +901,15 @@ export type ModelListingLike =
       }
     | { readonly ok: false; readonly kind: string; readonly reason: string; readonly hint: string }
 
+/** `POST /v1/provision/verify`: whether one short turn with a tool worked. */
+export interface ModelCheckLike {
+    readonly ok: boolean
+    /** The model called the offered tool. */
+    readonly toolCall: boolean
+    readonly elapsedMs: number
+    readonly error?: { readonly message: string; readonly hint?: string }
+}
+
 /**
  * One provisioning question, as `GET /v1/provision` serves it.
  *
@@ -1217,6 +1226,23 @@ export interface DispachClient {
      * cannot.
      */
     provision(): Promise<ProvisionOfferLike>
+    /**
+     * The questions again, walked from the answers given so far, so the endpoint, key prompt and model that
+     * follow a provider are that provider's. Re-ask when a choice changes.
+     */
+    provisionSteps(
+        answers: Readonly<Record<string, string>>,
+    ): Promise<{ readonly steps: readonly ProvisionStepLike[] }>
+    /** The models of the provider a form's answers name, listed with the key in them. Admin. */
+    provisionModels(
+        answers: Readonly<Record<string, string>>,
+        slot?: "main" | "fallback",
+    ): Promise<ModelListingLike>
+    /** One short turn with a tool through the model a form's answers name: `init`'s check. Admin. */
+    provisionVerify(
+        answers: Readonly<Record<string, string>>,
+        slot?: "main" | "fallback",
+    ): Promise<ModelCheckLike>
     /** Sign in with ChatGPT (decision 18.3): offered only by a loopback host the CLI started. */
     openaiPlan(): Promise<ChatGPTPlanLike>
     /** Start a ChatGPT sign-in; open the returned URL. OpenAI returns the browser to this server. */
@@ -1887,6 +1913,14 @@ export function createClient(options: ClientOptions): DispachClient {
         },
 
         provision: () => json<ProvisionOfferLike>("GET", "/v1/provision"),
+        provisionSteps: (answers) =>
+            json<{ readonly steps: readonly ProvisionStepLike[] }>("POST", "/v1/provision/steps", {
+                body: { answers },
+            }),
+        provisionModels: (answers, slot = "main") =>
+            json<ModelListingLike>("POST", "/v1/provision/models", { body: { answers, slot } }),
+        provisionVerify: (answers, slot = "main") =>
+            json<ModelCheckLike>("POST", "/v1/provision/verify", { body: { answers, slot } }),
         openaiPlan: () => json<ChatGPTPlanLike>("GET", "/v1/auth/openai"),
         openaiSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/openai/login"),
         openaiSignOut: () =>
