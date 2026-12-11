@@ -43,9 +43,9 @@ import {
     nextQuestion,
     type PartialAnswers,
     planFiles,
-    presetById,
     type Question,
     type QuestionDefaults,
+    roleFor,
     SECRET_STEPS,
     STEP_ORDER,
     slugify,
@@ -57,8 +57,18 @@ export const FLAG_FOR: Record<InitStep, string> = {
     user: "--user",
     name: "--name",
     purpose: "--purpose",
-    preset: "--preset",
+    // `--preset` sets it too, and stays (21.21).
+    preset: "--provider",
+    auth: "--auth",
+    profile: "--profile",
+    credential: "--credential",
     model: "--model",
+    fallback: "--fallback-provider",
+    fallbackBaseUrl: "--fallback-base-url",
+    fallbackRegion: "--fallback-region",
+    // No flag, same reason as the model key.
+    fallbackApiKey: "(asked at the prompt only)",
+    fallbackModel: "--fallback-model",
     baseUrl: "--base-url",
     region: "--region",
     apiKeyEnv: "--api-key-env",
@@ -126,7 +136,7 @@ export function fillDefaults(
             partial[question.step] = "(missing)"
             continue
         }
-        const checked = validateAnswer(question.step, question.fallback)
+        const checked = validateAnswer(question.step, question.fallback, defaults)
         if (checked.ok) partial[question.step] = checked.value
     }
     if (missing.length > 0) {
@@ -213,8 +223,17 @@ export function complete(
     // preset. Defaulted HERE, at the one funnel both the wizard and the scripted path pass through:
     // when this lived in the question list, removing the question silently dropped `apiKeyEnv` from
     // the manifest altogether and generated an agent with no key configuration at all.
-    const preset = presetById(answers.preset)
-    const keyVar = answers.apiKeyEnv ?? preset?.apiKeyEnv
+    // The provider's own variable, or `--api-key-env` (21.19), resolved with the rest of the role in `roleFor`.
+    const main = roleFor(partial, defaults, "main")
+    if (main === undefined) {
+        throw new HarnessError({
+            code: "cli_init_provider_unknown",
+            message: `The provider answer was ${JSON.stringify(answers.preset)}, which is not a provider here.`,
+            hint: "Pass --provider with an id from the catalogue (openai, anthropic, deepseek…), or `custom` with --base-url.",
+        })
+    }
+    const fallback = roleFor(partial, defaults, "fallback")
+    const keyVar = main.apiKeyEnv
     /**
      * Resolved **once**, above the literal, because two things read it.
      *
@@ -243,7 +262,16 @@ export function complete(
         user: answers.user,
         name: answers.name,
         purpose: answers.purpose,
-        preset: answers.preset as InitAnswers["preset"],
+        preset: main.provider,
+        ...(answers.auth === undefined ? {} : { auth: answers.auth }),
+        ...(main.profile === undefined ? {} : { profile: main.profile }),
+        ...(main.credential === undefined ? {} : { credential: main.credential }),
+        ...(answers.fallback === undefined ? {} : { fallback: answers.fallback }),
+        ...(fallback === undefined ? {} : { fallbackModel: fallback.id }),
+        ...(answers.fallbackApiKey === undefined || answers.fallbackApiKey === ""
+            ? {}
+            : { fallbackApiKey: answers.fallbackApiKey }),
+        roles: { main, ...(fallback === undefined ? {} : { fallback }) },
         model: answers.model,
         // Bedrock has no URL; `fillDefaults` never asked for one, so the field is empty rather than
         // the preset's "" by accident — and the renderer branches on `region`, not on it.
@@ -496,6 +524,13 @@ const REFUSED_STEPS: ReadonlyMap<InitStep, { readonly code: string; readonly hin
             },
         ],
         [
+            "credential",
+            {
+                code: "provision_credential_refused",
+                hint: "A key saved on this host belongs to its operator, and an agent created over the API is somebody else's. Send the key as answers.apiKey; it is written to that agent's own .env (decision 21.20).",
+            },
+        ],
+        [
             "daemon",
             {
                 code: "provision_daemon_refused",
@@ -516,6 +551,25 @@ const REFUSED_CHOICES: ReadonlyMap<
     InitStep,
     ReadonlyMap<string, { readonly code: string; readonly hint: string }>
 > = new Map([
+    [
+        "auth",
+        new Map([
+            [
+                "signin",
+                {
+                    code: "provision_sign_in_refused",
+                    hint: "A sign-in opens a browser on this host for its operator. Sign in with `auth openai login` or `auth openrouter login` at a terminal, or send answers.apiKey.",
+                },
+            ],
+            [
+                "saved",
+                {
+                    code: "provision_credential_refused",
+                    hint: "A key saved on this host belongs to its operator, and an agent created over the API is somebody else's. Send the key as answers.apiKey; it is written to that agent's own .env (decision 21.20).",
+                },
+            ],
+        ]),
+    ],
     [
         "skills",
         new Map([
@@ -538,8 +592,8 @@ const REFUSED_CHOICES: ReadonlyMap<
  * does not validate (the empty one on a required text question) passes through unchanged: empty is
  * what "you must answer this" looks like on the wire, and `optional` says which it is.
  */
-function canonical(question: Question): string {
-    const checked = validateAnswer(question.step, question.fallback)
+function canonical(question: Question, defaults?: QuestionDefaults): string {
+    const checked = validateAnswer(question.step, question.fallback, defaults)
     return checked.ok ? checked.value : question.fallback
 }
 
@@ -743,7 +797,7 @@ export function provisionAgent(input: ProvisionRequest): ProvisionResult {
                 field: key,
             })
         }
-        const checked = validateAnswer(step, raw)
+        const checked = validateAnswer(step, raw, input.defaults)
         if (!checked.ok) {
             throw new HarnessError({
                 code: "provision_answer_invalid",

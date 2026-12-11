@@ -19,10 +19,11 @@ import {
     type InitStep,
     nextQuestion,
     type PartialAnswers,
-    PRESETS,
-    presetById,
+    providerFor,
     type Question,
     type QuestionDefaults,
+    type RoleAnswer,
+    roleFor,
     SECRET_STEPS,
     validateAnswer,
 } from "#lib/init-flow"
@@ -52,13 +53,15 @@ export function startWizard(given: PartialAnswers, defaults: QuestionDefaults): 
         log: [],
         phase: "asking",
         editor: EMPTY_EDITOR,
-        select: { index: 0, count: PRESETS.length },
+        select: { index: 0, count: 0 },
         error: undefined,
         defaults,
     }
     // Flags may already answer everything (`init --user … --name … --preset …` at a TTY): the
     // wizard then opens directly on the confirm screen rather than asking zero questions oddly.
-    return currentQuestion(state) === undefined ? enterConfirm(state) : state
+    return currentQuestion(state) === undefined
+        ? enterConfirm(state)
+        : { ...state, ...freshFor(state) }
 }
 
 export function partialOf(state: WizardState): PartialAnswers {
@@ -120,6 +123,10 @@ export type WizardAction =
     | { readonly kind: "edit"; readonly intent: Intent }
     | { readonly kind: "list"; readonly intent: ListIntent }
     | { readonly kind: "commit" }
+    /** Commit this value for the current question: a picker's row, or the text typed into its filter. */
+    | { readonly kind: "answer"; readonly value: string }
+    /** What the root learned since the start: a listing, a sign-in. Merged; the answers are untouched. */
+    | { readonly kind: "defaults"; readonly defaults: Partial<QuestionDefaults> }
     | { readonly kind: "back" }
     | { readonly kind: "abort" }
 
@@ -142,13 +149,17 @@ function freshFor(state: WizardState): Pick<WizardState, "editor" | "select" | "
         editor: EMPTY_EDITOR,
         select: {
             index: cursorFor(question),
-            count: options === undefined ? PRESETS.length : options.length,
+            count: options === undefined ? 0 : options.length,
         },
         error: undefined,
     }
 }
 
-/** Prefill the cursor from the question's own fallback ("1" → 0). */
+/**
+ * Prefill the cursor from the question's own fallback ("1" → 0). A fallback given by *name* leaves the cursor on the
+ * first row on purpose: the order on screen and the scripted default are two decisions (the skills question lists
+ * the catalogue search first and defaults to `starter`).
+ */
 function cursorFor(question: Question | undefined): number {
     const options = question?.options
     if (options === undefined) return 0
@@ -210,20 +221,33 @@ export function reduceWizard(state: WizardState, action: WizardAction): WizardSt
                     : state.editor.value.trim() === ""
                       ? question.fallback
                       : state.editor.value
+            return answer(state, question, raw)
+        }
 
-            const checked = validateAnswer(question.step, raw)
-            if (!checked.ok) {
-                return { ...state, error: checked.reason }
-            }
+        case "answer": {
+            if (state.phase !== "asking") return state
+            const question = currentQuestion(state)
+            if (question === undefined) return enterConfirm(state)
+            return answer(state, question, action.value)
+        }
 
-            const advanced: WizardState = {
-                ...state,
-                log: [...state.log, { step: question.step, value: checked.value }],
-            }
-            const next = { ...advanced, ...freshFor(advanced) }
-            return currentQuestion(next) === undefined ? enterConfirm(next) : next
+        case "defaults": {
+            const merged = { ...state, defaults: { ...state.defaults, ...action.defaults } }
+            // The question on screen may have changed shape (a text field became a list), so its cursor resets.
+            return state.phase === "asking" ? { ...merged, ...freshFor(merged) } : merged
         }
     }
+}
+
+function answer(state: WizardState, question: Question, raw: string): WizardState {
+    const checked = validateAnswer(question.step, raw, state.defaults)
+    if (!checked.ok) return { ...state, error: checked.reason }
+    const advanced: WizardState = {
+        ...state,
+        log: [...state.log, { step: question.step, value: checked.value }],
+    }
+    const next = { ...advanced, ...freshFor(advanced) }
+    return currentQuestion(next) === undefined ? enterConfirm(next) : next
 }
 
 /**
@@ -243,17 +267,33 @@ export function summaryRows(
     state: WizardState,
 ): readonly { readonly label: string; readonly value: string }[] {
     const partial = partialOf(state)
-    const preset = partial.preset === undefined ? undefined : presetById(partial.preset)
-    const endpoint = `${partial.model ?? ""} at ${partial.region === undefined ? (partial.baseUrl ?? "") : `Bedrock ${partial.region}`}`
-    const keyVar = partial.apiKeyEnv ?? preset?.apiKeyEnv
-    const key =
-        keyVar === undefined
-            ? " (no key)"
-            : ` (${keyVar}=${partial.apiKey === undefined || partial.apiKey === "" ? "not set yet" : maskSecret(partial.apiKey)})`
+    const describe = (role: RoleAnswer | undefined): string => {
+        if (role === undefined) return "none"
+        const where = role.plan
+            ? "the ChatGPT plan"
+            : role.region !== undefined
+              ? `Bedrock ${role.region}${role.profile === undefined ? "" : ` (profile ${role.profile})`}`
+              : // The provider's name when it is the catalogue's own endpoint: a URL is what makes this row wrap at 80.
+                role.baseUrl === providerFor(role.provider, state.defaults)?.baseUrl
+                ? role.provider
+                : (role.baseUrl ?? "")
+        const key =
+            role.credential !== undefined
+                ? ` (saved key ${role.credential})`
+                : role.apiKeyEnv === undefined
+                  ? ""
+                  : role.apiKey !== undefined
+                    ? ` (${role.apiKeyEnv}: ${maskSecret(role.apiKey)}, saved on this machine)`
+                    : state.defaults.envKeys?.has(role.apiKeyEnv) === true
+                      ? ` (${role.apiKeyEnv} from your environment)`
+                      : ` (${role.apiKeyEnv}: not set yet)`
+        return `${role.id} at ${where}${key}`
+    }
     return [
         { label: "agent", value: partial.name ?? "" },
         { label: "for", value: `${partial.user ?? ""} — ${partial.purpose ?? ""}` },
-        { label: "endpoint", value: `${endpoint}${key}` },
+        { label: "model", value: describe(roleFor(partial, state.defaults, "main")) },
+        { label: "fallback", value: describe(roleFor(partial, state.defaults, "fallback")) },
         // Derived when the answer was `sandbox` or `here`, because the `dir` question is not asked
         // then — and this row is the last thing read before anything is written, so it has to name
         // the directory that will actually exist. `dirFor` is the same function `complete()` calls;
@@ -273,10 +313,18 @@ export function answeredRows(
         user: "Your name",
         name: "Agent name",
         purpose: "Purpose",
-        preset: "Endpoint",
+        preset: "Provider",
+        auth: "Reached by",
+        profile: "AWS profile",
+        credential: "Saved key",
         model: "Model",
         baseUrl: "Base URL",
         region: "AWS region",
+        fallback: "Fallback",
+        fallbackBaseUrl: "Fallback URL",
+        fallbackRegion: "Fallback region",
+        fallbackApiKey: "Fallback key",
+        fallbackModel: "Fallback model",
         apiKeyEnv: "Key env var",
         apiKey: "API key",
         web: "Internet",

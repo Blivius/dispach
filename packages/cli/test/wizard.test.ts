@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import { dirFor, PRESETS } from "#lib/init-flow"
+import { dirFor, providersOf } from "#lib/init-flow"
 import {
     currentQuestion,
     isSelectStep,
@@ -103,16 +103,17 @@ describe("the happy path", () => {
         // The index is **derived**, because a literal `3` meant `ollama` until four presets were
         // inserted above it in 0.1.2 and then meant `openrouter` — which has a key, so the question
         // was not skipped and this test failed for a reason that had nothing to do with it.
-        const ollamaAt = PRESETS.findIndex((preset) => preset.id === "ollama")
+        const ollamaAt = providersOf(DEFAULTS).findIndex((provider) => provider.id === "ollama")
         expect(ollamaAt).toBeGreaterThan(-1)
         state = reduceWizard(state, {
             kind: "list",
             intent: { kind: "move", move: { kind: "jump", index: ollamaAt } },
         })
         state = commit(state)
-        expect(stepCounts(state).total).toBe(totalBefore - 1)
-        state = commit(state) // model default
+        // The default provider, openai, asks how to reach it and for a key; a local server asks neither.
+        expect(stepCounts(state).total).toBe(totalBefore - 2)
         state = commit(state) // baseUrl default
+        state = commit(state) // model default
         // Everything after the endpoint takes its default. apiKeyEnv is skipped by the keyless
         // preset, which is what this test is about.
         state = commitRest(state)
@@ -127,7 +128,6 @@ describe("validation", () => {
             { user: "M", name: "Pip", purpose: "x", preset: "custom" },
             DEFAULTS,
         )
-        state = answer(state, "some-model") // model (custom has no default)
         state = answer(state, "https://x.example/v1/chat/completions") // baseUrl — the classic mistake
         expect(state.error).toContain("version segment")
         expect(currentQuestion(state)?.step).toBe("baseUrl")
@@ -150,16 +150,20 @@ describe("back navigation", () => {
         expect(partialOf(state).user).toBe("Moeen")
     })
 
-    test("re-answering the preset re-derives the downstream defaults", () => {
+    test("re-answering the provider re-derives the downstream defaults", () => {
         let state = startWizard({ user: "M", name: "Pip", purpose: "x" }, DEFAULTS)
-        state = commit(state) // preset: default index 0 = openai
-        expect(currentQuestion(state)?.fallback).toBe("gpt-5-6-sol")
-        state = reduceWizard(state, { kind: "back" }) // back onto preset
+        state = commit(state) // provider: index 0 = openai
+        expect(currentQuestion(state)?.step).toBe("auth")
+        state = reduceWizard(state, { kind: "back" }) // back onto the provider
+        const deepseekAt = providersOf(DEFAULTS).findIndex((provider) => provider.id === "deepseek")
         state = reduceWizard(state, {
             kind: "list",
-            intent: { kind: "move", move: { kind: "jump", index: 2 } },
+            intent: { kind: "move", move: { kind: "jump", index: deepseekAt } },
         })
         state = commit(state) // deepseek now
+        expect(currentQuestion(state)?.fallback).toBe("https://api.deepseek.com/v1")
+        state = commit(state) // its endpoint
+        state = answer(state, "") // no key yet
         expect(currentQuestion(state)?.fallback).toBe("deepseek-v4-flash")
     })
 
@@ -198,6 +202,7 @@ describe("flags answering everything", () => {
         model: "deepseek-v4-pro",
         baseUrl: "https://api.deepseek.com/v1",
         apiKeyEnv: "MODEL_API_KEY",
+        fallback: "none",
         system: "none",
         web: "none",
         composio: "none",
@@ -231,9 +236,40 @@ describe("flags answering everything", () => {
         state = reduceWizard(state, { kind: "commit" })
 
         expect(state.phase).toBe("confirm")
-        const endpoint = summaryRows(state).find((row) => row.label === "endpoint")?.value ?? ""
-        expect(endpoint.includes("sk-secret")).toBe(false)
-        expect(endpoint).toContain("MODEL_API_KEY=")
+        const model = summaryRows(state).find((row) => row.label === "model")?.value ?? ""
+        expect(model.includes("sk-secret")).toBe(false)
+        expect(model).toContain("MODEL_API_KEY: sk-••••••et, saved on this machine")
+    })
+
+    test("an exported key reads as in use, and the catalogue's own endpoint as the provider", () => {
+        // `init` used the exported key for the listing and the check, and an export beats the agent's .env at run
+        // time: "not set yet" sent somebody to fill in a key that was already working.
+        const state = startWizard(
+            {
+                ...ALL_FLAGS,
+                preset: "deepseek",
+                model: "deepseek-v4-flash",
+                apiKey: "",
+                apiKeyEnv: "DEEPSEEK_API_KEY",
+            },
+            { ...DEFAULTS, envKeys: new Set(["DEEPSEEK_API_KEY"]) },
+        )
+        expect(state.phase).toBe("confirm")
+        const model = summaryRows(state).find((row) => row.label === "model")?.value ?? ""
+        expect(model).toBe("deepseek-v4-flash at deepseek (DEEPSEEK_API_KEY from your environment)")
+        const unset = startWizard(
+            {
+                ...ALL_FLAGS,
+                preset: "deepseek",
+                model: "deepseek-v4-flash",
+                apiKey: "",
+                apiKeyEnv: "DEEPSEEK_API_KEY",
+            },
+            DEFAULTS,
+        )
+        expect(summaryRows(unset).find((row) => row.label === "model")?.value).toContain(
+            "DEEPSEEK_API_KEY: not set yet",
+        )
     })
 
     test("a keyless preset asks nothing and opens on confirm", () => {
@@ -242,7 +278,8 @@ describe("flags answering everything", () => {
         expect(summaryRows(state).map((row) => row.label)).toEqual([
             "agent",
             "for",
-            "endpoint",
+            "model",
+            "fallback",
             "directory",
         ])
     })

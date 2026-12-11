@@ -27,6 +27,7 @@ import {
     composioEnabled,
     type InitAnswers,
     type InitStep,
+    modelKeys,
     planFiles,
     type QuestionDefaults,
     SKILLS_CHOICES,
@@ -35,6 +36,7 @@ import {
     validateAnswer,
     webBackendByValue,
 } from "#lib/init-flow"
+import { initDefaults, saveTypedKey } from "#lib/init-live"
 import { findAndInstallSkill } from "#lib/init-skills"
 import { type PairOutcome, pairLater, pairWhatsApp } from "#lib/init-whatsapp"
 import { negotiateKeyboard } from "#lib/keyboard"
@@ -77,8 +79,6 @@ export async function initInteractive(options: InitOptions): Promise<InitResult>
 }
 
 async function runInit(options: InitOptions): Promise<InitResult> {
-    const partial = fromFlags(options)
-
     // Interactive only when `run` would have rendered rich: both streams are terminals and
     // nothing (CI, NO_COLOR, --plain, a dumb TERM) asked for scriptable behaviour. `--yes` opts
     // out even at a terminal.
@@ -91,7 +91,11 @@ async function runInit(options: InitOptions): Promise<InitResult> {
 
     // The dir question defaults into the home sandbox, computed here because the flow module is
     // pure and may not touch the filesystem or environment. An explicit [dir] still overrides.
-    const defaults = { agentDirBase: agentsDir() }
+    // The catalogue and what this machine has saved, before the first question: a flag naming a provider is checked
+    // against the same list the wizard offers. Only at a terminal is models.dev asked for a newer copy and are the
+    // local ports probed; `--yes` reads the vendored snapshot and reaches no network.
+    const defaults = await initDefaults(agentsDir(), process.env, interactive)
+    const partial = fromFlags(options, defaults)
 
     if (interactive) {
         // The Ink wizard, lazily — the renderer must never be paid for by a flag-driven run.
@@ -110,7 +114,9 @@ async function runInit(options: InitOptions): Promise<InitResult> {
 
     // Asked once, here, and never at boot: the endpoint's own window beats the registry's guess by
     // model id (decision 14.124). Unknown is fine; the registry stays in charge.
-    const completed = complete(partial, defaults)
+    const completed = await savedKeys(complete(partial, defaults))
+    // The wizard runs a sign-in itself, so only a scripted run can arrive here with one unfinished.
+    if (!interactive) refuseUnfinishedSignIn(completed, defaults)
     const keyForProbe =
         completed.apiKey ??
         (completed.apiKeyEnv === undefined ? undefined : process.env[completed.apiKeyEnv])
@@ -151,12 +157,15 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     // Hoisted out of the try below, because installing a skill needs the same stub: a manifest written
     // sixty milliseconds ago names a key variable whose line is deliberately empty, so *every* load during
     // init has to tolerate it, not just this one.
-    const keyVar = answers.apiKeyEnv
-    const needsStub =
-        keyVar !== undefined &&
-        answers.apiKey === undefined &&
-        (process.env[keyVar] === undefined || process.env[keyVar] === "")
-    const envOverlay = needsStub && keyVar !== undefined ? { [keyVar]: "(pending)" } : undefined
+    // Every model key the .env leaves blank, the fallback's included.
+    const pending = modelKeys(answers).filter(
+        ([name, value]) =>
+            value === "" && (process.env[name] === undefined || process.env[name] === ""),
+    )
+    const envOverlay =
+        pending.length === 0
+            ? undefined
+            : Object.fromEntries(pending.map(([name]) => [name, "(pending)"]))
 
     let distilled = false
     try {
@@ -325,14 +334,72 @@ function skillsPair(raw: string | undefined): [InitStep, string | undefined][] {
     ]
 }
 
+/**
+ * A typed key goes to the machine store, and the role names it instead (21.20). After the person confirmed, because
+ * nothing is written before that; a scripted run has no typed key and saves nothing.
+ */
+async function savedKeys(answers: InitAnswers): Promise<InitAnswers> {
+    const roles = answers.roles
+    if (roles === undefined) return answers
+    const agent = slugify(answers.name)
+    const main = await saveTypedKey(roles.main, agent, process.env)
+    const fallback =
+        roles.fallback === undefined
+            ? undefined
+            : await saveTypedKey(roles.fallback, agent, process.env)
+    const { apiKey: _key, fallbackApiKey: _fallbackKey, ...rest } = answers
+    return {
+        ...rest,
+        ...(main.apiKeyEnv === undefined ? {} : { apiKeyEnv: main.apiKeyEnv }),
+        roles: { main, ...(fallback === undefined ? {} : { fallback }) },
+    }
+}
+
+/**
+ * A sign-in chosen by flag, where nothing has signed in yet. The wizard runs the sign-in itself; `--yes` and a pipe
+ * cannot, and an agent written anyway would refuse every turn.
+ */
+function refuseUnfinishedSignIn(answers: InitAnswers, defaults: QuestionDefaults): void {
+    const main = answers.roles?.main
+    if (main === undefined) return
+    const missing =
+        main.plan === true
+            ? defaults.planSignedIn !== true
+            : main.credential !== undefined && defaults.saved?.has(main.credential) !== true
+    if (!missing) return
+    const command =
+        main.plan === true || main.provider === "openrouter"
+            ? `${BRAND.slug} auth ${main.provider} login`
+            : `${BRAND.slug} auth add ${main.provider}`
+    throw new HarnessError({
+        code: "cli_init_not_signed_in",
+        message:
+            main.plan === true
+                ? "--auth signin needs a ChatGPT sign-in on this machine, and there is none."
+                : `The saved credential "${main.credential}" does not exist on this machine.`,
+        hint: `Run \`${command}\` first, or run init at a terminal to be walked through it.`,
+    })
+}
+
 /** Flag values pass the same per-step validation the wizard applies — a bad flag fails by name. */
-function fromFlags(options: InitOptions): Partial<Record<InitStep, string>> {
+function fromFlags(
+    options: InitOptions,
+    defaults: QuestionDefaults,
+): Partial<Record<InitStep, string>> {
     const given: Partial<Record<InitStep, string>> = {}
     const pairs: readonly [InitStep, string | undefined][] = [
         ["user", options.user],
         ["name", options.name],
         ["purpose", options.purpose],
-        ["preset", options.preset],
+        // `--provider` is the new name for the same step and wins when both are given (21.21).
+        ["preset", options.provider ?? options.preset],
+        ["auth", options.credential === undefined ? options.auth : "saved"],
+        ["profile", options.profile],
+        ["credential", options.credential],
+        ["fallback", options.fallbackProvider],
+        ["fallbackModel", options.fallbackModel],
+        ["fallbackBaseUrl", options.fallbackBaseUrl],
+        ["fallbackRegion", options.fallbackRegion],
         ["model", options.model],
         ["baseUrl", options.baseUrl],
         ["region", options.region],
@@ -357,7 +424,7 @@ function fromFlags(options: InitOptions): Partial<Record<InitStep, string>> {
     ]
     for (const [step, raw] of pairs) {
         if (raw === undefined) continue
-        const checked = validateAnswer(step, raw)
+        const checked = validateAnswer(step, raw, defaults)
         if (!checked.ok) {
             throw new HarnessError({
                 code: "cli_init_flag_invalid",
@@ -423,8 +490,10 @@ function nextSteps(
     const steps: string[] = []
     // Only when there is genuinely nothing to run with. Telling someone to add a key they just
     // typed in is the kind of instruction people learn to skip past.
-    if (answers.apiKeyEnv !== undefined && answers.apiKey === undefined) {
-        steps.push(`Add your key: edit ${join(targetDir, ".env")} and set ${answers.apiKeyEnv}=`)
+    // Not for a key already exported: it beats the agent's .env at run time, which is how init just used it.
+    for (const [name, value] of modelKeys(answers)) {
+        if (value === "" && (process.env[name] ?? "") === "")
+            steps.push(`Add your key: edit ${join(targetDir, ".env")} and set ${name}=`)
     }
     // Same rule as the model key: only when there is genuinely nothing to search with. A search
     // agent whose key is blank starts fine and fails at the first web_search naming the variable —

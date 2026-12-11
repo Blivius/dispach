@@ -284,9 +284,22 @@ export interface InitOptions {
     readonly name?: string
     readonly purpose?: string
     readonly preset?: string
+    /** The same step as `preset`, by its new name (21.21). Wins when both are given. */
+    readonly provider?: string
+    /** How the main model reaches its provider: signin, saved, key, chain or profile. */
+    readonly auth?: string
+    /** An AWS profile, with `--auth profile`. */
+    readonly profile?: string
+    /** A saved credential's name (`openrouter@work`); implies `--auth saved`. */
+    readonly credential?: string
     readonly model?: string
     readonly baseUrl?: string
     readonly apiKeyEnv?: string
+    /** `none`, or the fallback model's provider. */
+    readonly fallbackProvider?: string
+    readonly fallbackModel?: string
+    readonly fallbackBaseUrl?: string
+    readonly fallbackRegion?: string
     /** `none`, `read`, or `full` — how much of this machine the agent may touch. */
     readonly system?: string
     readonly web?: string

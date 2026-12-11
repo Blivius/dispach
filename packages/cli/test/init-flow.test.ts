@@ -37,6 +37,7 @@ const ANSWERS: InitAnswers = {
     baseUrl: "https://api.deepseek.com/v1",
     apiKeyEnv: "MODEL_API_KEY",
     apiKey: "sk-test-value",
+    fallback: "none",
     system: "none",
     web: "none",
     composio: "none",
@@ -90,10 +91,14 @@ describe("nextQuestion", () => {
             "user",
             "name",
             "purpose",
+            // Provider, then how to reach it, then the models it serves (21.1): the endpoint and the key come
+            // before the model, because the model list is read with them. `auth` is skipped: deepseek offers only
+            // a key until one is saved.
             "preset",
-            "model",
             "baseUrl",
             "apiKey",
+            "model",
+            "fallback",
             "system",
             "web",
             "composio",
@@ -122,10 +127,14 @@ describe("nextQuestion", () => {
         expect(steps.includes("apiKey")).toBe(false)
     })
 
-    test("model and base URL default from the chosen preset; custom offers nothing", () => {
+    test("the endpoint and the model default from the chosen provider; custom offers nothing", () => {
+        const deepseek = { user: "a", name: "b", purpose: "c", preset: "deepseek" }
+        expect(nextQuestion(deepseek, DEFAULTS)?.fallback).toBe("https://api.deepseek.com/v1")
         expect(
-            nextQuestion({ user: "a", name: "b", purpose: "c", preset: "deepseek" }, DEFAULTS)
-                ?.fallback,
+            nextQuestion(
+                { ...deepseek, baseUrl: "https://api.deepseek.com/v1", apiKey: "" },
+                DEFAULTS,
+            )?.fallback,
         ).toBe("deepseek-v4-flash")
         expect(
             nextQuestion({ user: "a", name: "b", purpose: "c", preset: "custom" }, DEFAULTS)
@@ -602,6 +611,7 @@ describe("the web question", () => {
             model: "m",
             baseUrl: "https://x.example/v1",
             apiKey: "",
+            fallback: "none",
             system: "none",
         }
         // An answer the flow would discard is a question that lies.
@@ -708,6 +718,7 @@ describe("the Composio question", () => {
             model: "m",
             baseUrl: "https://x.example/v1",
             apiKey: "",
+            fallback: "none",
             system: "none",
             web: "none",
         }

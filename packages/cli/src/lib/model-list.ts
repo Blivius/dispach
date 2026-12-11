@@ -27,6 +27,10 @@ export interface ListedModel {
     readonly reasoning?: boolean
     /** `true` when the server or models.dev says the model calls tools; absent when nothing says either way. */
     readonly tools?: boolean
+    /** Bedrock's listing: the display name, the model's maker, and whether the id is a cross-region profile. */
+    readonly name?: string
+    readonly provider?: string
+    readonly profile?: boolean
 }
 
 export type ModelListing =

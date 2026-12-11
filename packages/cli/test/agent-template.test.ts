@@ -54,7 +54,8 @@ function sandbox(): { root: string; agents: string; templates: string } {
     const agents = join(root, "agents")
     const templates = join(root, "templates")
     const base = provisionAgent({
-        answers: { user: "you", name: "base", apiKey: "sk-base" },
+        // The generic name, which the template below reads; the default provider would name OPENAI_API_KEY (21.19).
+        answers: { user: "you", name: "base", apiKey: "sk-base", apiKeyEnv: "MODEL_API_KEY" },
         defaults: { agentDirBase: join(root, "scratch") },
     })
     const template = join(templates, "support")

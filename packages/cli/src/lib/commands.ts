@@ -97,8 +97,58 @@ export const COMMANDS: readonly CommandSpec[] = [
                 // ollama | custom" while `PRESETS` had grown to nine — a hand-kept copy beside a
                 // real table, which is the drift this repo keeps paying for and which `--help`
                 // exists to be the authority on.
-                help: `model endpoint: ${PRESETS.map((preset) => preset.id).join(" | ")}`,
+                help: `the old name for --provider: ${PRESETS.map((preset) => preset.id).join(" | ")}`,
                 defaultHelp: "openai",
+            },
+            {
+                name: "provider",
+                kind: "string",
+                placeholder: "id",
+                help: "model provider: a catalogue id (openai, anthropic, deepseek, ollama…) or custom",
+                defaultHelp: "openai",
+            },
+            {
+                name: "auth",
+                kind: "string",
+                placeholder: "how",
+                help: "how it reaches the provider: key | saved | signin | chain | profile",
+            },
+            {
+                name: "profile",
+                kind: "string",
+                placeholder: "name",
+                help: "AWS profile, with --auth profile",
+            },
+            {
+                name: "credential",
+                kind: "string",
+                placeholder: "name",
+                help: "a key saved with `auth add` (openrouter, openrouter@work)",
+            },
+            {
+                name: "fallback-provider",
+                kind: "string",
+                placeholder: "id",
+                help: "the fallback model's provider, or none",
+                defaultHelp: "none",
+            },
+            {
+                name: "fallback-model",
+                kind: "string",
+                placeholder: "id",
+                help: "the fallback model id",
+            },
+            {
+                name: "fallback-base-url",
+                kind: "string",
+                placeholder: "url",
+                help: "the fallback's endpoint, for a custom one",
+            },
+            {
+                name: "fallback-region",
+                kind: "string",
+                placeholder: "aws-region",
+                help: "AWS region, for a Bedrock fallback",
             },
             { name: "model", kind: "string", placeholder: "id", help: "model id" },
             { name: "base-url", kind: "string", placeholder: "url", help: "endpoint base URL" },
@@ -106,14 +156,14 @@ export const COMMANDS: readonly CommandSpec[] = [
                 name: "region",
                 kind: "string",
                 placeholder: "aws-region",
-                help: "AWS region, with --preset bedrock (credentials come from the AWS chain)",
+                help: "AWS region, with --provider amazon-bedrock",
             },
             {
                 name: "api-key-env",
                 kind: "string",
                 placeholder: "VAR",
-                help: "env var that will hold the key; omitted for ollama",
-                defaultHelp: "MODEL_API_KEY",
+                help: "env var that will hold the key; omitted for a local server",
+                defaultHelp: "the provider's own, e.g. OPENAI_API_KEY",
             },
             {
                 name: "system",

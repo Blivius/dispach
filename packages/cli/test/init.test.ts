@@ -38,7 +38,8 @@ const FLAGS = {
 // values would override the generated agent's own .env through the real-env-wins layering — the
 // documented way a test aimed at one endpoint quietly hits another. The key is stubbed the same
 // way init's own validate step stubs it, because the generated .env leaves it empty on purpose.
-const STUB_ENV = { MODEL_API_KEY: "(pending)" }
+// The provider names its own variable (21.19): deepseek for the fixture, the generic one for `custom`.
+const STUB_ENV = { DEEPSEEK_API_KEY: "(pending)", MODEL_API_KEY: "(pending)" }
 
 describe("initCommand runs the whole funnel", () => {
     // The real guard for a flag-only answer, and the one the `planFiles` tests cannot be. Between a
@@ -293,7 +294,7 @@ describe("initCommand", () => {
             env: {},
         })
         expect(loaded.manifest.model.main.baseUrl).toBe("http://localhost:11434/v1")
-        expect(readFileSync(join(dir, ".env"), "utf8").includes("MODEL_API_KEY")).toBe(false)
+        expect(readFileSync(join(dir, ".env"), "utf8")).not.toMatch(/_API_KEY=/)
 
         // The soul gate's other branch, asserted on the preset that actually has a small window.
         // It used to live on the deepseek test, which stopped exercising it the moment that preset
@@ -456,10 +457,11 @@ describe("the API key", () => {
         expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
 
         const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
-        expect(yaml).toContain("apiKeyEnv: MODEL_API_KEY")
+        // Named after the provider (21.19), so a fallback from another provider can have a variable of its own.
+        expect(yaml).toContain("apiKeyEnv: DEEPSEEK_API_KEY")
 
         const env = readFileSync(join(dir, ".env"), "utf8")
-        expect(env).toContain("MODEL_API_KEY=")
+        expect(env).toContain("DEEPSEEK_API_KEY=")
     })
 
     test("the variable is defaulted from the preset, not left to a question nobody answers", async () => {
@@ -478,6 +480,165 @@ describe("the API key", () => {
         expect(readFileSync(join(dir, "agent.yaml"), "utf8").includes("\n    apiKeyEnv:")).toBe(
             false,
         )
-        expect(readFileSync(join(dir, ".env"), "utf8").includes("MODEL_API_KEY")).toBe(false)
+        expect(readFileSync(join(dir, ".env"), "utf8")).not.toMatch(/_API_KEY=/)
+    })
+})
+
+/**
+ * The provider flags (21.19–21.21), read back out of the written files: between a flag and the file sit
+ * `fromFlags`, `complete()`'s object literal and `manifestFor`, and a literal drops a field with no type error.
+ * The sandbox points at a temp directory, so nothing saved on this machine changes what the run sees.
+ */
+describe("init's provider flags", () => {
+    async function inSandbox(run: (home: string) => Promise<void>): Promise<void> {
+        const home = mkdtempSync(join(tmpdir(), "init-provider-"))
+        const before = process.env[`${BRAND.envPrefix}HOME`]
+        process.env[`${BRAND.envPrefix}HOME`] = home
+        try {
+            await run(home)
+        } finally {
+            if (before === undefined) delete process.env[`${BRAND.envPrefix}HOME`]
+            else process.env[`${BRAND.envPrefix}HOME`] = before
+        }
+    }
+
+    test("--provider anthropic writes the Messages API and the provider's own key name", async () => {
+        await inSandbox(async () => {
+            const dir = scratch()
+            const { preset: _preset, ...flags } = FLAGS
+            expect(await initCommand({ ...flags, dir, provider: "anthropic" })).toBe(EXIT_OK)
+            const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
+            expect(yaml).toContain("api: anthropic-messages")
+            expect(yaml).toContain("apiKeyEnv: ANTHROPIC_API_KEY")
+            expect(readFileSync(join(dir, ".env"), "utf8")).toContain("ANTHROPIC_API_KEY=")
+        })
+    })
+
+    test("--fallback-provider and --fallback-model write a live fallback the manifest loads", async () => {
+        await inSandbox(async () => {
+            const dir = scratch()
+            const { preset: _preset, ...flags } = FLAGS
+            expect(
+                await initCommand({
+                    ...flags,
+                    dir,
+                    provider: "openai",
+                    fallbackProvider: "deepseek",
+                    fallbackModel: "deepseek-v4-flash",
+                }),
+            ).toBe(EXIT_OK)
+            const loaded = loadManifest(join(dir, "agent.yaml"), {
+                env: { OPENAI_API_KEY: "(pending)", DEEPSEEK_API_KEY: "(pending)" },
+            })
+            const fallback = loaded.manifest.model.main.fallbacks?.[0]
+            expect(fallback?.id).toBe("deepseek-v4-flash")
+            expect(fallback?.apiKeyEnv).toBe("DEEPSEEK_API_KEY")
+            const env = readFileSync(join(dir, ".env"), "utf8")
+            expect(env).toContain("OPENAI_API_KEY=")
+            expect(env).toContain("DEEPSEEK_API_KEY=")
+        })
+    })
+
+    test("--credential names a saved key in the manifest, and no variable", async () => {
+        await inSandbox(async (home) => {
+            const { saveKey } = await import("#lib/saved-keys")
+            await saveKey(
+                "openrouter",
+                { key: "sk-or-0000000001", keyEnv: "OPENROUTER_API_KEY" },
+                { [`${BRAND.envPrefix}HOME`]: home },
+            )
+            const dir = scratch()
+            const { preset: _preset, ...flags } = FLAGS
+            expect(
+                await initCommand({
+                    ...flags,
+                    dir,
+                    provider: "openrouter",
+                    credential: "openrouter",
+                    model: "openai/gpt-5-mini",
+                }),
+            ).toBe(EXIT_OK)
+            const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
+            expect(yaml).toContain("credential: openrouter")
+            expect(yaml).not.toContain("apiKeyEnv: OPENROUTER_API_KEY")
+        })
+    })
+
+    test("a sign-in or a saved key that this machine does not have is refused by name", async () => {
+        await inSandbox(async () => {
+            const { preset: _preset, ...flags } = FLAGS
+            await expect(
+                initCommand({ ...flags, dir: scratch(), provider: "openai", auth: "signin" }),
+            ).rejects.toMatchObject({ code: "cli_init_not_signed_in" })
+            await expect(
+                initCommand({
+                    ...flags,
+                    dir: scratch(),
+                    provider: "deepseek",
+                    credential: "deepseek@nope",
+                }),
+            ).rejects.toMatchObject({ code: "cli_init_not_signed_in" })
+        })
+    })
+})
+
+describe("a plan main model with a key fallback", () => {
+    /**
+     * The acceptance shape for 42 (a plan-only agent answering through its fallback): written by the same
+     * `planFiles` both the wizard and the flags reach, and loaded, so a block that reads right and does not parse
+     * (the fallback item was once two spaces short) fails here rather than at somebody's first turn.
+     */
+    test("loads, with the plan's transport on main and the whole key role as its fallback", async () => {
+        const { planFiles } = await import("#lib/init-flow")
+        const dir = scratch()
+        const files = planFiles({
+            user: "Moeen",
+            name: "Milo",
+            purpose: "x",
+            preset: "openai",
+            auth: "signin",
+            model: "gpt-5-mini",
+            baseUrl: "",
+            fallback: "deepseek",
+            fallbackModel: "deepseek-v4-flash",
+            system: "none",
+            web: "none",
+            composio: "none",
+            telegram: "none",
+            whatsapp: "none",
+            schedules: "none",
+            traces: "",
+            server: "none",
+            skills: "starter",
+            daemon: "none",
+            dirChoice: "custom",
+            dir,
+            roles: {
+                main: { provider: "openai", id: "gpt-5-mini", api: "openai-responses", plan: true },
+                fallback: {
+                    provider: "deepseek",
+                    id: "deepseek-v4-flash",
+                    baseUrl: "https://api.deepseek.com",
+                    apiKeyEnv: "DEEPSEEK_API_KEY",
+                },
+            },
+        })
+        const { mkdirSync } = await import("node:fs")
+        const { dirname } = await import("node:path")
+        for (const file of files) {
+            mkdirSync(dirname(join(dir, file.relPath)), { recursive: true })
+            writeFileSync(join(dir, file.relPath), file.contents)
+        }
+        const main = loadManifest(join(dir, "agent.yaml"), {
+            env: { DEEPSEEK_API_KEY: "(pending)" },
+        }).manifest.model.main
+        expect(main.api).toBe("openai-responses")
+        expect(main.options).toEqual({ auth: "openai" })
+        expect(main.apiKeyEnv).toBeUndefined()
+        expect(main.fallbacks?.[0]).toMatchObject({
+            id: "deepseek-v4-flash",
+            baseUrl: "https://api.deepseek.com",
+            apiKeyEnv: "DEEPSEEK_API_KEY",
+        })
     })
 })

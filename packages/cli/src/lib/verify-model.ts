@@ -19,6 +19,7 @@ import {
     isHarnessError,
     type ModelRoleConfig,
     type ModelTransport,
+    type PlanCredentials,
     resolveRoles,
 } from "@dispach/core"
 
@@ -40,6 +41,8 @@ export interface VerifyOptions {
     readonly transports?: Readonly<Record<string, ModelTransport>>
     /** Saved keys, for a role that names one with `credential:`. */
     readonly credentials?: CredentialSource
+    /** The signed-in ChatGPT plan, for a role with `options.auth: openai`. */
+    readonly planCredentials?: PlanCredentials
     readonly fetch?: typeof fetch
     readonly now?: () => number
 }
@@ -79,6 +82,9 @@ export async function verifyModel(options: VerifyOptions): Promise<VerifyOutcome
             transports,
             env: options.env ?? {},
             ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+            ...(options.planCredentials === undefined
+                ? {}
+                : { planCredentials: options.planCredentials }),
             retry: { attempts: 1, baseDelayMs: 0, maxDelayMs: 0 },
             ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         })

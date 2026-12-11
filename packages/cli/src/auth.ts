@@ -77,6 +77,11 @@ export interface AuthOptions {
     /** Test seams. */
     readonly fetch?: FetchLike
     readonly askKey?: (question: string) => Promise<string | undefined>
+    /**
+     * Where a pasted redirect or code is read from. The terminal's readline by default; the init wizard passes its own
+     * field, because readline under Ink fights it for stdin.
+     */
+    readonly ask?: (question: string) => Promise<string | undefined>
     readonly listBedrock?: typeof listBedrockModels
 }
 
@@ -319,7 +324,7 @@ async function roundTrip(
     const pasting = paste !== undefined && (options.device === true || !canUseLoopback(env))
     if (pasting) {
         write(`Open this in a browser on any machine:\n  ${url}\n\n`)
-        const pasted = askLine(paste.question).then((text) => {
+        const pasted = (options.ask ?? askLine)(paste.question).then((text) => {
             const query = text === undefined ? undefined : paste.parse(text)
             if (query !== undefined) return query
             throw new UsageError({

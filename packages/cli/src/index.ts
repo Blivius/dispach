@@ -154,6 +154,14 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             const name = flags.str("name")
             const purpose = flags.str("purpose")
             const preset = flags.str("preset")
+            const provider = flags.str("provider")
+            const auth = flags.str("auth")
+            const profile = flags.str("profile")
+            const credential = flags.str("credential")
+            const fallbackProvider = flags.str("fallback-provider")
+            const fallbackModel = flags.str("fallback-model")
+            const fallbackBaseUrl = flags.str("fallback-base-url")
+            const fallbackRegion = flags.str("fallback-region")
             const model = flags.str("model")
             const baseUrl = flags.str("base-url")
             const region = flags.str("region")
@@ -177,6 +185,14 @@ async function dispatch(argv: readonly string[]): Promise<number> {
                 ...(name === undefined ? {} : { name }),
                 ...(purpose === undefined ? {} : { purpose }),
                 ...(preset === undefined ? {} : { preset }),
+                ...(provider === undefined ? {} : { provider }),
+                ...(auth === undefined ? {} : { auth }),
+                ...(profile === undefined ? {} : { profile }),
+                ...(credential === undefined ? {} : { credential }),
+                ...(fallbackProvider === undefined ? {} : { fallbackProvider }),
+                ...(fallbackModel === undefined ? {} : { fallbackModel }),
+                ...(fallbackBaseUrl === undefined ? {} : { fallbackBaseUrl }),
+                ...(fallbackRegion === undefined ? {} : { fallbackRegion }),
                 ...(model === undefined ? {} : { model }),
                 ...(baseUrl === undefined ? {} : { baseUrl }),
                 ...(region === undefined ? {} : { region }),

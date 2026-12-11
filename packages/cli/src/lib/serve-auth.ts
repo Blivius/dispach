@@ -6,10 +6,10 @@
 
 import type { FetchLike } from "@dispach/core"
 import { listBedrockModels } from "@dispach/model-bedrock"
-import type { KeySignInOption, ModelListingWire, ProvidersOption } from "@dispach/server"
+import type { KeySignInOption, ProvidersOption } from "@dispach/server"
 import { type CatalogueProvider, providerById } from "#lib/catalogue"
 import { loadCatalogue } from "#lib/catalogue-store"
-import { listModels } from "#lib/model-list"
+import { listModels, type ModelListing } from "#lib/model-list"
 import { keyEnding, readSavedKey, removeKey, saveKey } from "#lib/saved-keys"
 import { beginOpenRouter, exchangeOpenRouter, OPENROUTER_AUTH, openRouterCode } from "#lib/sign-in"
 
@@ -65,23 +65,39 @@ export function providersRoutes(env: Env, fetch?: typeof globalThis.fetch): Prov
             }))
         },
         async models(id, request) {
-            const { catalogue } = await loadCatalogue({ refresh: false })
-            const provider = providerById(catalogue, id)
-            if (provider === undefined) return undefined
-            const key = keyFor(provider, request, env)
-            if (typeof key === "object") return key
-            if (provider.lister === "bedrock") return bedrockListing(request, key)
-            const listing = await listModels({
-                provider,
-                baseUrl: request.baseUrl ?? provider.baseUrl,
-                ...(key === undefined ? {} : { apiKey: key }),
-                ...(fetch === undefined ? {} : { fetch }),
-            })
-            return listing.ok
+            const listing = await listProvider(id, request, env, fetch)
+            return listing?.ok === true
                 ? { ...listing, models: listing.models.map((model) => ({ ...model })) }
                 : listing
         },
     }
+}
+
+/** A provider's live listing with the key `keyFor` picks; `undefined` when no provider has that id. */
+export async function listProvider(
+    id: string,
+    request: {
+        readonly baseUrl?: string | undefined
+        readonly apiKey?: string | undefined
+        readonly credential?: string | undefined
+        readonly region?: string | undefined
+        readonly profile?: string | undefined
+    },
+    env: Env,
+    fetch?: typeof globalThis.fetch,
+): Promise<ModelListing | undefined> {
+    const { catalogue } = await loadCatalogue({ refresh: false })
+    const provider = providerById(catalogue, id)
+    if (provider === undefined) return undefined
+    const key = keyFor(provider, request, env)
+    if (typeof key === "object") return key
+    if (provider.lister === "bedrock") return bedrockListing(request, key)
+    return listModels({
+        provider,
+        baseUrl: request.baseUrl ?? provider.baseUrl,
+        ...(key === undefined ? {} : { apiKey: key }),
+        ...(fetch === undefined ? {} : { fetch }),
+    })
 }
 
 /** The body's key, a named saved credential, the provider's own saved one, or its variable — in that order. */
@@ -93,7 +109,7 @@ function keyFor(
         readonly baseUrl?: string | undefined
     },
     env: Env,
-): string | undefined | Extract<ModelListingWire, { ok: false }> {
+): string | undefined | Extract<ModelListing, { ok: false }> {
     if (request.apiKey !== undefined) return request.apiKey
     // A saved or ambient key goes only to the endpoint the catalogue names for it. Paired with a
     // caller's own baseUrl it would send this machine's key wherever the request pointed.
@@ -130,7 +146,7 @@ function keyFor(
 async function bedrockListing(
     request: { readonly region?: string | undefined; readonly profile?: string | undefined },
     bearerToken: string | undefined,
-): Promise<ModelListingWire> {
+): Promise<ModelListing> {
     if (request.region === undefined)
         return {
             ok: false,
