@@ -10,11 +10,18 @@
 - `auth openai status` lists the models your ChatGPT plan can use.
 - `GET /v1/providers`, `POST /v1/providers/:id/models` and `/v1/auth/openrouter*` for onboarding from the console. The client gains `providers()`, `providerModels()` and `openrouter*()`.
 - `init` asks for the provider from the full models.dev list (type to filter), how to reach it (sign in, a saved key, a new key, the AWS chain or a profile), then lists the models it serves and checks the one you pick with a short turn. A fallback model, on the same provider or another, is written as `model.main.fallbacks`. Flags: `--provider`, `--auth`, `--profile`, `--credential`, `--fallback-provider`, `--fallback-model`, `--fallback-base-url`, `--fallback-region`.
+- The console's new-agent form follows the provider you pick: its endpoint, key and model defaults come from the same walk `init` uses, the model field lists what the provider serves, and both models are checked with a short turn before the agent is written. A fallback can be added there too. New routes: `POST /v1/provision/steps`, `/v1/provision/models`, `/v1/provision/verify`; the client gains `provisionSteps()`, `provisionModels()` and `provisionVerify()`.
 
 ### Changed
 
 - `init` names the key after the provider (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
+- `POST /v1/agents` accepts any provider in the catalogue, not only the ten presets, and `GET /v1/provision` offers them all.
 - Sign in with ChatGPT is `auth openai`, `options.auth: openai`, `/v1/auth/openai*` and the client's `openai*()` methods. Every `chatgpt` name still works, and an existing `credentials/chatgpt.json` stays where it is.
+
+### Fixed
+
+- The console's new-agent form sent OpenAI's endpoint and `gpt-5-6-sol` whatever provider was picked, so a DeepSeek agent was written pointing at OpenAI.
+- Saving a model in the console's Models panel erased `api: openai-responses`, `anthropic-messages`, `options.auth` and `credential`: a signed-in ChatGPT role moved to an API key it did not have.
 
 ## 0.4.3 — 2026-12-09
 

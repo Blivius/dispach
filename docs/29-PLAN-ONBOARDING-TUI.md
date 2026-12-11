@@ -7,7 +7,7 @@ reasoning. This file sets the order and the bar. Each phase gets one GitHub issu
 | --- | --- | --- |
 | 40 | Provider foundation: catalogue from models.dev, live model listing, local detection, a verify call | built, 2026-12-11; live on every provider but llama-server |
 | 41 | Credentials and `auth`: the machine store, OpenAI and OpenRouter sign-ins, the chatgpt → openai rename, Bedrock API keys | built, 2026-12-11; live sign-ins confirmed |
-| 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) built 2026-12-11, live runs pending; 42b (web) next |
+| 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) and 42b (web) built 2026-12-11; container runs and the Telegram turn pending |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | planned |
 | 44 | The TUI overhaul on Ink 8 | planned |
 | 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | planned; a parallel track |
@@ -122,6 +122,16 @@ wizard does, so today neither is in `dist` at all (checked by grep), and a lazy-
 - `lib/init-live.ts` holds everything that touches the network or the store; `init --yes` reaches neither
   (`init-live.test.ts`), and refuses a sign-in or saved key the machine does not have (`cli_init_not_signed_in`).
 - Answered lines above the question are capped and counted, and long lists are windowed, so 80×24 holds.
+
+Built in 42b (decision 21.22):
+- `POST /v1/provision/steps` re-walks from the form's choices (`provisionSteps(defaults, given)`); a given answer counts only
+  where the question offers it. Serve passes the catalogue and `keysTo: "agent"`, so the key prompt does not promise the
+  machine store. `providersOf` is memoised per defaults object: the walk over 326 providers went from 521 ms to 40 ms.
+- `POST /v1/provision/models` and `/verify` take `{answers, slot}` and run the wizard's `listRole`/`verifyRole` over
+  `provisionRole` (`roleFor`). Gated like `POST /v1/agents`.
+- The web form re-asks on each choice (`walkAnswers`, `carryAnswers`), lists a model on focus into a native `<datalist>`
+  (`roleKey` keeps a listing per connection), and checks both models before creating, with check again / create anyway.
+- `models.tsx` keeps the role's own `api`, and its `options` and `credential` while the transport is unchanged (`savedRole`).
 
 **Acceptance.**
 - Every provider path gets two `init` runs end to end, inside the container. Each run lists models, writes a primary and a
