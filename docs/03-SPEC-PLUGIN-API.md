@@ -418,6 +418,7 @@ interface ToolSpec {
   mutating: boolean             // serialises, holds reserved write slots, never retried
   trust?: Trust                 // the registry defaults a provider tool to "untrusted"
   trustReason?: string          // why "trusted" was declared; silences the warning
+  escalates?: true              // widens what the agent may do: once tainted, a rule does not authorise it (21.36)
   policyArg?: string            // which argument a tools.policy pattern matches
   policyArgIsPath?: true        // ...matched normalised, so ../ cannot walk past a path rule
   alone?: true                  // must be the only call in its step (since 0.2.0)

@@ -529,10 +529,10 @@ agent's in-flight turn to add one, which is the same reason `reload` replaces a 
 than restarting the process.
 
 `answers` is a subset: every step left out takes its default, exactly as `init --yes` does with
-flags, with one difference. `system` and `web` left out are `none` here, where `init` and the web
-console default to a shell that asks before anything risky and to reading pages: an embedder
-provisions somebody else's agent, and a shell its owner never agreed to is not a default to hand it.
-Send `system: full` and `web: fetch` for what `init` writes. `GET /v1/provision` lists each step with its prompt, default, choices, a `secret` flag and a
+flags, with one difference. `system` left out is `none` here, where `init` and the web console
+default to a shell that asks before anything risky: an embedder provisions somebody else's agent,
+and a shell its owner never agreed to is not a default to hand it. Send `system: full` for what
+`init` writes. `web` is `none` either way (decision 21.36). `GET /v1/provision` lists each step with its prompt, default, choices, a `secret` flag and a
 `requires`, and it is generated from the same walk the terminal wizard performs, so a browser form
 cannot go stale against the questions.
 

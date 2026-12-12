@@ -226,7 +226,7 @@ agreed to when it happens, with the command in front of you, so `init` no longer
 - `init` asks only for you, the agent and its models: user, name, purpose, provider, how to reach it, the key, the
   model and a fallback. `system`, `approvals`, `web`, `composio`, `telegram`, `whatsapp`, `skills`, `daemon` and
   `dirChoice` leave `STEP_ORDER`, keep their flags, and are defaulted in `complete()` from `INIT_DEFAULTS`: a shell
-  and files that ask before anything risky, reading pages, the starter skill, the background service, the sandbox.
+  and files that ask before anything risky, no web (21.36), the starter skill, the background service, the sandbox.
 - The confirm screen and the closing steps say what the agent may do, and how to add a channel, search or apps.
 - `channels pair <agent> telegram|whatsapp` adds the channel to an agent that has none (21.35).
 - The web console's form loses the same questions and sends the same two grants; `POST /v1/agents` without them

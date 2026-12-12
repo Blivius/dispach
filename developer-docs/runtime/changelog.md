@@ -26,7 +26,7 @@
 - A compound command is allowed when each part is covered by some allow rule, not only when one rule covers them all: `exec(cd:*)` and `exec(npm test:*)` together allow `cd app && npm test`.
 - `init` names the key after the provider (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
 - `POST /v1/agents` accepts any provider in the catalogue, not only the ten presets, and `GET /v1/provision` offers them all.
-- `init` asks only for you, the agent and its models. What it may touch, the web, other apps, Telegram, WhatsApp, skills, running in the background and where it lives take defaults (a shell that asks first, reading pages, the starter skill, the service, the sandbox) and keep their flags. The console's new-agent form asks the same; `POST /v1/agents` without `system` or `web` still gives none, and `GET /v1/provision` lists fewer steps.
+- `init` asks only for you, the agent and its models. What it may touch, the web, other apps, Telegram, WhatsApp, skills, running in the background and where it lives take defaults (a shell that asks first, no web, the starter skill, the service, the sandbox) and keep their flags. The console's new-agent form asks the same; `POST /v1/agents` without `system` or `web` still gives none, and `GET /v1/provision` lists fewer steps.
 - The terminal UI runs on Ink 8 and React 19.3. It asks the kitty keyboard protocol for unambiguous keys only, no longer for key releases; cmd+← still moves to the start of the line.
 - Sign in with ChatGPT is `auth openai`, `options.auth: openai`, `/v1/auth/openai*` and the client's `openai*()` methods. Every `chatgpt` name still works, and an existing `credentials/chatgpt.json` stays where it is.
 
@@ -35,6 +35,11 @@
 - In terminals that speak the kitty keyboard protocol (kitty, Ghostty, WezTerm), every key acted twice outside the chat's message box: one arrow moved two rows in `init`, the pickers and the settings editor, and each letter typed twice. A mouse click on a pane above the message box was typed in as text. Both are gone, and so is a stale key record that could turn a later arrow in the message box into nothing.
 - Dragging over text in `run` copies the characters under the pointer at both ends. A drag from the first letter to the full stop left the full stop out.
 - `status`, with a service installed and a separate `serve` running, named only the service's process. It names both.
+- "Yes, don't ask again" on a command like `if …; then …; fi` saved rules for `if`, `then` and `fi`, which then allowed any command written after `then`, past deny rules. Shell keywords are no longer part of what a rule matches, so a rule like that covers nothing.
+- After a web page or command output reached a turn, `config_set` still ran on its allow rule. It now asks, or is refused where nobody can answer.
+- `file_read` and the `grep` tool no longer read keys saved under `credentials/`.
+- `sessions` and `tools` failed with `model_credential_missing` on an agent whose key `auth` saved.
+- In a container started with an exported API token, `init` of an agent whose key was not set yet could not hand it to the server.
 - The console's new-agent form sent OpenAI's endpoint and `gpt-5-6-sol` whatever provider was picked, so a DeepSeek agent was written pointing at OpenAI.
 - Saving a model in the console's Models panel erased `api: openai-responses`, `anthropic-messages`, `options.auth` and `credential`: a signed-in ChatGPT role moved to an API key it did not have.
 

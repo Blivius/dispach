@@ -567,8 +567,8 @@ A provider named in `tools.providers` with nothing pinned from it is a **normal 
 configuration: naming it is what makes `available()` run, and `available()` is the only reason the
 model knows a tool it was not given exists. `init` names `system`, `web` and `composio` whatever the
 answers. Since 21.34 it asks about none of them: `system` defaults to `full` (`exec` and the file tools pinned,
-`mode: ask`), `web` to `fetch` (`web_fetch` pinned) and Composio pins nothing, and `--system`, `--web` and
-`--composio` change that. `POST /v1/agents` without `system` or `web` still pins neither.
+`mode: ask`), `web` to `none` (named, nothing pinned; 21.36) and Composio pins nothing, and `--system`, `--web`
+and `--composio` change that. `POST /v1/agents` without `system` or `web` still pins neither.
 
 The model is told, in one line each, which of the provider's tools this manifest did not pin, and
 told to name the tool, say it is *not permitted yet* rather than that it is unable, and not to reach
