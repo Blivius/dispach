@@ -354,6 +354,8 @@ export function scheduleRunner(options: ScheduleRunnerOptions) {
         const result = await agent.send(schedule.task, {
             sessionKey,
             source: `schedule:${schedule.id}`,
+            // Nobody is watching a schedule run (decision 21.23).
+            unattended: true,
             ...scheduleSendOptions(schedule),
         })
 

@@ -50,6 +50,7 @@ export interface HandoffTarget {
             readonly turnTools?: readonly import("../tools/types.ts").Tool[]
             readonly participant?: import("../loop/sender.ts").ActingParticipant
             readonly peerAsk?: { readonly askedBy: string }
+            readonly unattended?: boolean
         },
     ): Promise<{
         readonly text: string
@@ -132,6 +133,8 @@ export async function runHandoff(init: {
     readonly participant?: import("../loop/sender.ts").ActingParticipant
     /** Another member's agent is being asked (`delegation`), not a team member. See `peerAsk`. */
     readonly peerAsk?: { readonly askedBy: string }
+    /** The delegating turn could reach nobody to approve, so neither can this one (21.23). */
+    readonly unattended?: boolean
     /** The child session's prefix and the turn's source. `handoff` for both unless a subagent runs. */
     readonly sessionPrefix?: string
     readonly source?: string
@@ -224,6 +227,7 @@ export async function runHandoff(init: {
             ...(init.signal === undefined ? {} : { signal: init.signal }),
             ...(init.participant === undefined ? {} : { participant: init.participant }),
             ...(init.peerAsk === undefined ? {} : { peerAsk: init.peerAsk }),
+            ...(init.unattended === true ? { unattended: true } : {}),
             turnTools: [
                 submitArtifactTool({
                     parameters: init.artifact,

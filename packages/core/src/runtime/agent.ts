@@ -161,7 +161,7 @@ import { type DialectId, passThroughFilter, type StreamFilter } from "../tools/d
 import { nativeDialect, nativeWireTokens } from "../tools/dialect/native.ts"
 import { nltDialect } from "../tools/dialect/nlt.ts"
 import { eventDetail } from "../tools/event-detail.ts"
-import { type ApprovalRequest, type ExecuteInput, executeIntents } from "../tools/execute.ts"
+import { type Approver, type ExecuteInput, executeIntents } from "../tools/execute.ts"
 import { activeToolGroups, TOOLS_LOAD, type ToolGroup, toolGroupsOf } from "../tools/groups.ts"
 import { MEMORY_DIR } from "../tools/local.ts"
 import { decidePolicy, onceOnlyTools } from "../tools/policy.ts"
@@ -313,7 +313,7 @@ export interface AgentCreateOptions extends ResolveRolesOptions {
      * answers the policy's own `ask`, and a middleware can only narrow what the policy already
      * allows. An agent may have both.
      */
-    readonly approve?: (request: ApprovalRequest) => Promise<boolean>
+    readonly approve?: Approver
     /**
      * Findings the host made before this agent existed, folded onto `agent.warnings`.
      *
@@ -373,6 +373,13 @@ export interface AgentSendOptions {
      * `policy.allow`; see `ExecuteInput.defer`.
      */
     readonly deferMutations?: ExecuteInput["defer"]
+    /**
+     * Nobody at this turn can answer an approval: a channel, a schedule, a stand-in (decision 21.23).
+     * The turn runs with no approver, so `ask` falls to `tools.policy.onNoApprover` at once instead of
+     * waiting on a process-wide approver for a person who is not looking. Its subagents and handoffs
+     * inherit it through `ToolContext.unattended`.
+     */
+    readonly unattended?: boolean
     /** A subagent's handed call, cleared on its parent. See `ExecuteInput.claimDelegated`. */
     readonly claimDelegated?: ExecuteInput["claimDelegated"]
     /** Runtime-authored text before the input, outside its fence. See `TurnInput.runtimeNote`. */
@@ -718,7 +725,7 @@ export class Agent {
         onPinned: (() => void) | undefined
         middleware: readonly Middleware[]
         pluginRoutes: readonly MountedRoute[]
-        approve: ((request: ApprovalRequest) => Promise<boolean>) | undefined
+        approve: Approver | undefined
         transcription:
             | { readonly config: TranscriptionConfig; readonly provider: MediaProvider }
             | undefined
@@ -1977,7 +1984,7 @@ export class Agent {
         // `observationMaxTokens`: reading all of it is the child's job, and it holds nothing else. Cut
         // at the parent's figure, mail triage lost the two messages that mattered and the child
         // reported that nothing needed a reply. A budget optimises; it must not decide the answer.
-        const turnRuntime =
+        const sized =
             child === undefined || tools === undefined
                 ? tools
                 : {
@@ -1990,6 +1997,8 @@ export class Agent {
                           ),
                       ),
                   }
+        const unattended = options.unattended === true
+        const turnRuntime = unattended ? withoutApprover(sized) : sized
         if (options.from?.id !== undefined) this.#senders.set(turnId, options.from.id)
         if (options.deferMutations !== undefined) this.#defers.set(turnId, options.deferMutations)
         this.#inputs.set(turnId, input)
@@ -2050,6 +2059,7 @@ export class Agent {
                 maxParallelTools: this.manifest.limits.maxParallelTools,
             },
             ...(turnRuntime === undefined ? {} : { tools: turnRuntime }),
+            unattended,
             compaction: this.#compaction(sessionKey, meter),
             ...(isPhased(this.manifest.phases)
                 ? {
@@ -3953,4 +3963,13 @@ function noteBody(text: string): string {
         .replace(/\*\*\d{4}-\d{2}-\d{2}T[^*]*\*\*/, "")
         .replace(/_\([^)]*\)_/, "")
         .trim()
+}
+
+/** The turn's tools with nobody to ask: `approve` removed, so `ask` falls to `onNoApprover`. */
+function withoutApprover<T extends { readonly approve?: Approver }>(
+    tools: T | undefined,
+): T | undefined {
+    if (tools?.approve === undefined) return tools
+    const { approve: _dropped, ...rest } = tools
+    return rest as T
 }

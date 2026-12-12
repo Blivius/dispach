@@ -226,6 +226,7 @@ export function askAgentTool(init: {
                         ? {}
                         : { participant: context.actingParticipant }),
                     peerAsk: { askedBy: context.agentId },
+                    ...(context.unattended === true ? { unattended: true } : {}),
                 })
             } catch (error) {
                 const failure = {

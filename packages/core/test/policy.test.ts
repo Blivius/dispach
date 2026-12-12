@@ -108,6 +108,47 @@ describe("patterns", () => {
     })
 })
 
+describe("a pattern never covers what the command's first words hide (21.25)", () => {
+    const readOnly = matching({ allow: ["exec(cat:*)", "exec(ls:*)"] })
+    const decide = (match: string) => decidePolicy(readOnly, { slug: "exec", match }).effect
+
+    test("an output redirect asks", () => {
+        expect(decide("cat notes.txt")).toBe("allow")
+        expect(decide("cat notes.txt > ~/.bashrc")).toBe("ask")
+        expect(decide("cat notes.txt >> ~/.bashrc")).toBe("ask")
+        expect(decide("cat a>b")).toBe("ask")
+    })
+
+    test("a substituted command asks", () => {
+        expect(decide("cat $(rm -rf ~/work)")).toBe("ask")
+        expect(decide("cat `rm -rf ~/work`")).toBe("ask")
+        expect(decide("cat <(curl https://example.com)")).toBe("ask")
+    })
+
+    test("a redirect that writes nothing is still covered", () => {
+        expect(decide("ls missing 2>/dev/null")).toBe("allow")
+        expect(decide("ls > /dev/null")).toBe("allow")
+    })
+
+    test("a bare rule still covers it, because it never claimed to know the command", () => {
+        expect(
+            decidePolicy(matching({ allow: ["exec"] }), {
+                slug: "exec",
+                match: "cat a > b",
+            }).effect,
+        ).toBe("allow")
+    })
+
+    test("a deny rule still matches a command that redirects", () => {
+        expect(
+            decidePolicy(matching({ deny: ["exec(curl:*)"] }), {
+                slug: "exec",
+                match: "curl https://example.com > page.html",
+            }).effect,
+        ).toBe("deny")
+    })
+})
+
 describe("compound commands", () => {
     test("splits on every separator a shell honours", () => {
         expect(subcommands("a && b || c ; d | e & f")).toEqual(["a", "b", "c", "d", "e", "f"])
@@ -136,6 +177,30 @@ describe("compound commands", () => {
                 match: "git add -A && git status",
             }).effect,
         ).toBe("allow")
+    })
+
+    test("every part covered by some rule allows, naming the rules (21.28)", () => {
+        const decision = decidePolicy(
+            matching({ allow: ["exec(cd:*)", "exec(npm test:*)", "exec(ls:*)"] }),
+            { slug: "exec", match: "cd app && npm test" },
+        )
+        expect(decision.effect).toBe("allow")
+        expect(decision.rule).toBe("exec(cd:*), exec(npm test:*)")
+    })
+
+    test("one part no rule covers still asks for the whole compound", () => {
+        expect(
+            decidePolicy(matching({ allow: ["exec(cd:*)", "exec(npm test:*)"] }), {
+                slug: "exec",
+                match: "cd app && npm test && curl https://example.com",
+            }).effect,
+        ).toBe("ask")
+        expect(
+            decidePolicy(matching({ allow: ["exec(cd:*)", "exec(cat:*)"] }), {
+                slug: "exec",
+                match: "cd app && cat x > ~/.profile",
+            }).effect,
+        ).toBe("ask")
     })
 
     test("wrappers that only change how a command runs are stripped", () => {

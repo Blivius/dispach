@@ -173,6 +173,13 @@ export interface ToolContext {
      * a field set in one layer and dropped by the next has cost this repo six debugging rounds.
      */
     readonly actingParticipant?: ActingParticipant | null
+    /**
+     * Nobody at this turn can answer an approval: it came from a channel, a schedule or a stand-in
+     * (decision 21.23). A tool that starts another turn — a handoff, a subagent, a peer ask — passes it
+     * on, so a delegated turn does not wait on a person the delegating one could not reach. Absent
+     * reads as false; the runtime always sets it.
+     */
+    readonly unattended?: boolean
     /** The call this handler is answering, as the model announced it. Set by the executor. */
     readonly callId?: string
     /**

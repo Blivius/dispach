@@ -36,7 +36,7 @@ import { compose, type Middleware } from "../plugins/middleware.ts"
 import type { ParsedOutput, StepOutput, ToolDialect } from "../tools/dialect/dialect.ts"
 import { nativeWireTokens } from "../tools/dialect/native.ts"
 import type { EventDetail } from "../tools/event-detail.ts"
-import { type ApprovalRequest, type ExecuteInput, executeIntents } from "../tools/execute.ts"
+import { type Approver, type ExecuteInput, executeIntents } from "../tools/execute.ts"
 import {
     missedSetNote,
     reachableGroups,
@@ -143,7 +143,7 @@ export interface ToolRuntime {
      * channel, an HTTP surface — and absent for an unattended run, which is what makes
      * `tools.policy.onNoApprover` the answer there rather than an indefinite wait.
      */
-    readonly approve?: (request: ApprovalRequest) => Promise<boolean>
+    readonly approve?: Approver
     /** Injected so a tool that reads the clock is testable. */
     readonly now?: () => Date
 }
@@ -257,6 +257,8 @@ export interface TurnInput {
     readonly from?: TurnSender
     /** Who the turn acts for, handed to every tool as `ToolContext.actingParticipant`. Absent: nobody. */
     readonly participant?: ActingParticipant
+    /** Nobody can answer an approval (decision 21.23). Handed to every tool as `ToolContext.unattended`. */
+    readonly unattended?: boolean
     /**
      * A sentence the runtime puts before the input, outside any fence around it: a stand-in's
      * instructions. Runtime-authored, so it is not the sender's text and is not framed as theirs.
@@ -1697,6 +1699,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                               deadlineMs: input.limits.toolTimeoutMs,
                               now: tools.now ?? (() => new Date()),
                               actingParticipant: input.participant ?? null,
+                              unattended: input.unattended === true,
                               attach: (file) => {
                                   attachments.push(file)
                               },

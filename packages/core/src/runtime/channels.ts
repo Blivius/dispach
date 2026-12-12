@@ -956,6 +956,8 @@ export class ChannelHub {
             const result = await bound.agent.send(input, {
                 sessionKey: message.sessionKey,
                 source: transport.id,
+                // A channel cannot answer an approval, so its turn asks nobody (decision 21.23).
+                unattended: true,
                 ...(message.group === true ? { group: true } : {}),
                 ...(message.audio === undefined ? {} : { inputKind: "voice" as const }),
                 ...(role === undefined ? {} : { role }),

@@ -64,7 +64,7 @@ import {
     type RemotePeer,
 } from "../team/relay.ts"
 import { handoffTool } from "../team/supervisor.ts"
-import type { ApprovalRequest } from "../tools/execute.ts"
+import type { Approver } from "../tools/execute.ts"
 import { ToolRegistry } from "../tools/registry.ts"
 import type { ScriptRunner, Tool, ToolProvider, ToolProviderFactory } from "../tools/types.ts"
 import { VERSION } from "../version.ts"
@@ -187,7 +187,7 @@ export interface RuntimeOptions {
      * Absent means nobody is reachable, which is the honest state for a schedule, a pipe, or an
      * unattended container, and `tools.policy.onNoApprover` decides what `ask` means there.
      */
-    readonly approve?: (request: ApprovalRequest) => Promise<boolean>
+    readonly approve?: Approver
     /** Directory for relative paths in object-form manifests. Defaults to `process.cwd()`. */
     readonly dir?: string
     readonly store?: StoreSource

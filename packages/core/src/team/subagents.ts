@@ -151,6 +151,7 @@ export function routedTool(init: {
                 name: child.name,
                 ...(context.callId === undefined ? {} : { callId: context.callId }),
                 ...(context.actingParticipant ? { participant: context.actingParticipant } : {}),
+                ...(context.unattended === true ? { unattended: true } : {}),
             })
             // Recorded whatever the outcome: a failed child's prose can carry what it read too.
             taint.set(args, target.tainted())

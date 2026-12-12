@@ -95,9 +95,10 @@ export interface ExecuteInput {
      * `tools.policy.onNoApprover` settles what `ask` means there.
      *
      * Returning false denies; throwing is treated as a denial too, because a broken approver must
-     * not read as consent.
+     * not read as consent. `{ granted: false, note }` denies with the person's reason, which the
+     * model reads in the refusal ("No, and tell it why", decision 21.27).
      */
-    readonly approve?: (request: ApprovalRequest) => Promise<boolean>
+    readonly approve?: Approver
     /**
      * A subagent's one handed call, already cleared on the delegating turn (a person approved it, or
      * it needed nobody): true, once, for that exact slug and arguments. Without it the person was
@@ -127,6 +128,15 @@ export interface ExecuteInput {
         readonly args: Readonly<Record<string, unknown>>
     }) => Promise<string>
 }
+
+/**
+ * A person's answer. `true`/`false`, or the object form when there is more to say: a refusal's
+ * `note` is the reason the person gave, and it reaches the model in place of a bare "not approved".
+ */
+export type ApprovalAnswer = boolean | { readonly granted: boolean; readonly note?: string }
+
+/** Ask a person about one call. See `ExecuteInput.approve`. */
+export type Approver = (request: ApprovalRequest) => Promise<ApprovalAnswer>
 
 /** What a person is being asked to allow. */
 export interface ApprovalRequest {
@@ -235,14 +245,23 @@ export function abandonedWhen(signal: AbortSignal): Promise<{ granted: false; by
  * an `error` is the approver being broken. Reporting either as "not approved" would put a decision
  * in somebody's mouth, and on the `error` path it would hide a fault behind a plausible outcome.
  */
-function reasonFor(slug: string, by: "approver" | "error" | "abandoned"): string {
+function reasonFor(
+    slug: string,
+    by: "approver" | "error" | "abandoned",
+    note: string | undefined,
+): string {
     if (by === "abandoned") {
         return `${slug} was waiting on an approval when the turn ended, so it did not run. Nobody declined it.`
     }
     if (by === "error") {
         return `${slug} was not run: the approver failed before anyone could answer. A broken prompt is not consent.`
     }
-    return `${slug} was not approved.`
+    // The person's words, quoted and stripped of terminal escapes: what they typed is an instruction
+    // from the one party this layer serves, and the model needs it to do the right thing next.
+    const said = note === undefined ? "" : stripControl(note).trim()
+    return said === ""
+        ? `${slug} was not approved.`
+        : `${slug} was not approved. The person said: "${said}"`
 }
 
 /** The match argument as text. A non-string argument cannot be pattern-matched, so it is not. */
@@ -483,7 +502,15 @@ async function decideAndRun(
         const outcome = await Promise.race([
             input
                 .approve(request)
-                .then((granted) => ({ granted, by: "approver" as const }))
+                .then((answer) =>
+                    typeof answer === "boolean"
+                        ? { granted: answer, by: "approver" as const }
+                        : {
+                              granted: answer.granted,
+                              by: "approver" as const,
+                              ...(answer.note === undefined ? {} : { note: answer.note }),
+                          },
+                )
                 .catch(() => ({ granted: false, by: "error" as const })),
             abandonedWhen(input.context.signal),
         ])
@@ -496,7 +523,14 @@ async function decideAndRun(
 
         decision = outcome.granted
             ? { effect: "allow", reason: "A person approved this call." }
-            : { effect: "deny", reason: reasonFor(spec.slug, outcome.by) }
+            : {
+                  effect: "deny",
+                  reason: reasonFor(
+                      spec.slug,
+                      outcome.by,
+                      "note" in outcome ? outcome.note : undefined,
+                  ),
+              }
     }
 
     if (decision.effect === "allow") return runOne(entry, input, tainted)

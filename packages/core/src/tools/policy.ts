@@ -31,7 +31,8 @@
  * - **Fail closed.** A command that cannot be parsed, or one long enough that parsing it is
  *   meaningless, asks rather than allows.
  * - **Compound commands are matched per subcommand.** `git status && rm -rf ~` must not slip
- *   through on the strength of its first half.
+ *   through on the strength of its first half. Each part must be covered — by one rule, or each by
+ *   some rule (decision 21.28) — and a part that redirects or substitutes is covered by no pattern.
  *
  * ## What this does not do, stated plainly
  *
@@ -261,11 +262,43 @@ function matches(rule: Rule, query: PolicyQuery, fragment: string | undefined): 
     return patternToRegex(rule.pattern).test(fragment)
 }
 
+/** Redirects that write nothing: to `/dev/null`, and one stream onto another. */
+const HARMLESS_REDIRECT = /\d*>>?\s*\/dev\/null\b|\d*>&\d/g
+
+/** An output redirect, or a command run inside this one: `$(…)`, a backtick, `<(…)`, `>(…)`. */
+const HIDDEN_EFFECT = />|\$\(|`|<\(/
+
+/**
+ * An option that makes a reader run a program or write a file (decision 21.29): `rg --pre`, `git diff
+ * --output` and `--ext-diff`, `find -exec`, `-delete` and `-fprint`, `--in-place`. Long or unambiguous
+ * names only, because a short one means something else elsewhere (`grep -o`, `grep -i`).
+ * ponytail: a list, not a model of every tool's options; a command it misses still runs under its rule.
+ */
+const HIDDEN_OPTION =
+    /(?:^|\s)(?:--pre|--output|--ext-diff|--in-place|--upload-pack|--receive-pack|-exec|-execdir|-ok|-okdir|-delete|-fprint0?|-fprintf|-fls)(?:[=\s]|$)/
+
+/**
+ * Whether a fragment does something its first words do not say (decision 21.25).
+ *
+ * `exec(cat:*)` reads as "may read files" and matched `cat x > ~/.bashrc` and `cat $(rm -rf ~/x)`,
+ * because the split above stops at `&&`, `||`, `;` and `|` and not at these. So a *pattern* never
+ * covers such a fragment and the call asks; a bare `exec` rule still does, because it never claimed
+ * to know what the command was. Deny rules are unaffected — they use `touches`, and a forbidden
+ * command stays forbidden however it writes its output. Like the quoting rule, this errs toward
+ * asking: a `>` inside quotes counts. An option that runs a program or writes a file is the same
+ * thing spelled as an argument (21.29): `exec(rg:*)` matched `rg --pre=./x secret .`.
+ */
+export function hidesEffect(fragment: string): boolean {
+    return (
+        HIDDEN_EFFECT.test(fragment.replace(HARMLESS_REDIRECT, "")) || HIDDEN_OPTION.test(fragment)
+    )
+}
+
 /** A rule covers a call only when it covers every fragment of it. */
 function covers(rule: Rule, query: PolicyQuery, fragments: readonly string[]): boolean {
     if (rule.pattern === undefined) return rule.slug.toLowerCase() === query.slug.toLowerCase()
     if (fragments.length === 0) return matches(rule, query, query.match)
-    return fragments.every((fragment) => matches(rule, query, fragment))
+    return fragments.every((fragment) => !hidesEffect(fragment) && matches(rule, query, fragment))
 }
 
 /** True when any fragment matches — the right test for a rule that forbids. */
@@ -318,6 +351,26 @@ export function decidePolicy(config: PolicyConfig, query: PolicyQuery): PolicyDe
                 effect: "allow",
                 reason: `${query.slug} is allowed by the rule ${rule.source}.`,
                 rule: rule.source,
+            }
+        }
+    }
+
+    // Or every fragment by *some* rule (decision 21.28). `cd app && npm test` under `exec(cd:*)` and
+    // `exec(npm test:*)` runs nothing either rule would not have run alone, and "don't ask again" saves
+    // one rule per part — which this is what makes take effect. Still every fragment: one uncovered
+    // part, or one that hides a redirect, and the whole call asks.
+    if (fragments.length > 1) {
+        const used: string[] = []
+        const all = fragments.every((fragment) => {
+            const rule = parsed.allow.find((candidate) => covers(candidate, query, [fragment]))
+            if (rule !== undefined && !used.includes(rule.source)) used.push(rule.source)
+            return rule !== undefined
+        })
+        if (all) {
+            return {
+                effect: "allow",
+                reason: `${query.slug} is allowed part by part, by the rules ${used.join(", ")}.`,
+                rule: used.join(", "),
             }
         }
     }

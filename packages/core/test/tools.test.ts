@@ -19,6 +19,7 @@ import { nativeDialect } from "../src/tools/dialect/native.ts"
 import { nltDialect, parseNlt, renderNltEntry } from "../src/tools/dialect/nlt.ts"
 import {
     type ApprovalRequest,
+    type Approver,
     batch,
     executeIntents,
     hashArgs,
@@ -615,7 +616,7 @@ async function runTools(
         onMutate?: OnMutate
         untrustedSource?: string
         policy?: PolicyConfig
-        approve?: (request: ApprovalRequest) => Promise<boolean>
+        approve?: Approver
         claimDelegated?: (slug: string, args: Readonly<Record<string, unknown>>) => boolean
         /** The turn's signal, so the abandoned-approval path is reachable. */
         signal?: AbortSignal
@@ -1442,6 +1443,21 @@ describe("what the approval prompt is shown", () => {
         expect(asked).toBe(0)
         expect(outcome.results[0]?.ok).toBe(false)
         expect(outcome.results[0]?.output).toContain("never permitted")
+    })
+
+    test("a refusal's note reaches the model as the reason (21.27)", async () => {
+        const registry = await shellRegistry()
+        const { outcome } = await runTools(
+            registry,
+            [intent("run_command", { command: "psql prod" })],
+            {
+                policy: { ...DEFAULT_POLICY, mode: "ask" },
+                approve: () =>
+                    Promise.resolve({ granted: false, note: "use the staging db\u001b[2K" }),
+            },
+        )
+        expect(outcome.results[0]?.ok).toBe(false)
+        expect(outcome.results[0]?.output).toContain('The person said: "use the staging db"')
     })
 
     test("an ordinary command reaches the prompt unchanged", async () => {

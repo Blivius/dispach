@@ -704,7 +704,9 @@ export {
 export { renderNotEnabledBlock, renderNotEnabledText } from "./tools/dialect/not-enabled.ts"
 export { proseOf } from "./tools/dialect/prose.ts"
 export {
+    type ApprovalAnswer,
     type ApprovalRequest,
+    type Approver,
     batch,
     type ExecuteInput,
     type ExecuteOutcome,
@@ -727,6 +729,7 @@ export {
     authorize,
     DEFAULT_POLICY,
     decidePolicy,
+    hidesEffect,
     NEVER_STRIPPED,
     onceOnlyTools,
     type ParsedPolicy,
