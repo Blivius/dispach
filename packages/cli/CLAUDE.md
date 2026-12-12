@@ -61,13 +61,13 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   an iterator by hand and `readLine` shares it. In the Ink chat, a frame can show the approval card before the
   passive effect that attaches its `useInput` has run, so a test that presses a key after `settle(0)` presses
   it into nothing — `approvalcard.test.tsx` settles 30 ms, and the bell assertion was the first to show it.
-- **Every surface reads keys through `hooks/useKeys`, never Ink's `useInput`.** The kitty protocol's
-  `reportEventTypes` is negotiated for every surface and Ink passes the release through, but only the chat's
-  keymap dropped it: the wizard, the pickers, the settings editor and the approval card moved two
-  rows per arrow and typed each letter twice in kitty, Ghostty and WezTerm, and never in Terminal.app, which
-  is why it read as "weird" rather than as a bug. A mouse report is dropped there too, because the chat turns
-  tracking on and every pane above the composer then received clicks as text. `use-keys.test.tsx` refuses a
-  direct `useInput` in any component but `KeyProbe`, which shows releases on purpose.
+- **Every surface reads keys through `hooks/useKeys`, never Ink's `useInput`.** While the kitty protocol's
+  `reportEventTypes` was negotiated, Ink passed every release through and only the chat's keymap dropped it: the
+  wizard, the pickers, the settings editor and the approval card moved two rows per arrow and typed each letter
+  twice in kitty, Ghostty and WezTerm, and never in Terminal.app, which is why it read as "weird" rather than as a
+  bug. We no longer ask for releases (decision 21.32) and the hook still drops one, for a terminal that sends it
+  unasked. `use-keys.test.tsx` refuses a direct `useInput` in any component but `KeyProbe`, which shows releases on
+  purpose, and `key-matrix.test.tsx` goes red on every surface when the drop is removed.
 - **A log follower is polled, follows both streams, and must notice a file getting *shorter*.**
   `--truncate` empties a service log **in place** — launchd holds the descriptor, so deleting it leaves
   output flowing into a deleted inode — and an offset carried across that means never printing another
@@ -226,35 +226,21 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   frame. And progress reaches the screen through a **callback**, never stdout, because writing to
   stdout while Ink owns the frame paints over it.
 - **Ink's kitty keyboard protocol is opt-in, and not opting in is why `⌥r` typed `®` for nine rounds.**
-  Ink 7.1 parses `CSI u` completely and `Key` already carried `super`, `hyper`, `home` and `end` — and
-  `ink.js:800` reads *"Protocol is opt-in: if kittyKeyboard is not specified, do nothing"*. Without it `⌥`
-  depends on a terminal setting that is off by default in Warp, so the composed character arrives, and
-  `printableOnly` keeps anything ≥ 0x20. `cmd` is worse than absent: the legacy branch folds super into
-  meta (`modifier & 10`), so `cmd+←` is **indistinguishable from `⌥←`** and silently word-moves.
-  `negotiateKeyboard()` is one call site because it also registers the pop — Ink withdraws the protocol on
-  unmount and cannot on a signal. Two traps inside it. `disambiguateEscapeCodes` alone fixes every letter
-  chord and **no arrow**: `kittySpecialKeyRe` *requires* the `:eventType` field, so `CSI 1;9D` falls to the
-  legacy path — the first byte test used the short spelling and six cases failed against correct code. And
-  `reportEventTypes` makes Ink pass `eventType` through **unfiltered**, so dropping `release` is what stops
-  every enhanced chord firing twice. **Negotiating that flag is still not enough**, which was learned from a
-  real session rather than from the spec: Warp omits the event-type field anyway, so `cmd+←` arrived as
-  `meta` and word-moved exactly like `⌥←`. `lib/csi.ts` therefore reads the modifier off the bytes, where
-  bit 8 is unambiguous either way — key *identity* still comes from Ink, and only the four modifier flags
-  are overridden, only when a sequence matched the key Ink reported. The queue it drains is matched by
-  identity rather than position, because a record applied to the wrong keystroke is worse than no
-  correction. The tap feeding it is opened by the **host, before `render`**: two listeners on one `data`
-  event both receive the chunk, ordering is registration order, and a component cannot register before the
-  renderer that mounts it. `KeyState` gaining `home`/`end` was free and separate: Ink had always
-  reported them, the type never declared them, and both keys had therefore done nothing in every surface
-  since the CLI existed.
+  Without it `⌥` depends on a terminal setting that is off by default in Warp, so the composed character arrives,
+  and `cmd` cannot be expressed at all. `negotiateKeyboard()` is one call site because it also registers the pop:
+  Ink withdraws the protocol on unmount and cannot on a signal. It asks for `disambiguateEscapeCodes` **only**.
+  Under Ink 7 `reportEventTypes` was needed too, because Ink's kitty branch required the `:eventType` field and
+  read `CSI 1;9D` on its legacy path as `meta`, so cmd+← word-moved like ⌥←; Warp omitted the field anyway, and
+  `lib/csi.ts` corrected the modifier from the raw bytes. Ink 8 makes the field optional (`parse-keypress.js:129`)
+  and drops terminal replies itself, so the flag, the correction and `isTerminalReply` are gone (decision 21.32).
+  The flag's cost had outlived its reason: it is what made kitty-family terminals send a release for every key.
+  The pty matrix asserts the pushed bytes are `CSI > 1 u`, so asking for it again is a red test.
 - **`useInput` cannot tell you what the terminal sent, so a byte probe taps stdin.** For a special key Ink
-  reports `input: ""` with flags set — so `keys`, built to print bytes, printed an **empty byte row for
-  every arrow, Home and cmd chord**, which is exactly the set it exists to diagnose. Found by driving it
-  under a pty, not by reading it. The host registers a `data` listener *before* `render`: two listeners on
-  one event both receive the chunk, and registration order guarantees it is queued before `useInput` fires.
-  Related honesty rule for the same command: Ink does not expose whether its handshake succeeded, so the
-  protocol line reports **evidence** — `super` or an `eventType` proves it — and says "requested, unproven"
-  until one arrives rather than defaulting to a verdict. "Off because you asked" is a third state.
+  reports `input: ""` with flags set, so `keys`, built to print bytes, printed an **empty byte row for every arrow,
+  Home and cmd chord**, which is exactly the set it exists to diagnose. Found by driving it under a pty. The tap is
+  drained and joined per keystroke, because a chunk is not a keystroke: a key can split across two chunks, and a
+  reply Ink swallowed has no keystroke of its own. The protocol line reports **evidence** (a `super` key, or a
+  `CSI … u` in the bytes) and says "requested, unproven" until one arrives rather than defaulting to a verdict.
 - **The ⌥ chords had no drift test while the ^ chords had one in both directions, and that asymmetry is how
   a documented binding rots.** `DOCUMENTED_CTRL_LETTERS` has walked every `^X` through `keyToIntent` since
   Phase 2; nothing walked `⌥`, so `⌥r` being documented, bound, handled and dead was invisible to 1,000
@@ -696,16 +682,16 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   silently does nothing — and the comment said exactly that, a phase after `<Static>` was removed. Four rows
   per tool call where one would do. Grep for the comment explaining a workaround, not for the workaround.
   Pair a result to its call on `callId`: calls overlap, so "the last tool row" is not the row it belongs to.
-- **Ink hands a mouse report to `useInput` as text, and strips one leading escape from the chunk.** With
-  tracking on, a wheel notch reached the insert branch and its report was typed into the message — so a
-  guard is not an optimisation, and it must claim clicks and releases too, because a click that falls
-  through is the same bug with a different button. Two measured facts, each a debugging round: the strip
-  happens at `ink/build/hooks/use-input.js:97`, so the **first** report in a chunk arrives bare and the rest
-  keep their escape — requiring the prefix matched none of them; and the notch **count** matters, because a
-  flick of the wheel is coalesced into one chunk and honouring one report moves a single row. Recognise X10
-  as well as SGR: a terminal that ignored the SGR request replies in X10, whose bytes are routinely above
-  127. The cost is stated rather than hidden — tracking is what stops the terminal handling the mouse, so
-  drag-select is gone while a session is mounted, and shift bypasses it in every terminal worth naming.
+- **Ink 8 drops every mouse report before `useInput`, so the chat reads them off stdin itself.** Under Ink 7 a
+  wheel notch reached the insert branch as text, so the keymap claimed every report; under Ink 8 the same keymap
+  would simply never scroll again, silently. `App` attaches a `data` listener while the composer has the screen
+  (it fires inside Ink's `read()` with the raw bytes) and feeds `moveView`, the function the scroll keys use, so
+  there is one answer to what a drag selected. Two facts carried over: a flick coalesces several notches into one
+  chunk and they are summed, and a raw chunk always carries its escape (the bare form was Ink 7 stripping one).
+  X10 is a stated ceiling, not decoded: Ink types its three payload bytes whatever we do, so decoding would
+  scroll and type at once (decision 21.33). Tracking still takes the terminal's own selection away while a
+  session is mounted; shift bypasses it in every terminal worth naming. The guard is the App wheel test in
+  `roots.test.tsx`, which goes red with the listener removed.
 - **Read the raw bytes off the pty, not only the rendered screen.** `DISABLE_MOUSE` shipped with its second
   escape as the literal text `ESC`, because a substitution had caught one per string and not both. Every
   symptom is silent: the sequence is *printed* somewhere in the frame, the terminal is left in an encoding

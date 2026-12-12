@@ -9,7 +9,7 @@ reasoning. This file sets the order and the bar. Each phase gets one GitHub issu
 | 41 | Credentials and `auth`: the machine store, OpenAI and OpenRouter sign-ins, the chatgpt → openai rename, Bedrock API keys | built, 2026-12-11; live sign-ins confirmed |
 | 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) and 42b (web) built 2026-12-11; container runs and the Telegram turn pending |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | built, 2026-12-12; live embedded, attached and in the image |
-| 44 | The TUI overhaul on Ink 8 | planned |
+| 44 | Input on Ink 8: one key per keypress in every terminal (21.30) | built, 2026-12-13; `keys` in Warp still to confirm by hand |
 | 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | planned; a parallel track |
 
 40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44. 45 touches none of the others' files.
@@ -179,25 +179,40 @@ held by the policy suite and by the init test that runs the generated manifest t
 - The web answers an approval the TUI queued.
 - The hardline floor still refuses.
 
-## Phase 44 — the TUI overhaul
+## Phase 44 — input on Ink 8
+
+Rescoped by decision 21.30 (Moeen, 2026-12-12). The visual overhaul is dropped, because the TUI moves to OpenTUI
+after the milestones if a spike holds up (21.31), and the look would be rewritten there. What stays is what the
+person types with, which is where the bugs were: a key acting twice under the kitty protocol, a click typed in as
+text, and an arrow lost to a stale key record (all fixed during 43's review, in `hooks/useKeys.ts`,
+`lib/stdin-tap.ts` and `lib/csi.ts`).
 
 **Deliverables.**
-- Ink 8 and React 19.3. Mouse handling is re-proven.
-- CSI 2026 synchronized output.
-- Theme tokens that follow the terminal's light or dark background.
-- `keyHint()`, a shimmer, and an `animations` switch.
-- Markdown in the CLI (the web parser, moved into a shared module).
-- Code blocks and diffs.
-- Tool rows that expand.
-- A compact footer.
-- One fuzzy list for every picker.
-- A card for each error.
-- The wizard restyle.
+- Ink 8 and React 19.3. Ink 8 drops mouse reports from `useInput` itself; anything of ours it covers is deleted,
+  and the wheel scroll and drag selection are re-proven.
+- A pty key matrix: every key and chord in each terminal's spelling (Terminal.app legacy, iTerm2 CSI, Warp, kitty
+  with press and release) driven through every surface (chat, approval card, wizard, pickers, settings editor,
+  skill browser), against the built binary under Node.
 
-**Non-goals.** OpenTUI (21.10); user themes (11.14).
+**Non-goals.** The visual overhaul (theme tokens, markdown, diffs, footer, fuzzy lists, error cards, the wizard
+restyle); OpenTUI itself (21.31); user themes (11.14).
+
+**Built (2026-12-13).** Ink 8.0.0 and React 19.3.1. Ink 8 reads super off `CSI 1;9D` itself and drops terminal
+replies, so `lib/csi.ts`, the tap's correction and `isTerminalReply` are deleted, and the protocol asks for
+`disambiguateEscapeCodes` only (21.32). Ink 8 also drops mouse reports before `useInput`, so the chat reads them
+off stdin's `data` and feeds the same `moveView` the scroll keys use; X10 is a documented ceiling (21.33). The
+matrix is two files: `test/key-matrix.test.tsx` (41 cases: ↓, enter, space, esc and a letter in the legacy, SS3,
+`CSI u` and press-and-release spellings, through the picker, the session picker, the settings editor, the skill
+browser, the wizard, the approval card and the composer) and `test/key-matrix-pty.test.ts` (the built binary
+under Node in a pty: the handshake bytes, a press-and-release letter, mouse reports into the composer, and the
+approval card answered by ↓ and enter as press and release). Both go red with the release drop removed, the pty
+one also with `reportEventTypes` asked for again, and the wheel test with the stdin listener removed. `--plain`,
+`validate --json` and `--help` were diffed against a build of the previous commit: identical. Open: Warp sends
+`CSI 1;9D` for cmd+← and the in-process test proves Ink 8 reads it, but nobody has pressed it in Warp since.
 
 **Acceptance.**
-- Frame tests at 60, 80 and 100 columns.
+- The matrix passes: one keystroke is one action on every surface, and no mouse report reaches any text.
+- Frame tests at 60, 80 and 100 columns still pass.
 - `--plain` and `--json` output is byte-identical to before.
 - `bench:boot` stays under 1000 ms.
 
