@@ -272,3 +272,36 @@ describe("stop reaches into a running host", () => {
         }
     }, 60_000)
 })
+
+describe("the token a command sends to the host", () => {
+    test("an exported token wins over the sandbox file even when the manifest will not load (21.36)", async () => {
+        // In a container the host serves with the exported token; `init` of an agent whose key was not set
+        // yet could not load its manifest, sent the sandbox file's token instead, and adopt was refused.
+        const { hostToken } = await import("#lib/lifecycle")
+        const { hostTokenPath } = await import("#lib/sandbox")
+        const home = mkdtempSync(join(tmpdir(), "host-token-"))
+        const agents = join(home, "agents")
+        mkdirSync(join(agents, "kiwi"), { recursive: true })
+        writeFileSync(hostTokenPath(agents), "from-the-file\n")
+        writeFileSync(join(agents, "kiwi", "agent.yaml"), "apiVersion: nonsense\n")
+        const homeVar = `${BRAND.envPrefix}HOME`
+        const tokenVar = `${BRAND.envPrefix}API_TOKEN`
+        const saved = { home: process.env[homeVar], token: process.env[tokenVar] }
+        process.env[homeVar] = home
+        try {
+            process.env[tokenVar] = "exported"
+            expect(hostToken(join(agents, "kiwi", "agent.yaml"))).toBe("exported")
+            delete process.env[tokenVar]
+            expect(hostToken(join(agents, "kiwi", "agent.yaml"))).toBe("from-the-file")
+        } finally {
+            for (const [name, value] of [
+                [homeVar, saved.home],
+                [tokenVar, saved.token],
+            ] as const) {
+                if (value === undefined) delete process.env[name]
+                else process.env[name] = value
+            }
+            rmSync(home, { recursive: true, force: true })
+        }
+    })
+})

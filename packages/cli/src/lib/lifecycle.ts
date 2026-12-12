@@ -269,7 +269,10 @@ export function hostToken(manifestPath: string): string | undefined {
         const configured = loaded.env[tokenEnv]
         return configured === undefined || configured === "" ? fallback : configured
     } catch {
-        return shared ?? (fallback === "" ? undefined : fallback)
+        // The manifest cannot say which variable it names, so the default one: exported, it wins here
+        // as it does above. A container's host serves with the exported token, and an `init` whose key
+        // is not set yet sent the sandbox file's instead and was refused (21.36).
+        return fallback !== undefined && fallback !== "" ? fallback : shared
     }
 }
 
