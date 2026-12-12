@@ -130,7 +130,7 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   `system` provider, no `policy` block, and `untrusted.onMutate` commented under a "Phase 3.6" heading
   for something that already existed — so the only way to reach shell access was to know the field
   names already. A generated file that hides its own options is not doing the job it exists for.
-  `--system none|read|full` is the question; the generated `policy.allow` entries are what stop a
+  `--system none|read|write|full` is the flag (`full` with `mode: ask` by default since 21.34); the generated `policy.allow` entries are what stop a
   fresh agent reading one file and then refusing to save a note for the rest of the turn.
 - **`config` is the person's editor and nothing in it is floored.** The agent's floor exists because an
   agent that could widen its inbound gate could be *talked into* it by the message it is reading;
@@ -363,12 +363,18 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   this. It was reported twice before being fixed, which is the lesson: a warning explained the
   surprise and did not remove it. The known wrong case — an export byte-identical to the cwd file's
   value, indistinguishable from inside the process — is documented in the module.
-- **Every capability the runtime has is a question in `init`.** Standing directive from Moeen after
-  the web provider shipped generated-but-commented. A capability reachable only by someone who
-  already knows the field names is a capability the generated file is hiding. `fetch` and `search`
+- **Every capability the runtime has is in the generated file, named and live; it is no longer a question
+  in `init`.** It was a question in every case from the web provider (a standing directive from Moeen) to
+  Phase 46, when the approval card made the up-front question redundant: a risky command is agreed to when
+  it happens, so `system`, `approvals`, `web`, `composio`, `telegram`, `whatsapp`, `skills`, `daemon` and
+  `dirChoice` left `STEP_ORDER` and take `INIT_DEFAULTS` in `complete()` (decision 21.34). What still holds
+  from the directive: a capability reachable only by someone who already knows the field names is a
+  capability the generated file is hiding, so a new provider gets a flag, a default and a live block, never a
+  commented one. A sub-step whose parent a flag can set stays in `STEP_ORDER`, or `--telegram connected`
+  writes a bot with no token. The history below is why each one exists. `fetch` and `search`
   are separate answers because their costs differ: one needs no account anywhere, the other needs a
-  third-party key. When a new provider lands, it gets a question, a flag, and an entry in
-  `WEB_CHOICES`-shaped table — not a commented block. `knowledge:` was the third capability caught by
+  third-party key. When a new provider lands, it gets a flag, an `INIT_DEFAULTS` entry and a
+  live block — not a commented one. `knowledge:` was the third capability caught by
   this and needed no question at all: its note read "create ./knowledge first", which was **true** —
   `loadKnowledge` throws on a missing directory — so the fix is scaffolding `knowledge/.keep` beside
   `skills/.keep` and writing the block live, exactly as skills and memory already do. Not every hidden
@@ -567,7 +573,8 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   about a key nobody could have filled in yet. `envOverlay` carries the stub, hoisted out of the check
   block so both paths share one derivation.
 - **A wizard option list's order and its fallback are different decisions, and separating them is what
-  makes an expensive default safe.** The skills question lists "search the catalogues (~40 MB, once)"
+  makes an expensive default safe.** *(History: the skills question was withdrawn by decision 21.34; the rule
+  holds for any option list still asked.)* The skills question lists "search the catalogues (~40 MB, once)"
   first, because pressing enter on a labelled cost is consent — and its `fallback` is `starter`, so
   `--yes` and every non-interactive run reach no network (measured: 0.13 s, no cache directory created).
   Write the fallback as a *name*, never `"1"`, or the two are the same thing forever. And a new text step
@@ -634,7 +641,8 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   `quiet` suppresses the narrative, `collect` returns what happened, and the batch prints one summary with a
   count and a pointer to `skills show`. Disclosure by count plus a way to see the names discloses *more*
   than 130 lines nobody reads.
-- **"In the flow" means between two questions, not after the last one.** The catalogue was mounted after the
+- **"In the flow" means between two questions, not after the last one.** *(History: the interlude was deleted
+  with the skills question in Phase 46; `skills <agent>` is the picker.)* The catalogue was mounted after the
   wizard completed — questions, files written, then a list — and that is still a separate screen. It is an
   interlude in the wizard root now, and the pure reducer never changed: `nextQuestion` returns static options
   only, and the root holds the fetch and the selection because those are the two things a pure synchronous
@@ -804,14 +812,11 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   non-empty lines. Read a row's number **past** the pointer, not by character position. And loop the
   widths: 60, 80, 100.
 - **A step that stops being asked must move its default to `complete()`, which is the funnel both the
-  wizard and the flags pass through.** `dir` is asked only after "somewhere else"; the other two
-  answers derive it through `dirFor`, one pure function shared with the confirm screen — a second
-  derivation is how a summary comes to name a directory other than the one written. The `dir` question
-  deliberately has **no fallback**, because a prefill on a question reached only by choosing "somewhere
-  else" is a third directory default arriving by the back door. And `dirChoice` is skipped when `dir`
-  is already set **in `nextQuestion`**, not as a courtesy from `fromFlags`: a caller assembling `given`
-  by hand — the wizard's own tests do — would otherwise be asked where to put an agent whose path is
-  already decided.
+  wizard and the flags pass through.** Since decision 21.34 neither `dir` nor `dirChoice` is asked: `--dir`
+  sets the path, and otherwise `complete()` derives it through `dirFor` from `INIT_DEFAULTS.dirChoice`
+  (`sandbox`), one pure function shared with the confirm screen — a second derivation is how a summary
+  comes to name a directory other than the one written. The same move made every capability withdrawn
+  in that phase safe: each default sits at the funnel, never as a step fallback.
 - **A path a test can redirect is a path the code must not compute itself.** `provisionAgent` called
   `agentsDir()` rather than the injected `defaults.agentDirBase`, and wrote three agents into the
   author's real `~/.dispach`. The tests did not fail — the *second* run did, on a collision, a day

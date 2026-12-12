@@ -6,6 +6,13 @@ Channels and schedules are inbound transports into the same turn lifecycle used 
 
 Telegram, WhatsApp, Slack, Microsoft Teams, and A2A are first-party channel packages bundled with the binary; Slack, Teams, and A2A are experimental. Other channels can ship as plugins. Channel connections start after runtime readiness so an unavailable network cannot block local boot.
 
+`init` adds no channel. `channels pair` adds Telegram or WhatsApp to an agent that has none: at a terminal it asks who may message the agent and the bot token from @BotFather (Telegram), or the account's own number (WhatsApp), writes the channel, and pairs it. Without a terminal it refuses and writes nothing; `init --telegram connected` and `config set` are the scripted routes.
+
+```bash
+dispach channels pair milo telegram
+dispach channels pair milo whatsapp
+```
+
 Use `allowFrom` to restrict inbound senders. It has no effect on outbound permission: a bot still needs a valid destination and provider permission to deliver there.
 
 ```bash
@@ -26,7 +33,7 @@ channels:
 
 **Files.** A file sent on Telegram or WhatsApp is saved in the agent's workspace under `inbox/<date>/` and its text goes into the turn: plain text, CSV, Markdown and JSON, plus PDF, Word, Excel and PowerPoint through the bundled `@dispach/media-documents`. A WhatsApp file keeps its caption. Over 20 MB the sender is told, and the channel reports `agent.channel.error` `file_too_large`. WhatsApp sends a long reply in parts of at most 4,000 characters.
 
-**WhatsApp: pair a spare number.** The WhatsApp channel uses Baileys, which works by reverse-engineering WhatsApp Web. WhatsApp's terms do not permit that, and a banned number has no appeal path, during development too. `init --whatsapp connected --whatsapp-number <digits>` sets `pairWith`, the account the agent runs as; pairing is an eight-character code typed into the phone under *Linked devices*:
+**WhatsApp: pair a spare number.** The WhatsApp channel uses Baileys, which works by reverse-engineering WhatsApp Web. WhatsApp's terms do not permit that, and a banned number has no appeal path, during development too. `channels pair milo whatsapp` (or `init --whatsapp connected --whatsapp-number <digits>`) sets `pairWith`, the account the agent runs as; pairing is an eight-character code typed into the phone under *Linked devices*:
 
 ```bash
 dispach channels pair milo wa     # shows the code and waits

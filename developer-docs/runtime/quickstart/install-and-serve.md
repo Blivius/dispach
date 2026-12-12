@@ -68,7 +68,9 @@ dispach init
 
 `init` asks for your name, the agent's name and a model provider, then how to reach it: sign in (OpenAI, OpenRouter), a key saved on this machine, or a new key, which it saves to `~/.dispach/credentials` with mode `0600` for every agent to use. It lists the provider's models, checks the one you pick with a short turn, and offers a fallback. The agent lands in `~/.dispach/agents/<name>`. `dispach init --yes --name milo` takes every default without asking.
 
-On macOS, the default answer to "Keep it running in the background?" installs a LaunchAgent that serves every agent on `127.0.0.1:7420` and starts at login. Pass `--daemon none` to skip it, and `dispach daemon uninstall` removes it later. If you installed with Homebrew and use `brew services start dispach`, pass `--daemon none`: two background servers contend for the same agents.
+That is all it asks. The agent can read and write files and run commands, and asks you before anything risky in `dispach run` or the web console. It reads web pages you give it. Telegram and WhatsApp are added afterwards with `dispach channels pair <name> telegram` (or `whatsapp`); search, other apps and the rest it can turn on itself when you ask, or `init` takes them as flags (`--web search`, `--composio connected`, `--system read`).
+
+On macOS, `init` also installs a LaunchAgent that serves every agent on `127.0.0.1:7420` and starts at login. Pass `--daemon none` to skip it, and `dispach daemon uninstall` removes it later. If you installed with Homebrew and use `brew services start dispach`, pass `--daemon none`: two background servers contend for the same agents.
 
 ## Start the server
 

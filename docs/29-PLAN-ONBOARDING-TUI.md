@@ -1,7 +1,7 @@
 # 29 — Onboarding, sign-in, model discovery, approvals, the TUI and `sandhold`
 
 Planned with Moeen on 2026-12-10, after a grill and five read-throughs of other harnesses and providers. Decisions 21.1–21.16 hold the
-reasoning. This file sets the order and the bar. Each phase gets one GitHub issue and one branch off `development`.
+reasoning, and 21.17–21.35 what changed while building. This file sets the order and the bar. Each phase gets one GitHub issue and one branch off `development`.
 
 | Phase | What | Status |
 | --- | --- | --- |
@@ -11,8 +11,9 @@ reasoning. This file sets the order and the bar. Each phase gets one GitHub issu
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | built, 2026-12-12; live embedded, attached and in the image |
 | 44 | Input on Ink 8: one key per keypress in every terminal (21.30) | built, 2026-12-13; `keys` in Warp still to confirm by hand |
 | 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | planned; a parallel track |
+| 46 | Lean `init`: the approval card asks, so `init` stops asking about access, the web, apps, channels, skills, the service and the location (21.34) | built, 2026-12-13 |
 
-40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44. 45 touches none of the others' files.
+40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44, then 46. 45 touches none of the others' files.
 
 ## What was wrong (2026-12-10, `development` at 0.4.3)
 
@@ -215,6 +216,32 @@ one also with `reportEventTypes` asked for again, and the wheel test with the st
 - Frame tests at 60, 80 and 100 columns still pass.
 - `--plain` and `--json` output is byte-identical to before.
 - `bench:boot` stays under 1000 ms.
+
+## Phase 46 — lean `init`
+
+Decided by Moeen on 2026-12-13 (21.34, 21.35), once 43 shipped the approval card: a risky command can be
+agreed to when it happens, with the command in front of you, so `init` no longer needs to guess at it up front.
+
+**Deliverables.**
+- `init` asks only for you, the agent and its models: user, name, purpose, provider, how to reach it, the key, the
+  model and a fallback. `system`, `approvals`, `web`, `composio`, `telegram`, `whatsapp`, `skills`, `daemon` and
+  `dirChoice` leave `STEP_ORDER`, keep their flags, and are defaulted in `complete()` from `INIT_DEFAULTS`: a shell
+  and files that ask before anything risky, reading pages, the starter skill, the background service, the sandbox.
+- The confirm screen and the closing steps say what the agent may do, and how to add a channel, search or apps.
+- `channels pair <agent> telegram|whatsapp` adds the channel to an agent that has none (21.35).
+- The web console's form loses the same questions and sends the same two grants; `POST /v1/agents` without them
+  still writes none.
+- Tests run in a sandbox of their own: seven `init` and `serve` tests failed while a real host ran on the machine.
+
+**Non-goals.** Making `config_set` ask (it is on the generated allow-list); a web route that adds a channel;
+changing what an existing agent has.
+
+**Acceptance.**
+- `init --yes` with no capability flags writes `exec` and `web_fetch` pinned, `mode: ask`, the starter skill and
+  no channels; every withdrawn flag and every withdrawn HTTP answer still works.
+- The wizard never shows a withdrawn question, and a flag that sets a parent still asks its follow-up.
+- `channels pair <agent> telegram` adds, saves the token and validates.
+- The suite passes with a real host running on the machine.
 
 ## Phase 45 — `sandhold`
 

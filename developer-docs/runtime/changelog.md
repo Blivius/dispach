@@ -13,7 +13,8 @@
 - `GET /v1/providers`, `POST /v1/providers/:id/models` and `/v1/auth/openrouter*` for onboarding from the console. The client gains `providers()`, `providerModels()` and `openrouter*()`.
 - `init` asks for the provider from the full models.dev list (type to filter), how to reach it (sign in, a saved key, a new key, the AWS chain or a profile), then lists the models it serves and checks the one you pick with a short turn. A fallback model, on the same provider or another, is written as `model.main.fallbacks`. Flags: `--provider`, `--auth`, `--profile`, `--credential`, `--fallback-provider`, `--fallback-model`, `--fallback-base-url`, `--fallback-region`.
 - `run` asks before a risky call. A card replaces the composer: Yes, Yes and don't ask again for the command's prefix (saved to `tools.policy.allow` and granted for the rest of the session), No, or No and tell it why (Tab), whose reason reaches the model. Esc is No. It rings the bell and sets the window title, queues several questions, and works embedded and attached; the console can answer a question the terminal is showing. `run --plain` at a terminal asks `[y/N]` on stderr.
-- `init --system full` asks how careful the agent is. The default, "ask before risky commands", writes `mode: ask` with reads, workspace edits and read-only commands (`ls`, `cat`, `git status`, …) allowed, and `untrusted.onMutate: confirm`. `--approvals ask|allow` answers it.
+- New agents from `init` get a shell and files and ask before anything risky: `mode: ask` with reads, workspace edits and read-only commands (`ls`, `cat`, `git status`, …) allowed, and `untrusted.onMutate: confirm`. `--approvals allow` runs everything above the floor.
+- `channels pair <agent> telegram` (or `whatsapp`) adds the channel to an agent that has none, asking who may message it and the token (or the number), then pairs it.
 - `POST /v1/agents/:id/approvals/:approvalId` takes an optional `note`, and `POST …/messages` an optional `unattended`. The client's `approve()` takes the note and `send()` the flag.
 - The console's new-agent form follows the provider you pick: its endpoint, key and model defaults come from the same walk `init` uses, the model field lists what the provider serves, and both models are checked with a short turn before the agent is written. A fallback can be added there too. New routes: `POST /v1/provision/steps`, `/v1/provision/models`, `/v1/provision/verify`; the client gains `provisionSteps()`, `provisionModels()` and `provisionVerify()`.
 
@@ -23,8 +24,9 @@
 - A command rule such as `exec(git push:*)` no longer covers a command that redirects output (`>`, except to `/dev/null`) or substitutes one (`$(…)`, backticks); it asks. A bare `exec` rule still covers everything.
 - A command rule also no longer covers a command carrying an option that runs a program or writes a file (`rg --pre`, `git diff --output`, `find -exec`, `-delete`); it asks.
 - A compound command is allowed when each part is covered by some allow rule, not only when one rule covers them all: `exec(cd:*)` and `exec(npm test:*)` together allow `cd app && npm test`.
- (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
+- `init` names the key after the provider (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
 - `POST /v1/agents` accepts any provider in the catalogue, not only the ten presets, and `GET /v1/provision` offers them all.
+- `init` asks only for you, the agent and its models. What it may touch, the web, other apps, Telegram, WhatsApp, skills, running in the background and where it lives take defaults (a shell that asks first, reading pages, the starter skill, the service, the sandbox) and keep their flags. The console's new-agent form asks the same; `POST /v1/agents` without `system` or `web` still gives none, and `GET /v1/provision` lists fewer steps.
 - The terminal UI runs on Ink 8 and React 19.3. It asks the kitty keyboard protocol for unambiguous keys only, no longer for key releases; cmd+← still moves to the start of the line.
 - Sign in with ChatGPT is `auth openai`, `options.auth: openai`, `/v1/auth/openai*` and the client's `openai*()` methods. Every `chatgpt` name still works, and an existing `credentials/chatgpt.json` stays where it is.
 
@@ -32,6 +34,7 @@
 
 - In terminals that speak the kitty keyboard protocol (kitty, Ghostty, WezTerm), every key acted twice outside the chat's message box: one arrow moved two rows in `init`, the pickers and the settings editor, and each letter typed twice. A mouse click on a pane above the message box was typed in as text. Both are gone, and so is a stale key record that could turn a later arrow in the message box into nothing.
 - Dragging over text in `run` copies the characters under the pointer at both ends. A drag from the first letter to the full stop left the full stop out.
+- `status`, with a service installed and a separate `serve` running, named only the service's process. It names both.
 - The console's new-agent form sent OpenAI's endpoint and `gpt-5-6-sol` whatever provider was picked, so a DeepSeek agent was written pointing at OpenAI.
 - Saving a model in the console's Models panel erased `api: openai-responses`, `anthropic-messages`, `options.auth` and `credential`: a signed-in ChatGPT role moved to an API key it did not have.
 

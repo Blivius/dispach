@@ -529,7 +529,10 @@ agent's in-flight turn to add one, which is the same reason `reload` replaces a 
 than restarting the process.
 
 `answers` is a subset: every step left out takes its default, exactly as `init --yes` does with
-flags. `GET /v1/provision` lists each step with its prompt, default, choices, a `secret` flag and a
+flags, with one difference. `system` and `web` left out are `none` here, where `init` and the web
+console default to a shell that asks before anything risky and to reading pages: an embedder
+provisions somebody else's agent, and a shell its owner never agreed to is not a default to hand it.
+Send `system: full` and `web: fetch` for what `init` writes. `GET /v1/provision` lists each step with its prompt, default, choices, a `secret` flag and a
 `requires`, and it is generated from the same walk the terminal wizard performs, so a browser form
 cannot go stale against the questions.
 
@@ -537,8 +540,11 @@ cannot go stale against the questions.
 `server` stopped being a step in 0.1.2 ("Serve the HTTP API?" defaulted to *No*, which is asking
 whether somebody wants the product), so it is defaulted to on at the funnel and no longer served. A
 client that rendered a control for it will stop; there is nothing to render, and the answer is still
-accepted if one is sent. The same is true of `schedules` and `daemon`, which have never been steps
-for their own reasons.
+accepted if one is sent. The same is true of `schedules`. Since 0.5 (decision 21.34) it is also true
+of `system`, `approvals`, `web`, `composio`, `telegram`, `whatsapp` and `skills`: the approval card
+asks before anything risky, so `init` stopped asking up front. Their follow-ups (`webBackend`,
+`webKey`, `composioKey`, `telegramAllow`, `telegramToken`, `whatsappNumber`) are no longer served
+either, because nothing served opens them. Every one is still accepted in `answers`.
 
 ```
 { step, prompt, fallback, optional, secret, requires?: {step, value}, choices?: [{value, label, hint?}] }
@@ -558,9 +564,9 @@ Three things are **refused** rather than accepted. `dir` and `dirChoice`, becaus
 lands in the host's sandbox and where an agent lives on disk is the operator's decision. `daemon`,
 because this host is already hosting what you are creating (`adopted` in the response *is* that
 answer), and a route that wrote a service unit would be a web page installing a background process.
-And `skills: "find"`, which is an interactive catalogue picker rather than an answer: over the wire it
-would install nothing and report success. None of the three appears in the served list, because a
-field that cannot be submitted is worse than a missing one.
+And `skills: "find"`, which searches the catalogues from a terminal rather than being an answer: over
+the wire it would install nothing and report success. None of the three appears in the served list,
+because a field that cannot be submitted is worse than a missing one.
 
 **`201` with `adopted: []` and an `error` is a success, not a failure.** The agent is on disk either
 way, so a failed adoption is not a failed creation: reporting the request as failed would send

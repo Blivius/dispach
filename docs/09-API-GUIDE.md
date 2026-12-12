@@ -64,7 +64,7 @@ export TOKEN=$(grep DISPACH_API_TOKEN .env | cut -d= -f2-)
 # the terminal way, onto the volume
 docker compose exec server dispach init --user "you" --name milo
 
-# or the wire way — GET /v1/provision lists every question, its `fallback` and its `choices`,
+# or the wire way — GET /v1/provision lists every question init asks, its `fallback` and its `choices`,
 # generated from the same walk the terminal wizard performs, so the two cannot drift
 curl -s -H "Authorization: Bearer $TOKEN" localhost:7420/v1/provision | jq '.steps[].step'
 curl -s -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
