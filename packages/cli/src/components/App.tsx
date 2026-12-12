@@ -27,6 +27,7 @@
 import { BRAND, VERSION } from "@dispach/core"
 import { Box, Text, useApp, useInput } from "ink"
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ApprovalCard } from "#components/ApprovalCard"
 import { BRAND_INDENT, Brandmark } from "#components/Brandmark"
 import { CommandOutput } from "#components/CommandOutput"
 import type { ConfigEditorProps } from "#components/ConfigEditor"
@@ -44,6 +45,9 @@ import { useElapsed } from "#hooks/useElapsed"
 import { useTerminalSize } from "#hooks/useTerminalSize"
 import { useTurn } from "#hooks/useTurn"
 import { keyContext, keyToIntent } from "#keymap"
+import { CARD_START, type CardState, cardKey, cardLayout } from "#lib/approval-card"
+import { rulesCover } from "#lib/approval-rules"
+import { askAttention, RELEASE_ATTENTION } from "#lib/attention"
 import { chatFrame, composerHit, transcriptHit, transcriptRowsAfterBrand } from "#lib/chat-frame"
 import { copyToClipboard } from "#lib/clipboard"
 import type { EditorRow } from "#lib/config-editor"
@@ -139,6 +143,7 @@ export function App({
     catalogue,
     status,
     contextView,
+    onAttention,
 }: AppProps) {
     const { exit } = useApp()
     const size = useTerminalSize()
@@ -214,7 +219,27 @@ export function App({
      */
     const lastPress = useRef<{ at: TextPoint; when: number; clicks: number } | undefined>(undefined)
     // Derived from the buffer rather than stored, so the only palette state is where the cursor is.
-    const palette = pane.kind === "none" ? paletteFor(editor.value) : undefined
+    /**
+     * The question on screen: the head of the queue, while no pane is open. A pane is something the
+     * person opened on purpose and the card waits under it; closing the pane shows the card.
+     */
+    const asking = pane.kind === "none" ? state.approvals?.[0] : undefined
+    /** The card's cursor and reason field, keyed by the question so the next one starts clean. */
+    const [card, setCard] = useState<{ readonly id: string; readonly state: CardState }>({
+        id: "",
+        state: CARD_START,
+    })
+    const cardState = card.id === asking?.approvalId ? card.state : CARD_START
+    /**
+     * Rules granted for the rest of this session by "don't ask again" (decision 21.24).
+     *
+     * Saved to the manifest as well, but a running agent's policy is fixed at load and an attached host
+     * may not reload while a turn holds it — so without these the next identical call would ask again in
+     * the session that just said not to.
+     */
+    const sessionRules = useRef<readonly string[]>([])
+    const palette =
+        pane.kind === "none" && asking === undefined ? paletteFor(editor.value) : undefined
     const [paletteIndex, setPaletteIndex] = useState(0)
 
     const elapsed = useElapsed(busy)
@@ -267,6 +292,12 @@ export function App({
         confirming,
         landing,
         hint: landing,
+        ...(asking === undefined
+            ? {}
+            : {
+                  approvalRows: cardLayout(asking, cardState, columns, state.approvals?.length ?? 1)
+                      .rows,
+              }),
     })
     /**
      * The brand mark, rendered here so the conversation is charged what it actually draws.
@@ -604,6 +635,75 @@ export function App({
         { isActive: pane.kind === "output" },
     )
 
+    /**
+     * Send an answer. The card comes down on `approval.resolved`, not here: only the runtime knows the
+     * question is over, and an answer that lost a race with another client must not hide the one that won.
+     */
+    const answer = useCallback(
+        (approvalId: string, outcome: { granted: boolean; note?: string }): void => {
+            void source
+                .answerApproval(approvalId, outcome.note === undefined ? outcome.granted : outcome)
+                .catch((error: unknown) =>
+                    note(
+                        `could not answer: ${error instanceof Error ? error.message : String(error)}`,
+                    ),
+                )
+        },
+        [source, note],
+    )
+
+    // A question a rule granted this session already answered is answered without asking.
+    useEffect(() => {
+        if (asking === undefined || sessionRules.current.length === 0) return
+        if (rulesCover(sessionRules.current, asking.slug, asking.match)) {
+            answer(asking.approvalId, { granted: true })
+        }
+    }, [asking, answer])
+
+    // The bell and the title once when questions start waiting, and the title back when none are.
+    const waiting = (state.approvals?.length ?? 0) > 0
+    useEffect(() => {
+        if (!waiting || onAttention === undefined) return
+        onAttention(askAttention(agentName))
+        return () => onAttention(RELEASE_ATTENTION)
+    }, [waiting, onAttention, agentName])
+
+    useInput(
+        (input, reported) => {
+            if (asking === undefined) return
+            const key = correctKeys === undefined ? reported : correctKeys(reported, input)
+            const next = cardKey(cardState, asking, input, key)
+            setCard({ id: asking.approvalId, state: next.state })
+            const outcome = next.outcome
+            if (outcome === undefined) return
+            if (outcome.granted && outcome.always !== undefined && outcome.always.length > 0) {
+                const rules = outcome.always
+                sessionRules.current = [...sessionRules.current, ...rules]
+                answer(asking.approvalId, { granted: true })
+                void source
+                    .allowAlways(rules)
+                    .then((said) => note(said))
+                    .catch((error: unknown) =>
+                        note(
+                            `allowed for this session; not saved: ${error instanceof Error ? error.message : String(error)}`,
+                        ),
+                    )
+            } else {
+                answer(
+                    asking.approvalId,
+                    outcome.granted
+                        ? { granted: true }
+                        : {
+                              granted: false,
+                              ...(outcome.note === undefined ? {} : { note: outcome.note }),
+                          },
+                )
+            }
+            if (next.cancel === true) cancel()
+        },
+        { isActive: asking !== undefined },
+    )
+
     useInput(
         (input, reported) => {
             // Modifiers off the wire where they can be had, before anything reads one.
@@ -892,7 +992,7 @@ export function App({
             if (palette !== undefined) setPaletteIndex(0)
             setEditor((current) => applyIntent(current, intent))
         },
-        { isActive: pane.kind === "none" },
+        { isActive: pane.kind === "none" && asking === undefined },
     )
 
     if (pane.kind === "config") {
@@ -1064,7 +1164,9 @@ export function App({
                     maxRows={frame.paletteRows}
                 />
             )}
-            <HistorySearch editor={editor} width={columns} maxRows={listRows} />
+            {asking === undefined ? (
+                <HistorySearch editor={editor} width={columns} maxRows={listRows} />
+            ) : null}
             {/*
              * Rendered once, in the one frame, which is the fix rather than a feature: this lived only in the
              * transcript layout, so `/exit` typed on the landing screen asked for a confirmation nobody could
@@ -1075,12 +1177,23 @@ export function App({
                     {"  leave this session? press y to confirm · any other key stays"}
                 </Text>
             ) : null}
-            <Prompt
-                editor={editor}
-                busy={busy}
-                columns={columns}
-                {...(landing ? { placeholder: "Ask anything…" } : {})}
-            />
+            {/* In place of the composer, not above it: the turn is waiting on this and nothing typed now
+                could be sent anyway. The draft is kept and comes back when the card goes. */}
+            {asking === undefined ? (
+                <Prompt
+                    editor={editor}
+                    busy={busy}
+                    columns={columns}
+                    {...(landing ? { placeholder: "Ask anything…" } : {})}
+                />
+            ) : (
+                <ApprovalCard
+                    view={asking}
+                    state={cardState}
+                    columns={columns}
+                    waiting={state.approvals?.length ?? 1}
+                />
+            )}
             {/*
              * The keys worth knowing before there is a conversation to learn them from. It stands down once
              * one exists: the status line already carries `^C`, and a permanent hint is a row of conversation.

@@ -31,8 +31,18 @@
  * keeps one contract and `useTurn` never learns which it is talking to.
  */
 
-import type { AnyEvent, ErrorDetail, StreamFilter, TurnEndReason } from "@dispach/core"
+import { readFile } from "node:fs/promises"
+import {
+    type AnyEvent,
+    type ApprovalAnswer,
+    type ErrorDetail,
+    editManifest,
+    manifestValueAt,
+    type StreamFilter,
+    type TurnEndReason,
+} from "@dispach/core"
 import { createNltStreamFilter, passThroughFilter } from "@dispach/core/wire"
+import { mergeRules } from "#lib/approval-rules"
 import { priorMessages } from "#lib/resume"
 import { type ContextView, type ToolsView, toolsView } from "#lib/session-commands"
 import type { PriorMessage } from "#transcript"
@@ -66,6 +76,8 @@ export interface SourceSession {
 export interface SendOptions {
     readonly sessionKey: string
     readonly signal: AbortSignal
+    /** Nobody here can answer an approval: a piped `run --plain` (decision 21.27). */
+    readonly unattended?: boolean
 }
 
 /**
@@ -151,6 +163,18 @@ export interface AgentSource {
      * team, because they load from one manifest as one unit.
      */
     readonly reload?: () => Promise<readonly string[]>
+    /**
+     * Answer a question the transcript is showing. False when it was no longer waiting — answered in
+     * another client, or abandoned with its turn — which is not an error: `approval.resolved` takes the
+     * card down either way.
+     */
+    answerApproval(approvalId: string, answer: ApprovalAnswer): Promise<boolean>
+    /**
+     * Add rules to the agent's `tools.policy.allow` ("Yes, don't ask again", decision 21.24) and say
+     * where they went, in a line for the transcript. Embedded, through the one manifest writer; attached,
+     * through the host's config route, which reloads the agent when no turn holds it.
+     */
+    allowAlways(rules: readonly string[]): Promise<string>
     /** Release whatever this holds. Never stops the agent — an attached view owns nothing. */
     close(): Promise<void>
 }
@@ -205,6 +229,10 @@ export function embeddedSource(input: {
     readonly context: (sessionKey: string) => Promise<ContextView>
     readonly streamFilter: () => StreamFilter
     readonly description: SourceDescription
+    /** Absent when this runtime was built with no approver: nothing is ever asked, so nothing to answer. */
+    readonly answerApproval?: (approvalId: string, answer: ApprovalAnswer) => boolean
+    /** The manifest to add a rule to. Absent for a manifest loaded from an object. */
+    readonly manifestPath?: string
 }): AgentSource {
     return {
         kind: "embedded",
@@ -226,6 +254,26 @@ export function embeddedSource(input: {
         // source rather than an `Agent`, which is why this is a projection and not a copy.
         tools: async () => toolsView(input.agent),
         context: input.context,
+        answerApproval: async (approvalId, answer) =>
+            input.answerApproval?.(approvalId, answer) ?? false,
+        allowAlways: async (rules) => {
+            if (input.manifestPath === undefined) {
+                throw new Error("this agent has no manifest file to add a rule to")
+            }
+            const file = input.manifestPath
+            const before = manifestValueAt(await readFile(file, "utf8"), [
+                "tools",
+                "policy",
+                "allow",
+            ])
+            const existing = Array.isArray(before) ? before.map(String) : []
+            await editManifest({
+                file,
+                path: ["tools", "policy", "allow"],
+                value: mergeRules(existing, rules),
+            })
+            return `saved to ${file}: ${rules.join(", ")}`
+        },
         // No `reload`: the caller owns the runtime and rebuilds it. `/restart` has always worked
         // that way, and an optional method is how this interface spells a capability.
         close: async () => {},
@@ -263,7 +311,7 @@ export interface ApiClient {
     agent(id: string): {
         send(
             text: string,
-            options?: { readonly sessionKey?: string },
+            options?: { readonly sessionKey?: string; readonly unattended?: boolean },
         ): Promise<{ readonly turnId: string }>
         turn(turnId: string): { stop(): Promise<void> }
         messages(sessionKey: string): Promise<{
@@ -288,6 +336,17 @@ export interface ApiClient {
         >
         sessions(): Promise<readonly SourceSession[]>
         context(options: { readonly sessionKey: string }): Promise<unknown>
+        approve(approvalId: string, granted: boolean, note?: string): Promise<void>
+        config(): Promise<{
+            readonly settings: readonly { readonly path: string; readonly value?: unknown }[]
+        }>
+        setConfig(
+            path: string,
+            value: string,
+        ): Promise<{
+            readonly applied: boolean
+            readonly pending?: { readonly message: string }
+        }>
     }
     events(options: {
         readonly agentId?: string
@@ -394,7 +453,10 @@ export function remoteSource(input: {
             })
 
             try {
-                const handle = await agent.send(text, { sessionKey: options.sessionKey })
+                const handle = await agent.send(text, {
+                    sessionKey: options.sessionKey,
+                    ...(options.unattended === true ? { unattended: true } : {}),
+                })
                 turnId = handle.turnId
                 // Aborted while the request was in flight. The listener above had no id to name, so
                 // it is applied here instead of being dropped — the window is small and a stop that
@@ -489,6 +551,32 @@ export function remoteSource(input: {
             }
         },
         reload: async () => (await agent.reload()).adopted,
+        answerApproval: async (approvalId, answer) => {
+            const granted = typeof answer === "boolean" ? answer : answer.granted
+            const note = typeof answer === "boolean" ? undefined : answer.note
+            try {
+                await agent.approve(approvalId, granted, note)
+                return true
+            } catch {
+                // `approval_not_found`: answered elsewhere or abandoned. The resolved event says which.
+                return false
+            }
+        },
+        allowAlways: async (rules) => {
+            const row = (await agent.config()).settings.find(
+                (setting) => setting.path === "tools.policy.allow",
+            )
+            const existing = Array.isArray(row?.value) ? row.value.map(String) : []
+            // The config route reads text the way a terminal types it; a JSON list of strings is a
+            // YAML flow sequence, so the quoting survives the `(` and `*` every rule carries.
+            const written = await agent.setConfig(
+                "tools.policy.allow",
+                JSON.stringify(mergeRules(existing, rules)),
+            )
+            return written.applied
+                ? `saved on the host and applied: ${rules.join(", ")}`
+                : `saved on the host: ${rules.join(", ")} — it applies when the agent next reloads${written.pending === undefined ? "" : ` (${written.pending.message})`}`
+        },
         close: async () => {
             abort.abort()
             handlers.clear()

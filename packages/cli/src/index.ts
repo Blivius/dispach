@@ -167,6 +167,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             const region = flags.str("region")
             const apiKeyEnv = flags.str("api-key-env")
             const system = flags.str("system")
+            const approvals = flags.str("approvals")
             const web = flags.str("web")
             const webBackend = flags.str("web-backend")
             const composio = flags.str("composio")
@@ -198,6 +199,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
                 ...(region === undefined ? {} : { region }),
                 ...(apiKeyEnv === undefined ? {} : { apiKeyEnv }),
                 ...(system === undefined ? {} : { system }),
+                ...(approvals === undefined ? {} : { approvals }),
                 ...(web === undefined ? {} : { web }),
                 ...(webBackend === undefined ? {} : { webBackend }),
                 ...(composio === undefined ? {} : { composio }),

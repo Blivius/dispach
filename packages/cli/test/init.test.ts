@@ -13,6 +13,7 @@ import { join } from "node:path"
 import {
     BRAND,
     checkAuthoring,
+    decidePolicy,
     HarnessError,
     loadManifest,
     Runtime,
@@ -83,6 +84,54 @@ describe("initCommand runs the whole funnel", () => {
         const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
         expect(yaml).toContain("id: morning-brief")
         expect(yaml).toMatch(/\nschedules:/)
+    })
+
+    describe("how careful a shell agent is (21.26)", () => {
+        const decide = (dir: string) => {
+            const { manifest } = loadManifest(join(dir, "agent.yaml"), { env: STUB_ENV })
+            return {
+                manifest,
+                effect: (slug: string, match?: string) =>
+                    decidePolicy(manifest.tools.policy, {
+                        slug,
+                        ...(match === undefined ? {} : { match }),
+                    }).effect,
+            }
+        }
+
+        test("the default asks before a risky command, and runs reads and safe ones", async () => {
+            const dir = scratch()
+            expect(await initCommand({ ...FLAGS, dir, system: "full" })).toBe(EXIT_OK)
+            const { manifest, effect } = decide(dir)
+            expect(manifest.tools.policy.mode).toBe("ask")
+            expect(manifest.tools.untrusted.onMutate).toBe("confirm")
+            for (const slug of [...manifest.tools.pinned, ...manifest.tools.local]) {
+                if (slug === "exec" || slug === "memory_forget") continue
+                expect([slug, effect(slug)]).toEqual([slug, "allow"])
+            }
+            expect(effect("tools_load")).toBe("allow")
+            expect(effect("exec", "ls -la && git status")).toBe("allow")
+            expect(effect("exec", "git push origin main")).toBe("ask")
+            expect(effect("exec", "cat notes > ~/.profile")).toBe("ask")
+            // An option that runs a program or writes a file is inside the arguments a rule covers.
+            expect(effect("exec", "rg --pre=/tmp/x secret .")).toBe("ask")
+            expect(effect("exec", "git diff --output=/tmp/o")).toBe("ask")
+            expect(effect("memory_forget")).toBe("ask")
+            expect(effect("exec", "rm -rf /")).toBe("deny")
+        })
+
+        test("--approvals allow keeps the old shape, and below full nothing asks", async () => {
+            const allowing = scratch()
+            expect(
+                await initCommand({ ...FLAGS, dir: allowing, system: "full", approvals: "allow" }),
+            ).toBe(EXIT_OK)
+            expect(decide(allowing).manifest.tools.policy.mode).toBe("allow")
+            expect(decide(allowing).manifest.tools.untrusted.onMutate).toBe("refuse")
+
+            const reading = scratch()
+            expect(await initCommand({ ...FLAGS, dir: reading, system: "read" })).toBe(EXIT_OK)
+            expect(decide(reading).manifest.tools.policy.mode).toBe("allow")
+        })
     })
 
     test("no flag writes the block commented, and nothing is scheduled", async () => {
@@ -602,6 +651,7 @@ describe("a plan main model with a key fallback", () => {
             fallback: "deepseek",
             fallbackModel: "deepseek-v4-flash",
             system: "none",
+            approvals: "ask",
             web: "none",
             composio: "none",
             telegram: "none",

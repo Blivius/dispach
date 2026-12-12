@@ -56,6 +56,11 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   paste — and a paste *composes* rather than sends, deliberately. The first pty run of the full-screen
   session reported `/help` as broken when the buffer read `/help/help`: two pastes, no submit, working
   exactly as designed. Type keystroke by keystroke when driving the composer.
+- **A question asked mid-turn on the plain path reads from the REPL's own lines, never from a second reader.**
+  A second `readline` on stdin takes the `y` *and* leaves it queued as the next message, so the REPL loop pulls
+  an iterator by hand and `readLine` shares it. In the Ink chat, a frame can show the approval card before the
+  passive effect that attaches its `useInput` has run, so a test that presses a key after `settle(0)` presses
+  it into nothing — `approvalcard.test.tsx` settles 30 ms, and the bell assertion was the first to show it.
 - **A log follower is polled, follows both streams, and must notice a file getting *shorter*.**
   `--truncate` empties a service log **in place** — launchd holds the descriptor, so deleting it leaves
   output flowing into a deleted inode — and an offset carried across that means never printing another

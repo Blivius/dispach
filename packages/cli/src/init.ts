@@ -405,6 +405,7 @@ function fromFlags(
         ["region", options.region],
         ["apiKeyEnv", options.apiKeyEnv],
         ["system", options.system],
+        ["approvals", options.approvals],
         ["web", options.web],
         ["webBackend", options.webBackend],
         ["composio", options.composio],

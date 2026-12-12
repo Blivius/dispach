@@ -173,6 +173,13 @@ export const COMMANDS: readonly CommandSpec[] = [
                 defaultHelp: "none",
             },
             {
+                name: "approvals",
+                kind: "string",
+                placeholder: "mode",
+                help: "with --system full: ask before risky commands, or allow everything above the floor",
+                defaultHelp: "ask",
+            },
+            {
                 name: "web",
                 kind: "string",
                 placeholder: "level",

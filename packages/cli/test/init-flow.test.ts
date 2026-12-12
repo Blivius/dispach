@@ -39,6 +39,7 @@ const ANSWERS: InitAnswers = {
     apiKey: "sk-test-value",
     fallback: "none",
     system: "none",
+    approvals: "ask",
     web: "none",
     composio: "none",
     telegram: "none",

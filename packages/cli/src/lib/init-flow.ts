@@ -468,6 +468,12 @@ export interface InitAnswers {
      */
     readonly system: string
     /**
+     * How careful an agent with a shell is (decision 21.26): `ask` before anything not on the safe list,
+     * or `allow` everything above the hardline floor. Asked only when `system` is `full`; meaningless
+     * below it, where nothing risky is pinned.
+     */
+    readonly approvals: string
+    /**
      * Whether it can reach the internet: `none`, `fetch`, or `search`.
      *
      * Asked for the same reason `system` is, and found the same way. The web provider was generated
@@ -1023,6 +1029,44 @@ export function systemChoice(value: string) {
     return SYSTEM_CHOICES.find((choice) => choice.value === value)
 }
 
+export const APPROVAL_CHOICES: readonly { readonly value: string; readonly label: string }[] = [
+    {
+        value: "ask",
+        label: "Ask before risky commands — reading and safe commands run, the rest wait for you",
+    },
+    {
+        value: "allow",
+        label: "Run everything — only the floor (rm -rf /, fork bombs, mkfs) is refused",
+    },
+]
+
+export function approvalChoice(value: string) {
+    return APPROVAL_CHOICES.find((choice) => choice.value === value)
+}
+
+/**
+ * Commands an `ask` agent runs without asking (decision 21.26): they read, and print what they read.
+ * A rule covers the command's arguments too, so a command with an option that runs a program or writes
+ * a file is not here: `find` (`-exec`, `-delete`), `rg` (`--pre`), and `git diff`/`log`/`show`
+ * (`--output`, `--ext-diff`). They ask. A redirect or a `$(…)` is never covered by any of these (21.25),
+ * so `cat x > y` still asks.
+ */
+export const SAFE_COMMANDS: readonly string[] = [
+    "ls",
+    "pwd",
+    "cat",
+    "head",
+    "tail",
+    "wc",
+    "grep",
+    "which",
+    "echo",
+    "date",
+    "whoami",
+    "uname",
+    "git status",
+]
+
 /** Every answer that is a string. `roles` is resolved from them by `complete()`, never asked. */
 export type InitStep = Exclude<keyof InitAnswers, "roles">
 
@@ -1056,6 +1100,7 @@ export const STEP_ORDER: readonly InitStep[] = [
     "fallbackApiKey",
     "fallbackModel",
     "system",
+    "approvals",
     "web",
     "webBackend",
     "webKey",
@@ -1263,6 +1308,7 @@ export function nextQuestion(
         if (step === "baseUrl" && (main?.baseUrl === undefined || main.plan === true)) continue
         if (step === "region" && main?.region === undefined) continue
         if (step === "profile" && partial.auth !== "profile") continue
+        if (step === "approvals" && partial.system !== "full") continue
         // Asked when the key is the way in. An explicit --api-key-env lands in `partial` first, so the keyed-proxy
         // override survives; a keyless local server is asked only when it refused an unauthenticated request.
         if (step === "apiKey" && main?.apiKeyEnv === undefined) continue
@@ -1437,6 +1483,16 @@ export function nextQuestion(
                     prompt: "Can it act on this computer?",
                     fallback: "1",
                     options: SYSTEM_CHOICES.map((choice) => ({
+                        value: choice.value,
+                        label: choice.label,
+                    })),
+                }
+            case "approvals":
+                return {
+                    step,
+                    prompt: "How careful?",
+                    fallback: "1",
+                    options: APPROVAL_CHOICES.map((choice) => ({
                         value: choice.value,
                         label: choice.label,
                     })),
@@ -1914,6 +1970,17 @@ export function validateAnswer(
                 : { ok: true, value: chosen.value }
         }
 
+        case "approvals": {
+            const byNumber = APPROVAL_CHOICES[Number(value) - 1]
+            const chosen = byNumber ?? approvalChoice(value.toLowerCase())
+            return chosen === undefined
+                ? {
+                      ok: false,
+                      reason: `pick 1-${APPROVAL_CHOICES.length}, or a name: ${APPROVAL_CHOICES.map((c) => c.value).join(", ")}.`,
+                  }
+                : { ok: true, value: chosen.value }
+        }
+
         case "dirChoice": {
             const byNumber = DIR_CHOICES[Number(value) - 1]
             const chosen = byNumber ?? dirChoice(value.toLowerCase())
@@ -2149,7 +2216,9 @@ function policyBlock(answers: InitAnswers): readonly string[] {
     // the turn and the connect that has to follow it has nothing to point at. That is the gate
     // working exactly as designed and indistinguishable from a broken runtime while the one useful
     // sequence — find the app, hand over the sign-in link — stops halfway through.
-    const allow = [...(choice?.allow ?? []), ...composioPinned(answers).filter(isMutatingMeta)]
+    const allow = asksFirst(answers)
+        ? askAllowList(answers)
+        : [...(choice?.allow ?? []), ...composioPinned(answers).filter(isMutatingMeta)]
 
     const lines = [
         `  # ── which calls run, which ask, and which are refused ──`,
@@ -2160,7 +2229,9 @@ function policyBlock(answers: InitAnswers): readonly string[] {
         `  # Below every setting here is a floor that cannot be lowered: rm -rf / and rm -rf ~,`,
         `  # --no-preserve-root, fork bombs, mkfs, and dd to a block device are never permitted.`,
         `  policy:`,
-        `    mode: allow                 # allow | ask | deny — for calls no rule mentions`,
+        asksFirst(answers)
+            ? `    mode: ask                   # allow | ask | deny — for calls no rule mentions`
+            : `    mode: allow                 # allow | ask | deny — for calls no rule mentions`,
     ]
 
     if (allow.length === 0) {
@@ -2169,9 +2240,18 @@ function policyBlock(answers: InitAnswers): readonly string[] {
 
     return [
         ...lines,
-        `    # Authorises these even once untrusted content has entered the turn. Remove one and that`,
-        `    # tool stops working for the rest of any turn that has read a file — which is the gate`,
-        `    # doing its job, and worth choosing on purpose rather than discovering.`,
+        ...(asksFirst(answers)
+            ? [
+                  `    # Run without asking: reading, saving notes, editing files in its own workspace, and`,
+                  `    # commands that only read. Anything else — another command, forgetting notes, an app`,
+                  `    # action — asks first. "Yes, don't ask again" in the chat adds its rule here.`,
+                  `    # A redirect or $(…) is never covered by a command rule, so "cat a > b" still asks.`,
+              ]
+            : [
+                  `    # Authorises these even once untrusted content has entered the turn. Remove one and that`,
+                  `    # tool stops working for the rest of any turn that has read a file — which is the gate`,
+                  `    # doing its job, and worth choosing on purpose rather than discovering.`,
+              ]),
         `    allow:`,
         ...allow.map((slug) => `      - "${slug}"`),
         ...(shell
@@ -2186,6 +2266,32 @@ function policyBlock(answers: InitAnswers): readonly string[] {
             : [`    deny: []`]),
         `    onNoApprover: deny          # what "ask" means with nobody to ask — a schedule, a pipe`,
     ]
+}
+
+/** A shell agent whose person chose "ask before risky commands" (decision 21.26). */
+function asksFirst(answers: InitAnswers): boolean {
+    return (
+        systemChoice(answers.system)?.pinned.includes("exec") === true &&
+        answers.approvals === "ask"
+    )
+}
+
+/**
+ * `mode: ask` asks about every tool no rule names, reads included, so this names everything pinned
+ * that is safe to run unasked — and leaves out bare `exec` (it would answer every command) and
+ * `memory_forget` (it deletes). The runtime's own read-only tools are named too, because they are
+ * not pinned and would otherwise ask, or be refused outright in a turn nobody is watching.
+ */
+function askAllowList(answers: InitAnswers): readonly string[] {
+    const pinned = [
+        ...INIT_LOCAL_TOOL_SLUGS,
+        ...(systemChoice(answers.system)?.pinned ?? []),
+        ...(webChoice(answers.web)?.pinned ?? []),
+        ...composioPinned(answers),
+        "tools_load",
+        "submit_artifact",
+    ].filter((slug) => slug !== "exec" && slug !== "memory_forget")
+    return [...new Set(pinned), ...SAFE_COMMANDS.map((command) => `exec(${command}:*)`)]
 }
 
 export interface GeneratedFile {
@@ -2877,7 +2983,11 @@ function manifestFor(answers: InitAnswers, window: MeasuredWindow | undefined): 
         `  # tool that CHANGES something needs explicit authorisation — one of the allow rules above,`,
         `  # or a live approval. "refuse" never prompts, which is what makes it right for a schedule.`,
         `  untrusted:`,
-        `    onMutate: refuse            # refuse | confirm | allow`,
+        // `confirm` for an asking agent (21.26): its own `exec` output taints the turn, and under
+        // `refuse` the second command would be refused instead of asked about.
+        asksFirst(answers)
+            ? `    onMutate: confirm           # refuse | confirm | allow`
+            : `    onMutate: refuse            # refuse | confirm | allow`,
         ``,
         rule("limits"),
         `limits:`,

@@ -78,6 +78,7 @@ export const FLAG_FOR: Record<InitStep, string> = {
     // is written with an empty value and the next steps say where to put it.
     apiKey: "(asked at the prompt only)",
     system: "--system",
+    approvals: "--approvals",
     web: "--web",
     webBackend: "--web-backend",
     // No flag, same reason as the model key.
@@ -183,6 +184,7 @@ export function complete(
             | "dirChoice"
             | "region"
             | "baseUrl"
+            | "approvals"
         >,
         string
     > & {
@@ -193,6 +195,8 @@ export function complete(
         schedules?: string
         /** Undefined unless `--traces` was passed. Flag-only, like `schedules`. */
         traces?: string
+        /** Undefined unless `system` is `full`: the question is skipped below it. */
+        approvals?: string
         /**
          * Undefined unless `--server` was passed. Same shape as `schedules`, and for the same
          * reason: the question was withdrawn in 0.1.2 and the flag stayed.
@@ -280,6 +284,9 @@ export function complete(
         baseUrl: answers.baseUrl ?? "",
         ...(answers.region === undefined ? {} : { region: answers.region }),
         system: answers.system,
+        // Defaulted at the funnel: the step is asked only for `full`, and a field this literal does
+        // not list is silently dropped (see `schedules` below).
+        approvals: answers.approvals ?? "ask",
         web: answers.web,
         ...(answers.webBackend === undefined ? {} : { webBackend: answers.webBackend }),
         ...(answers.webKey === undefined || answers.webKey === ""

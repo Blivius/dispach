@@ -331,6 +331,7 @@ export function answeredRows(
         webBackend: "Search backend",
         webKey: "Search key",
         system: "System access",
+        approvals: "Approvals",
         composio: "Other apps",
         telegram: "Telegram",
         telegramAllow: "Telegram handle",

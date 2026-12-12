@@ -39,6 +39,7 @@ import {
 import { fetchCatalogue } from "#browse"
 import { initInteractive } from "#init"
 import { ambientEnv, demotedKeys } from "#lib/ambient"
+import { localApprovals } from "#lib/approvals"
 import { installReport } from "#lib/browse"
 import {
     ENTER_ALT_SCREEN,
@@ -306,8 +307,16 @@ export async function runCommand(options: RunOptions): Promise<number> {
     // agent and there is no honest way to apply one in place. Re-execing would work and would throw
     // away the terminal; this keeps the scrollback, and the conversation was never in memory anyway.
     for (;;) {
+        /**
+         * Somebody here can answer a question: the chat, or `--plain` at a terminal (decision 21.27).
+         * Piped, nobody can, so no approver is passed and an `ask` is refused at once rather than
+         * waiting on a person who is not there.
+         */
+        const approvals =
+            mode === "rich" || process.stdin.isTTY === true ? localApprovals() : undefined
         const runtime = await RuntimeClass.create({
             agents: [options.manifestPath],
+            ...(approvals === undefined ? {} : { approve: approvals.approver }),
             toolProviders: TOOL_PROVIDERS,
             modelTransports: MODEL_TRANSPORTS,
             // `run` is a person at their own terminal: the local host decision 18.3 allows.
@@ -425,6 +434,8 @@ export async function runCommand(options: RunOptions): Promise<number> {
             resolveSessionKey: (key) => agent.resolveSessionKey(key, { source: "repl" }),
             rotateSession: async () => (await agent.rotateSession({ source: "repl" }))?.sessionKey,
             context: async (key) => contextViewOf(agent, key),
+            ...(approvals === undefined ? {} : { answerApproval: approvals.answer }),
+            manifestPath: options.manifestPath,
             streamFilter: () => agent.streamFilter(),
             description: {
                 agentId: agent.id,
@@ -1103,6 +1114,7 @@ async function runRich(wired: Wired): Promise<RunOutcome> {
                     ? attachedStatus(wired.source)
                     : sessionStatus(wired.embedded),
             contextView: () => sessionContext(wired, wired.sessionKey),
+            onAttention: (bytes: string) => process.stdout.write(bytes),
             ...(wired.draft.current === "" ? {} : { initialDraft: wired.draft.current }),
         }),
         { exitOnCtrlC: false, ...negotiateKeyboard(wired.noEnhancedKeys) },
@@ -1175,7 +1187,59 @@ async function runPlain(wired: Wired): Promise<RunOutcome> {
      * business now, which is where it belongs — this path has always needed per-token frames and
      * had to remember to ask.
      */
+    /**
+     * `[y/N]` on stderr at a terminal (decision 21.27); stdout stays what a pipe would read. One question
+     * at a time, because a delegate can raise several at once and two prompts sharing one line of input
+     * would answer each other.
+     */
+    const attended = process.stdin.isTTY === true
+    /** The REPL's own lines, once its loop has started. */
+    let lines: AsyncIterator<string> | undefined
+    const readLine = async (): Promise<string | undefined> => {
+        if (lines !== undefined) {
+            const next = await lines.next()
+            return next.done === true ? undefined : next.value
+        }
+        // `--input` at a terminal: nothing reads stdin, so one line is read here and the reader let go.
+        const once = createInterface({ input: process.stdin, terminal: false })
+        try {
+            return await new Promise<string | undefined>((resolve) => {
+                once.once("line", resolve)
+                once.once("close", () => resolve(undefined))
+            })
+        } finally {
+            once.close()
+        }
+    }
+    let asking: Promise<void> = Promise.resolve()
+    const askPlain = (data: {
+        readonly approvalId: string
+        readonly slug: string
+        readonly match?: string
+        readonly reason: string
+    }): void => {
+        asking = asking.then(async () => {
+            if (!atLineStart) write("\n")
+            process.stderr.write(
+                `  ${data.reason}\n  Allow ${data.slug}${data.match === undefined ? "" : `: ${data.match}`}? [y/N] `,
+            )
+            const granted = /^y(es)?$/i.test(((await readLine()) ?? "").trim())
+            if (!(await source.answerApproval(data.approvalId, granted))) {
+                process.stderr.write("  that question was already answered elsewhere\n")
+            }
+        })
+    }
+
     const unsubscribe = wired.source.subscribe((event: AnyEvent) => {
+        // Before the session filter, which drops a subagent's events: its question is still ours.
+        if (event.type === "approval.requested") {
+            const ours =
+                event.sessionKey === undefined ||
+                event.sessionKey === sessionKey ||
+                event.parentSessionKey === sessionKey
+            if (ours && attended) askPlain(event.data)
+            return
+        }
         // This conversation's events only, as the rich path filters: a channel turn for another peer
         // shares the bus, and so does a subagent, whose own streamed text would otherwise print into
         // this reply. An event with no session key is runtime-wide.
@@ -1379,7 +1443,13 @@ async function runPlain(wired: Wired): Promise<RunOutcome> {
         lastKind = undefined
         filter = source.streamFilter()
 
-        const result = await source.send(input, { sessionKey, signal: controller.signal })
+        const result = await source.send(input, {
+            sessionKey,
+            signal: controller.signal,
+            // Attached, the host has an approver whoever is watching; saying nobody is here is what
+            // stops a piped run waiting out a question it cannot answer (decision 21.23).
+            ...(attended ? {} : { unattended: true }),
+        })
         controller = undefined
 
         // The filter withholds a trailing line break, since it cannot know whether more follows.
@@ -1467,8 +1537,14 @@ async function runPlain(wired: Wired): Promise<RunOutcome> {
         // Outside terminal mode readline never emits its own SIGINT, so the process-level handler
         // installed below is the only one that fires. It closes `reader`, which ends the loop.
         rl.prompt()
-        for await (const line of rl) {
-            const trimmed = line.trim()
+        // One iterator, pulled by hand rather than by `for await`, because an approval prompt asked
+        // mid-turn reads its answer from the same lines (`readLine`). A second reader on stdin would
+        // take the answer *and* leave it queued as the next message.
+        lines = rl[Symbol.asyncIterator]()
+        for (;;) {
+            const next = await lines.next()
+            if (next.done === true) break
+            const trimmed = next.value.trim()
 
             if (trimmed === "") {
                 rl.prompt()

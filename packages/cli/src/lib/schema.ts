@@ -302,6 +302,8 @@ export interface InitOptions {
     readonly fallbackRegion?: string
     /** `none`, `read`, or `full` — how much of this machine the agent may touch. */
     readonly system?: string
+    /** `ask` or `allow` — only meaningful with `system: full` (decision 21.26). */
+    readonly approvals?: string
     readonly web?: string
     readonly webBackend?: string
     /** `none` or `connected` — whether the agent reaches other apps through Composio. */
@@ -459,6 +461,11 @@ export interface AppProps {
      * own empty session and would confidently report a different conversation's context.
      */
     readonly contextView?: () => Promise<string>
+    /**
+     * Where the bell and the window title go when a question appears (`lib/attention.ts`). A callback
+     * rather than a write from inside the component: Ink owns stdout, and a test reads the bytes here.
+     */
+    readonly onAttention?: (bytes: string) => void
     /** The agent's id, for the one-line header. Distinct from `model`, which is the endpoint's. */
     readonly agentName: string
     /**

@@ -154,6 +154,16 @@ export interface LiveTurn {
 /** `working` is a tool running: the model is not producing tokens, so `streaming` would mislead. */
 export type TurnStatus = "idle" | "thinking" | "streaming" | "working" | "cancelling"
 
+/** A question a turn is waiting on: the fields `approval.requested` carries. */
+export interface ApprovalView {
+    readonly approvalId: string
+    readonly slug: string
+    /** The command or path, terminal escapes already stripped by core. */
+    readonly match?: string
+    readonly mutating: boolean
+    readonly reason: string
+}
+
 export interface TranscriptState {
     /**
      * The finished conversation, in the order it happened.
@@ -179,6 +189,13 @@ export interface TranscriptState {
      * on every turn boundary is the wrong shape for that.
      */
     readonly turnFrom: number | undefined
+    /**
+     * Questions a turn is waiting on, oldest first. The head is the card on screen.
+     *
+     * Cleared by `approval.resolved` however the question ended — answered here, answered in the web
+     * console, or abandoned with its turn — because only the runtime knows it is over.
+     */
+    readonly approvals?: readonly ApprovalView[]
     /**
      * How full the prompt was on the most recent step, as a fraction of the budget.
      *

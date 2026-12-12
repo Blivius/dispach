@@ -185,6 +185,8 @@ function source(listen: (handler: (event: AnyEvent) => void) => void): AppProps[
         sessions: async () => [],
         clearSession: async () => {},
         ownConversation: async () => undefined,
+        answerApproval: async () => true,
+        allowAlways: async () => "",
         resolveSessionKey: async (key: string) => key,
         rotateSession: async () => undefined,
         tools: async () => ({ dialect: "nlt", catalogueTokens: 120, tools: [] }),
