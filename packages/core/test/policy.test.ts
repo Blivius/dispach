@@ -139,6 +139,24 @@ describe("a pattern never covers what the command's first words hide (21.25)", (
         ).toBe("allow")
     })
 
+    test("an option that runs a program or writes a file asks (21.29)", () => {
+        const readers = matching({
+            allow: ["exec(rg:*)", "exec(git diff:*)", "exec(find:*)", "exec(grep:*)"],
+        })
+        const ask = (match: string) => decidePolicy(readers, { slug: "exec", match }).effect
+        expect(ask("rg --pre=./x secret .")).toBe("ask")
+        expect(ask("rg --pre ./x secret .")).toBe("ask")
+        expect(ask("git diff --output=/tmp/o")).toBe("ask")
+        expect(ask("git diff --ext-diff HEAD")).toBe("ask")
+        expect(ask("find . -name '*.log' -delete")).toBe("ask")
+        expect(ask("find . -exec rm {} ;")).toBe("ask")
+        // The plain readers and short options that mean something else stay covered.
+        expect(ask("rg --pretty secret .")).toBe("allow")
+        expect(ask("git diff HEAD~1 -- src")).toBe("allow")
+        expect(ask("find . -name '*.ts'")).toBe("allow")
+        expect(ask("grep -oi todo notes.txt")).toBe("allow")
+    })
+
     test("a deny rule still matches a command that redirects", () => {
         expect(
             decidePolicy(matching({ deny: ["exec(curl:*)"] }), {
