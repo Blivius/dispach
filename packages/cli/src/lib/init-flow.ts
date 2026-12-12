@@ -1127,7 +1127,7 @@ export const STEP_ORDER: readonly InitStep[] = [
 export const INIT_DEFAULTS = {
     system: "full",
     approvals: "ask",
-    web: "fetch",
+    web: "none",
     composio: "none",
     telegram: "none",
     whatsapp: "none",

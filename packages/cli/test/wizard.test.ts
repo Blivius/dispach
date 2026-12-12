@@ -392,7 +392,8 @@ describe("the lean wizard", () => {
             )
         const defaults = rows({})
         expect(defaults.computer).toBe("files and commands, asks if risky")
-        expect(defaults.internet).toBe("reads pages you give it")
+        // Off since 21.36: a page read with no card beside a shell that reads `.env` was a way out.
+        expect(defaults.internet).toBe("off until you ask for it")
         expect(defaults.skills).toBe("one worked example")
         expect(defaults.running).toBe("in the background, from login")
         // "none" twice is two rows saying nothing.

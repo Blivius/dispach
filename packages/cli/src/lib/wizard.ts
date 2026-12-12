@@ -352,7 +352,7 @@ function grantRows(
                     ? "searches and reads pages"
                     : web === "fetch"
                       ? "reads pages you give it"
-                      : "none",
+                      : "off until you ask for it",
         },
         {
             label: "skills",

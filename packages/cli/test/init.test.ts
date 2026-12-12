@@ -140,15 +140,16 @@ describe("initCommand runs the whole funnel", () => {
     /**
      * The far-end guard for lean init (decision 21.34). Nine questions stopped being asked, and each answer now
      * comes from `complete()` falling back to `INIT_DEFAULTS`. A default that fails to land there is dropped with
-     * no type error and no prompt to notice it, so this reads what was actually written: a shell that asks, page
-     * reading without search, Composio named with nothing pinned, no channel, and the starter skill.
+     * no type error and no prompt to notice it, so this reads what was actually written: a shell that asks, no web
+     * tool (21.36), Composio named with nothing pinned, no channel, and the starter skill.
      */
     test("no capability flag writes the lean defaults into agent.yaml", async () => {
         const dir = scratch()
         expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
         const { manifest } = loadManifest(join(dir, "agent.yaml"), { env: STUB_ENV })
         const pinned = manifest.tools.pinned
-        expect(pinned).toEqual(expect.arrayContaining(["exec", "file_write", "web_fetch"]))
+        expect(pinned).toEqual(expect.arrayContaining(["exec", "file_write"]))
+        expect(pinned).not.toContain("web_fetch")
         expect(pinned).not.toContain("web_search")
         expect(pinned.some((slug) => slug.startsWith("composio_"))).toBe(false)
         expect(manifest.tools.policy.mode).toBe("ask")

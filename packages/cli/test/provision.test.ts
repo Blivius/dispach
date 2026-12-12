@@ -643,7 +643,7 @@ describe("every answer the wizard has is reachable at the terminal", () => {
         // Withdrawn in 21.34: each takes `INIT_DEFAULTS` in complete(), and its flag still answers it.
         ["system", "a shell that asks first by default; --system none|read|write|full"],
         ["approvals", "ask by default; --approvals allow"],
-        ["web", "reads pages by default; --web search|none"],
+        ["web", "none by default (21.36); --web fetch|search"],
         ["composio", "off by default; --composio connected"],
         ["telegram", "added later by `channels pair <agent> telegram`; --telegram connected"],
         ["whatsapp", "added later by `channels pair <agent> whatsapp`; --whatsapp connected"],
@@ -764,10 +764,10 @@ describe("what init no longer asks, over the wire (21.34)", () => {
         expect(result.files).toContain("skills/starter/SKILL.md")
     })
 
-    test("the console's defaults write a shell that asks first, and a web reader", () => {
+    test("the console's defaults write a shell that asks first, and no web (21.36)", () => {
         const { manifest } = loaded({ ...CONSOLE_DEFAULTS, ...POST })
         expect(manifest.tools?.pinned).toContain("exec")
-        expect(manifest.tools?.pinned).toContain("web_fetch")
+        expect(manifest.tools?.pinned).not.toContain("web_fetch")
         // `approvals` is not sent by the console; `ask` comes from `INIT_DEFAULTS` in complete().
         expect(manifest.tools?.policy?.mode).toBe("ask")
     })

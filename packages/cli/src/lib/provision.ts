@@ -882,7 +882,7 @@ export interface ProvisionResult {
 /**
  * What `POST /v1/agents` writes when `system` and `web` are left out: no shell and no web, as it always has.
  *
- * `init` and the console default to a shell that asks first and to reading pages (`INIT_DEFAULTS`, decision 21.34),
+ * `init` and the console default to a shell that asks first (`INIT_DEFAULTS`, decision 21.34; no web since 21.36),
  * because the person creating the agent is the one the approval card asks. An embedder provisions somebody else's
  * agent, and a shell that agent's owner never agreed to is decision 4.31's objection one layer out, so a caller
  * that sends nothing keeps getting nothing. The console sends both answers.

@@ -806,7 +806,7 @@ describe("what init no longer asks (21.34)", () => {
         // The values themselves, so a change to the table is a decision somebody makes here too.
         expect(answers.system).toBe("full")
         expect(answers.approvals).toBe("ask")
-        expect(answers.web).toBe("fetch")
+        expect(answers.web).toBe("none")
         expect(answers.dir).toBe(join(defaults.agentDirBase, "milo"))
     })
 })
