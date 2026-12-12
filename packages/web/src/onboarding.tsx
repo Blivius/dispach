@@ -319,8 +319,10 @@ export function Onboarding(props: {
         >
             <p className="sub">
                 The same questions <code>{DEFAULT_BRAND.slug} init</code> asks, served from the same
-                walk. What you leave alone takes its default. The agent is adopted into this server
-                as it is created — there is no second command.
+                walk. What you leave alone takes its default. It can read and write files and run
+                commands, and asks you before anything risky; channels and the rest are added once
+                it exists. The agent is adopted into this server as it is created — there is no
+                second command.
             </p>
             {visible.map((step) => {
                 const slot = SLOT_OF[step.step]

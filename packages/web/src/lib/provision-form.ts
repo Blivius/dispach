@@ -96,6 +96,15 @@ export function missingAnswers(
 }
 
 /**
+ * What the console sends that `init` no longer asks anybody (decision 21.34): a shell that asks before anything
+ * risky, and reading pages. `POST /v1/agents` keeps `none` for a caller that leaves these out, because that caller
+ * is an embedder provisioning somebody else's agent; the console is the operator creating their own, which is
+ * `init`'s case. Under the form's own answers, so a host that still serves one of these questions gets what was
+ * chosen. `provision.test.ts` in the CLI holds these equal to `INIT_DEFAULTS`.
+ */
+export const CONSOLE_DEFAULTS: Readonly<Record<string, string>> = { system: "full", web: "fetch" }
+
+/**
  * What to send.
  *
  * Two omissions, and each is a decision. A **hidden** step is not sent, because an answer to a

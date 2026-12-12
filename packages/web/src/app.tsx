@@ -49,6 +49,7 @@ import { afterUserScroll } from "./lib/follow.ts"
 import { type LiveStream, liveStream } from "./lib/live.ts"
 import { paletteEntries } from "./lib/palette.ts"
 import {
+    CONSOLE_DEFAULTS,
     carryAnswers,
     initialAnswers,
     missingAnswers,
@@ -1687,7 +1688,10 @@ function Workspace(props: {
                 setUnverified(true)
                 return
             }
-            const result = await clientRef.current.createAgent(payloadFor(offer.steps, answers))
+            const result = await clientRef.current.createAgent({
+                ...CONSOLE_DEFAULTS,
+                ...payloadFor(offer.steps, answers),
+            })
             setCreated(result)
             setAgents(await clientRef.current.agents())
         } catch (caught) {
