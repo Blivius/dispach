@@ -31,6 +31,7 @@
 ### Fixed
 
 - In terminals that speak the kitty keyboard protocol (kitty, Ghostty, WezTerm), every key acted twice outside the chat's message box: one arrow moved two rows in `init`, the pickers and the settings editor, and each letter typed twice. A mouse click on a pane above the message box was typed in as text. Both are gone, and so is a stale key record that could turn a later arrow in the message box into nothing.
+- Dragging over text in `run` copies the characters under the pointer at both ends. A drag from the first letter to the full stop left the full stop out.
 - The console's new-agent form sent OpenAI's endpoint and `gpt-5-6-sol` whatever provider was picked, so a DeepSeek agent was written pointing at OpenAI.
 - Saving a model in the console's Models panel erased `api: openai-responses`, `anthropic-messages`, `options.auth` and `credential`: a signed-in ChatGPT role moved to an API key it did not have.
 
