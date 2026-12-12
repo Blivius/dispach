@@ -10,10 +10,8 @@
 import { BRAND } from "@dispach/core"
 import { Box, Text, useApp } from "ink"
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
-import { fetchCatalogue } from "#browse"
 import { Banner } from "#components/Banner"
 import { BRAND_INDENT, Brandmark } from "#components/Brandmark"
-import { CheckList } from "#components/CheckList"
 import { FilterList } from "#components/FilterList"
 import { SelectList } from "#components/SelectList"
 import { Spinner } from "#components/Spinner"
@@ -23,9 +21,8 @@ import { WizardFrame } from "#components/WizardFrame"
 import { applyIntent, EMPTY_EDITOR } from "#editor"
 import { useKeys } from "#hooks/useKeys"
 import { useTerminalSize } from "#hooks/useTerminalSize"
-import { keyToCheckIntent, keyToWizardIntent, type WizardKeyIntent } from "#keymap"
-import { type BrowseRow, chosenEntries, selectableOf } from "#lib/browse"
-import { FALLBACK_COLUMNS, FALLBACK_ROWS, FIELD_ROWS } from "#lib/const"
+import { keyToWizardIntent, type WizardKeyIntent } from "#keymap"
+import { FALLBACK_COLUMNS, FIELD_ROWS } from "#lib/const"
 import { type FilterOption, filterOptions } from "#lib/fuzzy"
 import {
     listingKey,
@@ -36,8 +33,7 @@ import {
     roleFor,
 } from "#lib/init-flow"
 import { listRole, signIn, verifyRole } from "#lib/init-live"
-import { firstSelectable, type MultiSelectState, reduceMultiSelect } from "#lib/multiselect"
-import { screenColumns, screenRows } from "#lib/screen"
+import { screenColumns } from "#lib/screen"
 import { moveSelect } from "#lib/select"
 import { GLYPH, THEME } from "#lib/theme"
 import type { EditorState } from "#lib/types"
@@ -82,34 +78,8 @@ export interface WizardAppProps {
 }
 
 /**
- * The catalogue step, which is a *screen* rather than a question.
- *
- * It lives in the root's own state instead of the pure reducer for one reason: it needs a network fetch, and
- * `nextQuestion` is a pure synchronous function over static option tables. That was the excuse for asking a
- * text question instead — "what does it do often?" — in a tree that already had a checklist. Wrong: the
- * reducer's shape is a fact about the reducer, and the *flow* is what the person sees. So the answer stays a
- * static three-way choice, and picking happens here, between two questions, with the remaining questions
- * carrying on afterwards.
- *
- * `fetchCatalogue` reports progress through a callback rather than to stdout, because writing to stdout
- * while Ink owns the frame paints over it — and being *async* is what keeps the spinner turning and the
- * keystrokes consumed. A blocking `spawnSync` here froze the app and let the tty echo the arrow keys
- * somebody pressed during a twenty-second clone, straight into the middle of the output.
- */
-type Catalogue =
-    | { readonly kind: "idle" }
-    | { readonly kind: "fetching"; readonly status: string }
-    | {
-          readonly kind: "picking"
-          readonly rows: readonly BrowseRow[]
-          readonly picked: MultiSelectState
-      }
-    | { readonly kind: "failed"; readonly message: string }
-    | { readonly kind: "done"; readonly refs: readonly string[] }
-
-/**
  * The provider steps' screens between questions (decisions 21.1, 21.8): a sign-in, a model listing and a one-turn
- * check. Like the catalogue, they live here rather than in the reducer because each one waits on the network, and
+ * check. They live here rather than in the reducer because each one waits on the network, and
  * what they learn goes back in through the reducer's `defaults` action, so `nextQuestion` stays pure.
  */
 type Live =
@@ -202,7 +172,6 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
     // The live size, so a resize re-picks the wordmark's tier rather than freezing whichever one fitted at
     // launch. `screenColumns` is what handles a stream reporting a width of zero.
     const size = useTerminalSize()
-    const [catalogue, setCatalogue] = useState<Catalogue>({ kind: "idle" })
     const [live, setLive] = useState<Live>({ kind: "idle" })
     /** Model answers checked, or kept by choice after a failed check; keyed by step, connection and id. */
     const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set())
@@ -346,65 +315,10 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
                       : 0,
               )
 
-    // Answered `find`, and the answer came from the *log* rather than from a flag — a `--skills find` run
-    // would otherwise open the picker before the first question, which is not "in the flow", it is instead
-    // of it.
-    const wantsCatalogue = state.log.some(
-        (entry) => entry.step === "skills" && entry.value === "find",
-    )
-
     useEffect(() => {
-        if (!wantsCatalogue || catalogue.kind !== "idle") return
-        setCatalogue({ kind: "fetching", status: "reading the catalogue" })
-        void (async () => {
-            try {
-                const rows = await fetchCatalogue({
-                    onStatus: (status) => setCatalogue({ kind: "fetching", status }),
-                })
-                if (rows.length === 0) {
-                    setCatalogue({
-                        kind: "failed",
-                        message: "no catalogue could be read — carrying on without skills",
-                    })
-                    return
-                }
-                const selectable = selectableOf(rows)
-                setCatalogue({
-                    kind: "picking",
-                    rows,
-                    picked: {
-                        cursor: { index: firstSelectable(selectable), count: rows.length },
-                        chosen: [],
-                    },
-                })
-            } catch (error) {
-                // Never fatal. A network that is down must not cost somebody the agent they were setting up.
-                setCatalogue({
-                    kind: "failed",
-                    message: error instanceof Error ? error.message : String(error),
-                })
-            }
-        })()
-    }, [wantsCatalogue, catalogue.kind])
-
-    // A failure is shown for a moment and then stepped past, rather than blocking on a keypress nobody
-    // needs to make: there is no decision left to take.
-    useEffect(() => {
-        if (catalogue.kind !== "failed") return
-        const timer = setTimeout(() => setCatalogue({ kind: "done", refs: [] }), 1400)
-        return () => clearTimeout(timer)
-    }, [catalogue])
-
-    useEffect(() => {
-        if (state.phase === "done") {
-            const refs = catalogue.kind === "done" ? catalogue.refs : []
-            finish({
-                ...partialOf(state),
-                ...(refs.length === 0 ? {} : { skillsPick: refs.join(",") }),
-            })
-        }
+        if (state.phase === "done") finish(partialOf(state))
         if (state.phase === "aborted") finish(undefined)
-    }, [state, finish, catalogue])
+    }, [state, finish])
 
     useKeys((input, key) => {
         if (live.kind !== "idle") {
@@ -458,7 +372,7 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
         }
 
         // A long list: typing filters it, the arrows move through what is left, enter takes the row or the text.
-        if (question?.searchable === true && catalogue.kind !== "picking") {
+        if (question?.searchable === true) {
             const rows = filterRows
             if (key.upArrow || key.downArrow || key.pageUp || key.pageDown) {
                 const step = key.pageUp || key.pageDown ? LIST_ROWS : 1
@@ -504,53 +418,6 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
             }
         }
 
-        // While the catalogue owns the screen it owns the keyboard. Routed here rather than by disabling
-        // `useInput`: Ink allows one handler per root, and two would race for the same keypress.
-        if (catalogue.kind === "picking") {
-            const rows = catalogue.rows
-            const selectable = selectableOf(rows)
-            const intent = keyToCheckIntent(input, key)
-            switch (intent.kind) {
-                case "move":
-                case "toggle":
-                case "all":
-                    setCatalogue({
-                        ...catalogue,
-                        picked: reduceMultiSelect(
-                            catalogue.picked,
-                            intent.kind === "move"
-                                ? { kind: "move", move: intent.move }
-                                : { kind: intent.kind },
-                            selectable,
-                        ),
-                    })
-                    return
-                case "none-selected":
-                    setCatalogue({
-                        ...catalogue,
-                        picked: reduceMultiSelect(catalogue.picked, { kind: "none" }, selectable),
-                    })
-                    return
-                case "confirm":
-                case "cancel":
-                    // Enter with nothing ticked and esc are the same outcome — no skills — and both carry
-                    // on with the remaining questions rather than ending anything.
-                    setCatalogue({
-                        kind: "done",
-                        refs:
-                            intent.kind === "cancel"
-                                ? []
-                                : chosenEntries(rows, catalogue.picked.chosen).map(
-                                      (entry) => `${entry.source}/${entry.skill}`,
-                                  ),
-                    })
-                    return
-                default:
-                    return
-            }
-        }
-        if (catalogue.kind === "fetching" || catalogue.kind === "failed") return
-
         const intent = keyToWizardIntent(input, key, {
             select: isSelectStep(state) || state.phase === "confirm",
             empty: state.editor.value === "",
@@ -563,6 +430,10 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
                 dispatch({ kind: "back" })
                 return
             case "commit":
+                // The model check starts in an effect, one frame after the answer. With the fallback model now the
+                // last question (21.34) the confirm screen is that frame, and an enter typed ahead would write a
+                // model nobody checked.
+                if (state.phase === "confirm" && pendingCheck !== undefined) return
                 dispatch({ kind: "commit" })
                 return
             case "list":
@@ -650,56 +521,6 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
                             </Box>
                         </Box>
                     )}
-                </Box>
-            </Box>
-        )
-    }
-
-    if (catalogue.kind === "fetching") {
-        return (
-            <Box flexDirection="column">
-                <Banner title="Skills" lines={["choosing what this agent knows how to do"]} />
-                <Box marginTop={1} paddingLeft={2}>
-                    <Spinner label={catalogue.status} />
-                </Box>
-            </Box>
-        )
-    }
-
-    if (catalogue.kind === "failed") {
-        return (
-            <Box flexDirection="column">
-                <Banner title="Skills" lines={["carrying on without them"]} />
-                <Box marginTop={1} paddingLeft={2}>
-                    <Text color={THEME.warning}>{catalogue.message}</Text>
-                </Box>
-            </Box>
-        )
-    }
-
-    if (catalogue.kind === "picking") {
-        const ticked = catalogue.picked.chosen.length
-        return (
-            <Box flexDirection="column">
-                <Banner
-                    title="Skills"
-                    lines={["space ticks · a all · n none · enter continues · esc skips"]}
-                />
-                <Box marginTop={1}>
-                    <CheckList
-                        rows={catalogue.rows}
-                        index={catalogue.picked.cursor.index}
-                        chosen={catalogue.picked.chosen}
-                        window={screenRows(undefined, FALLBACK_ROWS)}
-                        width={screenColumns(undefined, FALLBACK_COLUMNS)}
-                    />
-                </Box>
-                <Box marginTop={1} paddingLeft={2}>
-                    <Text color={ticked === 0 ? THEME.muted : THEME.success}>
-                        {ticked === 0
-                            ? "nothing ticked — enter carries on without any"
-                            : `${ticked} ticked`}
-                    </Text>
                 </Box>
             </Box>
         )

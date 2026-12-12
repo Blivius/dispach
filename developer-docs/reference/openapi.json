@@ -679,7 +679,7 @@
                                 "properties": {
                                     "answers": {
                                         "code": "provision_answers_required",
-                                        "hint": "Send { \"answers\": { \"name\": \"milo\", … } }. Every step you leave out takes its default, exactly as `init --yes` does with flags; GET /v1/provision lists them.",
+                                        "hint": "Send { \"answers\": { \"name\": \"milo\", … } }. Every step you leave out takes its default, as `init --yes` does with flags, except `system` and `web`, which are `none` here (send `system: full` and `web: fetch` for what `init` writes); GET /v1/provision lists the steps it asks.",
                                         "description": "A subset of the wizard's steps, as strings. `GET /v1/provision` lists every step with its prompt, default and choices. Send this or `template`, not both.",
                                         "type": "object",
                                         "propertyNames": {

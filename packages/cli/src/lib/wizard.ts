@@ -16,6 +16,7 @@ import { applyIntent, EMPTY_EDITOR } from "#editor"
 import type { ListIntent } from "#keymap"
 import {
     dirFor,
+    INIT_DEFAULTS,
     type InitStep,
     nextQuestion,
     type PartialAnswers,
@@ -300,8 +301,79 @@ export function summaryRows(
         // a second derivation here is how a confirm screen comes to describe a different path.
         {
             label: "directory",
-            value: partial.dir ?? dirFor(partial.dirChoice, partial.name, state.defaults) ?? "",
+            value:
+                partial.dir ??
+                dirFor(
+                    partial.dirChoice ?? INIT_DEFAULTS.dirChoice,
+                    partial.name,
+                    state.defaults,
+                ) ??
+                "",
         },
+        ...grantRows(partial),
+    ]
+}
+
+/**
+ * What the agent may do, now that `init` no longer asks (decision 21.34).
+ *
+ * The last thing read before anything is written, so it is where a person learns the agent gets a shell, read
+ * from the answers with `INIT_DEFAULTS` under them, the table `complete()` writes from: `--system read` at a
+ * terminal reads as read-only here, not as the default. Channels and Composio get a row only when on, because
+ * "none" twice is two rows saying nothing.
+ */
+function grantRows(
+    partial: PartialAnswers,
+): readonly { readonly label: string; readonly value: string }[] {
+    const system = partial.system ?? INIT_DEFAULTS.system
+    const asks = (partial.approvals ?? INIT_DEFAULTS.approvals) === "ask"
+    const computer =
+        system === "full"
+            ? asks
+                ? "files and commands, asks if risky"
+                : "files and commands, never asks"
+            : system === "write"
+              ? "edits its workspace, no commands"
+              : system === "read"
+                ? "reads files, changes nothing"
+                : "only its own settings"
+    const web = partial.web ?? INIT_DEFAULTS.web
+    const skills = partial.skills ?? INIT_DEFAULTS.skills
+    const channels = [
+        (partial.telegram ?? INIT_DEFAULTS.telegram) === "connected" ? "Telegram" : undefined,
+        (partial.whatsapp ?? INIT_DEFAULTS.whatsapp) === "connected" ? "WhatsApp" : undefined,
+    ].filter((name) => name !== undefined)
+    return [
+        { label: "computer", value: computer },
+        {
+            label: "internet",
+            value:
+                web === "search"
+                    ? "searches and reads pages"
+                    : web === "fetch"
+                      ? "reads pages you give it"
+                      : "none",
+        },
+        {
+            label: "skills",
+            value:
+                skills === "starter"
+                    ? "one worked example"
+                    : skills === "none"
+                      ? "an empty directory"
+                      : "from the catalogue",
+        },
+        {
+            label: "running",
+            value:
+                (partial.daemon ?? INIT_DEFAULTS.daemon) === "service"
+                    ? "in the background, from login"
+                    : "while serve is open in a terminal",
+        },
+        ...(channels.length === 0 ? [] : [{ label: "channels", value: channels.join(", ") }]),
+        ...((partial.composio ?? INIT_DEFAULTS.composio) === "connected"
+            ? [{ label: "apps", value: "Composio" }]
+            : []),
     ]
 }
 
@@ -338,7 +410,7 @@ export function answeredRows(
         telegramToken: "Bot token",
         whatsapp: "WhatsApp",
         whatsappNumber: "WhatsApp number",
-        schedules: "none",
+        schedules: "Schedules",
         traces: "Traces",
         server: "HTTP API",
         // Was literally `"starter"` — a value pasted into the label column, so the confirm screen

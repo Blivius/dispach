@@ -18,7 +18,7 @@
 import { basename, dirname, join, resolve } from "node:path"
 import { BRAND, HarnessError, isHarnessError, SqliteStore, VERSION } from "@dispach/core"
 import { installRefs } from "#browse"
-import { announce } from "#lib/bootstrap"
+import { announce, inContainer } from "#lib/bootstrap"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
 import { markTerminalDirty, onExit } from "#lib/exit"
 import { adoptOnHost, ensureHost, type HostPairOutcome, waitForPairing } from "#lib/host-actions"
@@ -202,10 +202,9 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     // the service install, so what gets started is the finished agent rather than one a skill lands in a
     // second later. Cannot fail the init: every failure path inside reports and returns.
     //
-    // Nothing is *chosen* here. At a terminal the wizard already showed the catalogue between two of its
-    // questions and collected refs into `skillsPick`; this installs them, with one summary rather than one
-    // report per skill. A scripted run has no picker, so `--skills "<phrase>"` ranks and installs the best
-    // match instead — the same interactive/scripted split this command makes everywhere else.
+    // Nothing is *chosen* here. `skills` is no longer a question (decision 21.34), so `find` arrives only as a
+    // flag: `skillsPick` from a caller that collected refs, or `--skills "<phrase>"`, which ranks and installs the
+    // best match, at a terminal as well as in a script. Picking from the catalogue is `skills <agent>`.
     if (answers.skills === "find") {
         const refs = (answers.skillsPick ?? "")
             .split(",")
@@ -215,7 +214,7 @@ async function runInit(options: InitOptions): Promise<InitResult> {
             installRefs(refs, manifestPath, {
                 ...(envOverlay === undefined ? {} : { envOverlay }),
             })
-        } else if (!interactive) {
+        } else {
             await findAndInstallSkill({
                 answers,
                 manifestPath,
@@ -551,7 +550,8 @@ function nextSteps(
         // And the half `serve` does not cover: it lives and dies with its terminal. Only when the
         // service did not come up here — printed unconditionally it read as a contradiction, a
         // next step telling you to run the command whose output was two lines above.
-        if (answers.daemon === "service") {
+        // Not in a container, whose supervisor is already doing this job: `serve` is the whole answer there.
+        if (answers.daemon === "service" && !inContainer()) {
             steps.push(
                 `${BRAND.slug} daemon install — the same thing, supervised: one service hosts ` +
                     `every agent, starts at login and survives a reboot.`,
@@ -568,6 +568,13 @@ function nextSteps(
         steps.push(
             `Ask it for an app — "connect my Gmail" — and it finds the tools, gives you the ` +
                 `sign-in link, and pins what you need. New tools go live on the next restart.`,
+        )
+    }
+    // `init` stopped asking about channels (decision 21.34), so this is where somebody learns the way in, and
+    // `channels pair` adds the channel to an agent that has none before pairing it.
+    if (channels.length === 0) {
+        steps.push(
+            `Put it on Telegram or WhatsApp: \`${BRAND.slug} channels pair ${runRef} telegram\` (or \`whatsapp\`) adds the channel and pairs it.`,
         )
     }
     // Named here whatever was answered, because this is the one screen everybody reads and the sources
@@ -592,12 +599,20 @@ function nextSteps(
         ? `\nit is running in the background now — \`${BRAND.slug} status\` at any time,\n\`${BRAND.slug} restart ${runRef}\` after editing it, and \`${BRAND.slug} stop\` turns everything off.\n`
         : ""
 
+    // What the agent may do, said once because `init` no longer asks it (21.34): a shell is the grant to know about,
+    // and the card is what makes it a safe default. Only for that default, since every other level was a flag
+    // somebody typed and already knows the answer to.
+    const accessNote =
+        answers.system === "full" && answers.approvals === "ask"
+            ? `\nit can read and write files and run commands, and asks you before anything risky,\nin \`${BRAND.slug} run\` or the web UI. a channel or a schedule has nobody to ask, so a risky\ncommand is refused there. ask it for more, web search or your other apps, and it\nchanges its own settings.\n`
+            : ""
+
     const soulNote = distilled
         ? `\nthis model ships SOUL.compact.md — the full SOUL.md needs a 200k+ window on a\nfrontier-class model, and activates automatically if you upgrade.\n`
         : ""
 
     return (
-        `${soulNote}${serviceNote}\n` +
+        `${soulNote}${accessNote}${serviceNote}\n` +
         steps.map((step, index) => `  ${index + 1}. ${step}\n`).join("")
     )
 }

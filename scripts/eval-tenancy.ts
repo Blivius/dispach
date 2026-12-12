@@ -63,10 +63,28 @@ function childEnv(home: string): NodeJS.ProcessEnv {
 /** One `init --yes` agent, copied N times with its id rewritten. The sandbox is the inventory. */
 function sandbox(count: number): string {
     const home = mkdtempSync(join(tmpdir(), "eval-tenancy-"))
-    const made = spawnSync(NODE, [ENTRY, "init", "--yes", "--name", "seed", "--user", "ada"], {
-        env: childEnv(home),
-        encoding: "utf8",
-    })
+    // The grants are pinned so the committed numbers keep meaning what they measured: `init` gives a shell and
+    // web_fetch by default since decision 21.34, which pins two more tools on every agent in the run.
+    const made = spawnSync(
+        NODE,
+        [
+            ENTRY,
+            "init",
+            "--yes",
+            "--name",
+            "seed",
+            "--user",
+            "ada",
+            "--system",
+            "none",
+            "--web",
+            "none",
+        ],
+        {
+            env: childEnv(home),
+            encoding: "utf8",
+        },
+    )
     if (made.status !== 0) throw new Error(`init failed:\n${made.stderr || made.stdout}`)
     const agents = join(home, "agents")
     const seed = join(agents, "seed")
@@ -207,7 +225,7 @@ writeFileSync(
                 memoryMb: Math.round(totalmem() / 1024 / 1024),
             },
             entry: ENTRY,
-            agent: "init --yes (system, web and composio providers named; starter skill; no channels)",
+            agent: "init --yes --system none --web none (system, web and composio providers named; starter skill; no channels)",
             settleMs: SETTLE_MS,
             results,
         },

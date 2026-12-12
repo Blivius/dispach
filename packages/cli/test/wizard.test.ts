@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import { dirFor, providersOf } from "#lib/init-flow"
+import { providersOf } from "#lib/init-flow"
 import {
     currentQuestion,
     isSelectStep,
@@ -75,11 +75,10 @@ describe("the happy path", () => {
             intent: { kind: "move", move: { kind: "jump", index: 2 } },
         })
         state = commit(state)
-        state = commit(state) // model: preset default
         state = commit(state) // baseUrl: preset default
         state = commit(state) // apiKey: empty is a real answer — supply it later
-        // system, web, composio, telegram, whatsapp, skills and the directory all take their
-        // defaults — each a select step whose first choice is "no".
+        state = commit(state) // model: preset default
+        // fallback, the last question; everything after it was withdrawn in 21.34.
         state = commitRest(state)
         expect(state.phase).toBe("confirm")
 
@@ -87,10 +86,12 @@ describe("the happy path", () => {
         expect(partial.user).toBe("Moeen")
         expect(partial.preset).toBe("deepseek")
         expect(partial.model).toBe("deepseek-v4-flash")
-        // The wizard collects the *choice*; the path is derived at the `complete()` funnel, which is
-        // where a no-longer-asked step's default has to live.
-        expect(partial.dirChoice).toBe("sandbox")
-        expect(dirFor(partial.dirChoice, partial.name, DEFAULTS)).toBe("/home/x/.brand/agents/milo")
+        // Nobody chose a directory, so the confirm screen has to derive the one `complete()` will write:
+        // an empty row here is the last thing read before the files land.
+        expect(partial.dirChoice).toBe(undefined)
+        expect(summaryRows(state).find((row) => row.label === "directory")?.value).toBe(
+            "/home/x/.brand/agents/milo",
+        )
 
         // Confirm: index 0 is yes.
         state = commit(state)
@@ -180,7 +181,8 @@ describe("back navigation", () => {
         })
         state = commit(state) // "no, go back"
         expect(state.phase).toBe("asking")
-        expect(currentQuestion(state)?.step).toBe("dirChoice")
+        // The last question an ollama run is asked since 21.34.
+        expect(currentQuestion(state)?.step).toBe("fallback")
     })
 })
 
@@ -208,15 +210,11 @@ describe("flags answering everything", () => {
         composio: "none",
         telegram: "none",
         server: "none",
-        // Answered here because `daemon` became unconditional in 0.1.2: it used to be gated on
-        // `telegram === "connected" || server === "local"`, and with the `server` question withdrawn
-        // that gate would have hidden it from exactly the agent that has a server and no channel.
-        // A fixture called ALL_FLAGS that stops answering everything is a fixture that lies.
+        // No longer questions (21.34), still flags: a fixture called ALL_FLAGS that stops answering
+        // everything is a fixture that lies.
         daemon: "none",
         schedules: "none",
         skills: "starter",
-        // Both channels, for the reason stated two lines up: a fixture called ALL_FLAGS that stops
-        // answering everything is a fixture that lies, and `whatsapp` is a top-level question.
         whatsapp: "none",
         dir: "./milo",
     }
@@ -281,6 +279,10 @@ describe("flags answering everything", () => {
             "model",
             "fallback",
             "directory",
+            "computer",
+            "internet",
+            "skills",
+            "running",
         ])
     })
 })
@@ -290,27 +292,21 @@ describe("the skills question never becomes a text box", () => {
      * The regression guard for a real complaint. `find` was implemented as a wizard *question* — "What
      * does it do often? Words a skill's own description would use" — in a tree that already had a
      * catalogue picker, so init asked somebody to describe a skill instead of showing them the skills.
-     * The answer opens the picker after the wizard; the wizard itself asks nothing more.
+     * `skills` is a flag only since 21.34; `--skills find` must still add no question of its own.
      */
     test("choosing `find` asks no follow-up question", () => {
-        let state = startWizard(
-            { user: "M", name: "Pip", purpose: "x", preset: "ollama" },
-            DEFAULTS,
+        const state = commitRest(
+            startWizard(
+                { user: "M", name: "Pip", purpose: "x", preset: "ollama", skills: "find" },
+                DEFAULTS,
+            ),
         )
-        // Walked by *name* rather than by count: this test is about what follows the skills
-        // question, and counting commits to reach it is what made five tests break at once when a
-        // step was inserted above.
-        for (let guard = 0; guard < 40 && currentQuestion(state)?.step !== "skills"; guard += 1) {
-            state = commit(state)
-        }
-        expect(currentQuestion(state)?.step).toBe("skills")
-        state = commit(state) // index 0 is `find`
+        expect(state.phase).toBe("confirm")
         expect(partialOf(state).skills).toBe("find")
-        // Straight to the next real question. A `skillsSearch` step here is the defect — and the
-        // next real question is `daemon` since 0.1.2, not `dirChoice`, because withdrawing the
-        // `server` question made the daemon gate unconditional.
-        expect(currentQuestion(state)?.step).toBe("daemon")
         expect(partialOf(state).skillsSearch).toBe(undefined)
+        expect(summaryRows(state).find((row) => row.label === "skills")?.value).toBe(
+            "from the catalogue",
+        )
     })
 
     test("`find` and `starter` ask the same number of questions", () => {
@@ -320,5 +316,103 @@ describe("the skills question never becomes a text box", () => {
         const withFind = stepCounts(startWizard({ ...base, skills: "find" }, DEFAULTS)).total
         const withStarter = stepCounts(startWizard({ ...base, skills: "starter" }, DEFAULTS)).total
         expect(withFind).toBe(withStarter)
+    })
+})
+
+/**
+ * Decision 21.34: init asks only what a default cannot answer. The rest is defaulted in `complete()` and
+ * named on the confirm screen, which is where a person learns the agent has a shell.
+ */
+describe("the lean wizard", () => {
+    const WITHDRAWN = [
+        "system",
+        "approvals",
+        "web",
+        "composio",
+        "telegram",
+        "whatsapp",
+        "skills",
+        "daemon",
+        "dirChoice",
+        "dir",
+    ]
+    const MODEL = {
+        user: "Moeen",
+        name: "Milo",
+        purpose: "x",
+        preset: "ollama",
+        baseUrl: "http://localhost:11434/v1",
+        model: "llama3",
+        fallback: "none",
+    }
+
+    test("with the model answered, it opens on confirm and never asks a withdrawn step", () => {
+        expect(startWizard(MODEL, DEFAULTS).phase).toBe("confirm")
+        // And from the start, every question it does ask is a kept one.
+        let state = startWizard({}, DEFAULTS)
+        const asked: string[] = []
+        state = answer(state, "Moeen")
+        state = answer(state, "Milo")
+        for (let guard = 0; guard < 40 && state.phase === "asking"; guard += 1) {
+            asked.push(currentQuestion(state)?.step ?? "")
+            state = commit(state)
+        }
+        expect(state.phase).toBe("confirm")
+        expect(asked.filter((step) => WITHDRAWN.includes(step))).toEqual([])
+    })
+
+    /** A flag sets the parent; the terminal still asks the follow-up the flag cannot carry. */
+    test.each([
+        [{ telegram: "connected" }, ["telegramAllow", "telegramToken"]],
+        [{ web: "search" }, ["webBackend", "webKey"]],
+        [{ composio: "connected" }, ["composioKey"]],
+        [{ whatsapp: "connected" }, ["whatsappNumber"]],
+    ] as [Record<string, string>, string[]][])("%p opens %p", (flag, expected) => {
+        let state = startWizard({ ...MODEL, ...flag }, DEFAULTS)
+        const asked: string[] = []
+        for (let guard = 0; guard < 40 && state.phase === "asking"; guard += 1) {
+            const step = currentQuestion(state)?.step ?? ""
+            asked.push(step)
+            // A token or a key has no default, so it is typed; the rest take theirs.
+            state =
+                step === "telegramToken" || step.endsWith("Key")
+                    ? answer(state, "k")
+                    : commit(state)
+        }
+        expect(state.phase).toBe("confirm")
+        expect(asked).toEqual(expected)
+    })
+
+    test("the confirm screen names what the defaults grant", () => {
+        const rows = (given: Record<string, string>): Record<string, string> =>
+            Object.fromEntries(
+                summaryRows(commitRest(startWizard({ ...MODEL, ...given }, DEFAULTS))).map(
+                    (row) => [row.label, row.value],
+                ),
+            )
+        const defaults = rows({})
+        expect(defaults.computer).toBe("files and commands, asks if risky")
+        expect(defaults.internet).toBe("reads pages you give it")
+        expect(defaults.skills).toBe("one worked example")
+        expect(defaults.running).toBe("in the background, from login")
+        // "none" twice is two rows saying nothing.
+        expect(defaults.channels).toBe(undefined)
+        expect(defaults.apps).toBe(undefined)
+
+        // A flag reads as itself, not as the default.
+        const flagged = rows({ system: "read", telegram: "connected", telegramToken: "1:abc" })
+        expect(flagged.computer).toBe("reads files, changes nothing")
+        expect(flagged.channels).toBe("Telegram")
+        expect(flagged.apps).toBe(undefined)
+
+        const everything = rows({
+            telegram: "connected",
+            telegramToken: "1:abc",
+            whatsapp: "connected",
+            composio: "connected",
+            composioKey: "c",
+        })
+        expect(everything.channels).toBe("Telegram, WhatsApp")
+        expect(everything.apps).toBe("Composio")
     })
 })

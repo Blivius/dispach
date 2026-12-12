@@ -458,9 +458,9 @@ export interface InitAnswers {
     /** Resolved by `complete()`: the main role and its fallback, as `manifestFor` writes them. Never asked. */
     readonly roles?: { readonly main: RoleAnswer; readonly fallback?: RoleAnswer }
     /**
-     * How much of this machine the agent may touch: `none`, `read`, or `full`.
+     * How much of this machine the agent may touch: `none`, `read`, `write` or `full`. Not asked since decision 21.34: `--system` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
-     * Asked rather than left as a commented block, because the block was the bug. The generated
+     * A real answer rather than a commented block, because the block was the bug. The generated
      * manifest named neither the provider nor the tools, so shell access was reachable only by
      * someone who already knew the field names — which is the opposite of what a generated file is
      * for. The answer writes real config, permission rules included, and `none` writes the same
@@ -469,18 +469,18 @@ export interface InitAnswers {
     readonly system: string
     /**
      * How careful an agent with a shell is (decision 21.26): `ask` before anything not on the safe list,
-     * or `allow` everything above the hardline floor. Asked only when `system` is `full`; meaningless
-     * below it, where nothing risky is pinned.
+     * or `allow` everything above the hardline floor. Meaningless below `system: full`, where nothing risky
+     * is pinned. Not asked since decision 21.34: `--approvals` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      */
     readonly approvals: string
     /**
-     * Whether it can reach the internet: `none`, `fetch`, or `search`.
+     * Whether it can reach the internet: `none`, `fetch`, or `search`. Not asked since decision 21.34: `--web` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
-     * Asked for the same reason `system` is, and found the same way. The web provider was generated
+     * A real answer for the same reason `system` is, and found the same way. The web provider was generated
      * commented out, so asked whether it could search the web an agent answered that the only route
      * was shell access and `curl` — a correct reading of its own catalogue and a false statement
-     * about the runtime. Every capability this runtime has is a question here now; a generated file
-     * that hides its own options is not doing the job a generated file exists for.
+     * about the runtime. A generated file that hides its own options is not doing the job a generated
+     * file exists for.
      */
     readonly web: string
     /** Which search backend, when `web` is `search`. Ignored otherwise. */
@@ -491,7 +491,7 @@ export interface InitAnswers {
      */
     readonly webKey?: string
     /**
-     * Whether the agent reaches the person's other apps through Composio: `none` or `connected`.
+     * Whether the agent reaches the person's other apps through Composio: `none` or `connected`. Not asked since decision 21.34: `--composio` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
      * A question for the same reason `system` and `web` are — the provider shipped finished and
      * generated as a single commented line, which is the third time a built capability reached a
@@ -505,7 +505,8 @@ export interface InitAnswers {
      */
     readonly composioKey?: string
     /**
-     * Whether people can message it on Telegram: `none` or `connected`.
+     * Whether people can message it on Telegram: `none` or `connected`. Not asked since decision 21.34:
+     * `--telegram` sets it, or `channels pair <agent> telegram` adds the channel later (21.35).
      *
      * A question for the same reason `system`, `web` and `composio` are, and found the same way —
      * Phase 4 shipped the channel and `init` generated it commented, so the only route to a working
@@ -514,7 +515,8 @@ export interface InitAnswers {
      */
     readonly telegram: string
     /**
-     * WhatsApp, asked separately from Telegram rather than as one multi-select.
+     * WhatsApp, a separate answer from Telegram rather than one multi-select. Not asked since decision 21.34:
+     * `--whatsapp` sets it, or `channels pair <agent> whatsapp` adds the channel later (21.35).
      *
      * Two independent single-selects is the cheapest correct shape and satisfies "both at once"
      * naturally. The alternative — one `none | telegram | whatsapp | both` answer — would need the
@@ -568,14 +570,14 @@ export interface InitAnswers {
      */
     readonly serverToken?: string
     /**
-     * Whether to keep it running in the background: `none` or `service`.
+     * Whether to keep it running in the background: `none` or `service`. Not asked since decision 21.34: `--daemon` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
      * Writes nothing — see `DAEMON_CHOICES`. It decides whether the last screen names the command,
      * which is the whole of its job: `serve` dies with its terminal, and nothing in the flow said so.
      */
     readonly daemon: string
     /**
-     * Whether the agent gets a skills directory: `none` or `starter`.
+     * Whether the agent gets a skills directory: `none`, `starter` or `find`. Not asked since decision 21.34: `--skills` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
      * `none` still writes the block and an empty directory rather than omitting it. A configured-and-empty
      * directory is a switch that is off, which slot 2 reports as such; no block at all is a concept the
@@ -588,21 +590,21 @@ export interface InitAnswers {
      *
      * It was a wizard question for exactly one commit, and that was the wrong answer to "ask about skills
      * during init": a text box asking what the agent does often, in a tree that already had a catalogue
-     * picker. At a terminal `find` now shows the real list and this stays empty. It survives for the
-     * scripted path, where a picker cannot run — the ranking is the same `bm25Selector` that decides
+     * picker. Since decision 21.34 there is no skills question, so this is the only way `init` installs from
+     * the catalogue, at a terminal or not — the ranking is the same `bm25Selector` that decides
      * activation, so what a CI run installs is what will fire.
      */
     readonly skillsSearch?: string
     /**
-     * Comma-separated `<source>/<skill>` refs the person ticked in the wizard's catalogue step.
+     * Comma-separated `<source>/<skill>` refs to install from the catalogues.
      *
-     * Not in `STEP_ORDER` and never produced by `nextQuestion`: the catalogue is a *screen*, not a question,
-     * and `nextQuestion` is pure and synchronous. The wizard root fetches, shows the checklist, and writes
-     * the answer here — which keeps the reducer static-option-only while the flow still contains the list.
+     * The wizard's catalogue screen wrote it until decision 21.34 removed the skills question; nothing in
+     * `init` sets it now, and `init.ts` still installs the refs when answers carry them.
      */
     readonly skillsPick?: string
     /**
-     * Where the agent lives: `sandbox`, `here`, or `custom`.
+     * Where the agent lives: `sandbox`, `here`, or `custom`. Not asked since decision 21.34: the sandbox
+     * unless `--dir` names a place.
      *
      * A menu rather than a prefilled path, because "somewhere else" was reachable only by clearing a
      * 37-character absolute path and retyping it — and because a menu puts the *cost* on the label at
@@ -618,7 +620,8 @@ export interface InitAnswers {
     /**
      * Target directory, as given — the command resolves it against the cwd.
      *
-     * **Asked only when `dirChoice` is `custom`**, and otherwise derived at the `complete()` funnel.
+     * **Never asked since decision 21.34** (it was asked after `dirChoice: custom`): `--dir`, or derived at
+     * the `complete()` funnel.
      * That derivation is load-bearing rather than convenient: a step that stops being asked without
      * its default moving to the funnel is how `apiKeyEnv` once vanished from generated manifests
      * entirely, so `dirFor` is one function and the guard is a test reading the path back out of a
@@ -641,8 +644,8 @@ export interface InitAnswers {
 /**
  * Whether the agent runs anything on a schedule, and what the generated manifest shows.
  *
- * **Flag-only: `--schedules`, and no wizard step.** The standing rule is that every capability the
- * runtime has is a question in `init`, and the exception it already carries is the one that applies
+ * **Flag-only: `--schedules`, and no wizard step.** The first capability withdrawn from the wizard; since
+ * decision 21.34 most of the others have followed it. The rule it set is the one that applies
  * here — *not every hidden capability wants a question; a switch that is off wants to exist*, which
  * is how `knowledge:` shipped with scaffolding and a commented block instead of a screen. A schedule
  * is not a thing anyone knows they want at minute two of setting an agent up; it is a thing they want
@@ -672,7 +675,8 @@ function scheduleChoice(value: string): { readonly value: string } | undefined {
 }
 
 /**
- * Where a new agent's directory goes.
+ * Where a new agent's directory goes. No longer asked (decision 21.34): the sandbox, unless `--dir` names
+ * a place. The table stays because `dirFor` reads it and the confirm screen names the path.
  *
  * The labels carry the whole trade-off, because this is the only moment it is cheap to reconsider: an
  * agent inside the sandbox is reachable by bare name from anywhere, and one outside is reachable only
@@ -905,10 +909,9 @@ export function serverChoice(value: string): (typeof SERVER_CHOICES)[number] | u
  * manifest field, because whether *this machine* supervises the agent is a fact about the machine
  * and would make the manifest non-portable.
  *
- * What it changes is the last screen: the command appears in the next steps, at the moment it
- * becomes runnable. A capability reachable only by someone who already knows the field names is a
- * capability the generated file is hiding — the standing rule that put `system`, `web` and Composio
- * in here too.
+ * What it changes is whether `init` installs the server once the agent is written. No longer a question
+ * (decision 21.34): `service` unless `--daemon none`, because a person who wanted the agent answering on a
+ * channel never wanted it to stop when the terminal closed. The labels survive for `--daemon`'s help.
  */
 export const DAEMON_CHOICES: readonly {
     readonly value: string
@@ -929,8 +932,8 @@ export function daemonChoice(value: string): (typeof DAEMON_CHOICES)[number] | u
 /**
  * Whether to scaffold a skills directory, and what to put in it.
  *
- * A question rather than a field to discover, per the standing rule: every capability the runtime has is
- * asked about here. `starter` writes one worked skill because an empty directory teaches nothing about the
+ * A flag since decision 21.34, defaulting to `starter`; it was a question while every capability was one.
+ * `starter` writes one worked skill because an empty directory teaches nothing about the
  * format, and the format has parts — the `metadata` key for negative guidance, the fact that the body is
  * injected verbatim — that a person will not guess.
  */
@@ -1099,23 +1102,39 @@ export const STEP_ORDER: readonly InitStep[] = [
     "fallbackRegion",
     "fallbackApiKey",
     "fallbackModel",
-    "system",
-    "approvals",
-    "web",
     "webBackend",
     "webKey",
-    "composio",
     "composioKey",
-    "telegram",
     "telegramAllow",
     "telegramToken",
-    "whatsapp",
     "whatsappNumber",
-    "skills",
-    "daemon",
-    "dirChoice",
-    "dir",
 ]
+
+/**
+ * What `init` no longer asks, and the answer each takes (decision 21.34).
+ *
+ * The approval card asks before a risky command, at the moment it happens and
+ * with the command in front of you, which is a better place to agree than a guess at minute two of
+ * setting an agent up. So these left `STEP_ORDER`, kept their flags and their `InitAnswers` fields,
+ * and are defaulted in `complete()`, the shape `schedules` and `server` were withdrawn in. A follow-up
+ * step whose parent a flag can still set (`--telegram connected` asks for the token) stays asked.
+ *
+ * One table, read by `complete()` and by the confirm screen, so the summary cannot describe an agent
+ * other than the one written. `POST /v1/agents` is the exception: an embedder that leaves `system` and
+ * `web` out still gets `none` (`WIRE_DEFAULTS` in `provision.ts`), because what it provisions is other
+ * people's agents, and the console, which is yours, sends these.
+ */
+export const INIT_DEFAULTS = {
+    system: "full",
+    approvals: "ask",
+    web: "fetch",
+    composio: "none",
+    telegram: "none",
+    whatsapp: "none",
+    skills: "starter",
+    daemon: "service",
+    dirChoice: "sandbox",
+} as const satisfies Partial<Record<InitStep, string>>
 
 /**
  * Steps whose answer must never be echoed, logged, or shown in a summary.
@@ -1308,7 +1327,6 @@ export function nextQuestion(
         if (step === "baseUrl" && (main?.baseUrl === undefined || main.plan === true)) continue
         if (step === "region" && main?.region === undefined) continue
         if (step === "profile" && partial.auth !== "profile") continue
-        if (step === "approvals" && partial.system !== "full") continue
         // Asked when the key is the way in. An explicit --api-key-env lands in `partial` first, so the keyed-proxy
         // override survives; a keyless local server is asked only when it refused an unauthenticated request.
         if (step === "apiKey" && main?.apiKeyEnv === undefined) continue
@@ -1331,14 +1349,6 @@ export function nextQuestion(
         // The backend and its key are only questions for someone who asked for search. Skipped
         // rather than asked-and-ignored: an answer the flow discards is a question that lies.
         if ((step === "webBackend" || step === "webKey") && partial.web !== "search") continue
-        // Same rule: only "somewhere else" has a path to type. The other two answers derive their
-        // directory at the `complete()` funnel, which is where a no-longer-asked step's default has
-        // to live — the alternative is the manifest arriving with the field simply absent.
-        if (step === "dir" && partial.dirChoice !== "custom") continue
-        // ...and the question is not worth asking at all when `--dir` already answered it. Structural
-        // rather than a courtesy from `fromFlags`: a caller that assembles `given` by hand — the
-        // wizard's own tests do — would otherwise ask where to put an agent whose path is decided.
-        if (step === "dirChoice" && partial.dir !== undefined) continue
         // Same rule: nobody who said no to Composio is asked for a Composio key.
         if (step === "composioKey" && partial.composio !== "connected") continue
         // And nobody who said no to Telegram is asked for a bot token or an allowlist.
@@ -1351,11 +1361,6 @@ export function nextQuestion(
         // And nobody who said no to WhatsApp is asked whose number may message it. There is no
         // token step to skip: WhatsApp is paired by scanning a QR, not by pasting a credential.
         if (step === "whatsappNumber" && partial.whatsapp !== "connected") continue
-        // `daemon` is asked of everyone, and used to be gated on
-        // `telegram === "connected" || server === "local"`. `server` stopped being a question in
-        // 0.1.2 and defaults to `local` at the funnel, so that half was true for every agent — and a
-        // gate whose remaining half is "did you connect Telegram" would refuse the question to
-        // exactly the agent that has an always-on server and nothing else, which is the common shape.
 
         switch (step) {
             case "user":
@@ -1477,36 +1482,6 @@ export function nextQuestion(
                     separateFallback ? suggestedModel(other) : "",
                     other?.id === provider?.id ? partial.model : undefined,
                 )
-            case "system":
-                return {
-                    step,
-                    prompt: "Can it act on this computer?",
-                    fallback: "1",
-                    options: SYSTEM_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
-            case "approvals":
-                return {
-                    step,
-                    prompt: "How careful?",
-                    fallback: "1",
-                    options: APPROVAL_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
-            case "web":
-                return {
-                    step,
-                    prompt: "Can it reach the internet?",
-                    fallback: "1",
-                    options: WEB_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
             case "webBackend":
                 return {
                     step,
@@ -1527,16 +1502,6 @@ export function nextQuestion(
                     fallback: "",
                     optional: true,
                 }
-            case "composio":
-                return {
-                    step,
-                    prompt: "Can it use your other apps?",
-                    fallback: "1",
-                    options: COMPOSIO_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
             case "composioKey":
                 return {
                     step,
@@ -1545,16 +1510,6 @@ export function nextQuestion(
                     // flag for the value — a key on a command line lands in shell history.
                     fallback: "",
                     optional: true,
-                }
-            case "telegram":
-                return {
-                    step,
-                    prompt: "Can people message it on Telegram?",
-                    fallback: "1",
-                    options: TELEGRAM_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
                 }
             case "telegramAllow":
                 return {
@@ -1573,16 +1528,6 @@ export function nextQuestion(
                     // is no flag — a token on a command line lands in shell history.
                     fallback: "",
                     optional: true,
-                }
-            case "whatsapp":
-                return {
-                    step,
-                    prompt: "Can people message it on WhatsApp?",
-                    fallback: "1",
-                    options: WHATSAPP_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
                 }
             case "whatsappNumber":
                 return {
@@ -1606,58 +1551,6 @@ export function nextQuestion(
                     fallback: "",
                     optional: true,
                 }
-            case "skills":
-                return {
-                    step,
-                    prompt: "Give it a skills directory? A skill is a procedure it follows when the turn calls for one.",
-                    // A name rather than `"1"`, which decouples the default from the order on screen —
-                    // and that separation is the point. `find` is listed first because it is the answer
-                    // that produces a working agent, and pressing enter on a labelled option that says
-                    // "downloads" is consent. The *fallback* stays `starter`, so `--yes` and every
-                    // non-interactive run reach no network: a scripted init that silently clones two
-                    // repositories is a surprise nobody asked for.
-                    fallback: "starter",
-                    options: SKILLS_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
-            case "daemon":
-                return {
-                    step,
-                    prompt: "Keep it running in the background?",
-                    // By name, never `"1"`: the order of `DAEMON_CHOICES` and the default are two
-                    // decisions, and an index makes them one forever.
-                    fallback: "service",
-                    options: DAEMON_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
-            case "dirChoice":
-                return {
-                    step,
-                    prompt: "Where should it live?",
-                    fallback: "1",
-                    options: DIR_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        // The resolved path *is* the label where there is one: "the sandbox" is a word,
-                        // and what a person needs to recognise is the directory. The path goes first so
-                        // that when the row is too narrow it is the reason that clips, not the path.
-                        label: dirFor(choice.value, partial.name, defaults) ?? choice.label,
-                        hint: choice.hint,
-                    })),
-                }
-            case "dir":
-                return {
-                    step,
-                    // Reached only after "somewhere else", so there is nothing honest to prefill —
-                    // and a fallback here would be a third directory default arriving by the back
-                    // door, which is the whole class 11.141 exists to close. Empty is refused by
-                    // `validateAnswer`, so enter alone cannot pick a path nobody typed.
-                    prompt: "Path to create it at",
-                    fallback: "",
-                }
         }
     }
 
@@ -1678,6 +1571,29 @@ export function nextQuestion(
  * for. That refusal names the problem perfectly and writes it to a log file, which under a background
  * service nobody opens. The moment it is typed is the only cheap place to catch it.
  */
+/**
+ * Is this a WhatsApp number, normalised to its digits? Shared with `channels pair`, which asks it of an agent
+ * that `init` never asked (21.34), for the reason `telegramHandle` gives.
+ *
+ * Empty is a real answer: no number means pairing by QR instead of by code. Anything else has to be the digits
+ * WhatsApp reports, because `requestPairingCode` fails opaquely on a malformed one. Refused where the value is
+ * typed, because that is the only moment somebody can still fix it cheaply.
+ */
+export function whatsappNumber(value: string): Answered {
+    const raw = value.trim()
+    if (raw === "") return { ok: true, value: "" }
+    const digits = raw.replace(/[^0-9]/g, "")
+    if (!/^[0-9]{6,20}$/.test(digits)) {
+        return {
+            ok: false,
+            reason: "that is not a WhatsApp number — use the digits including the country code, with no + and no spaces.",
+        }
+    }
+    // Normalised rather than refused when only the punctuation is wrong: somebody who pasted
+    // `+880 171 122 3344` meant the right person, and telling them to retype it would be a rule for its own sake.
+    return { ok: true, value: digits }
+}
+
 export function telegramHandle(raw: string): Answered {
     const handle = raw.trim()
     if (/\s/.test(handle)) {
@@ -1813,25 +1729,8 @@ export function validateAnswer(
                 : { ok: true, value: chosen.value }
         }
 
-        case "whatsappNumber": {
-            // Empty is a real answer: no number means pairing by QR instead of by code. Anything
-            // else has to be the digits WhatsApp reports, because `requestPairingCode` fails
-            // opaquely on a malformed one. Refused *here*, where the value is typed, because that
-            // is the only moment somebody can still fix it cheaply.
-            const raw = value.trim()
-            if (raw === "") return { ok: true, value: "" }
-            const digits = raw.replace(/[^0-9]/g, "")
-            if (!/^[0-9]{6,20}$/.test(digits)) {
-                return {
-                    ok: false,
-                    reason: "that is not a WhatsApp number — use the digits including the country code, with no + and no spaces.",
-                }
-            }
-            // Normalised rather than refused when only the punctuation is wrong: somebody who
-            // pasted `+880 171 122 3344` meant the right person, and telling them to retype it
-            // would be a rule for its own sake.
-            return { ok: true, value: digits }
-        }
+        case "whatsappNumber":
+            return whatsappNumber(value)
 
         case "server": {
             const byNumber = SERVER_CHOICES[Number(value) - 1]

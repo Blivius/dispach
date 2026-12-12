@@ -69,9 +69,9 @@ export const COMMANDS: readonly CommandSpec[] = [
         name: "init",
 
         inSession: "hidden",
-        // Not the bootstrap's: `init` asks whether to keep a server running, and a bootstrap that
-        // installed one before the question was asked made the answer decorative. `init` starts
-        // the host itself, after the files exist, when the answer is `service`.
+        // Not the bootstrap's: `init` starts the host itself, after the files exist, so the service it
+        // adopts the agent onto is one that agent can already load. Always, unless `--daemon none`
+        // (decision 21.34): running in the background is what this is.
         needsServer: false,
         summary: "create a new agent: manifest, workspace, and env files",
         // No positional. It used to be the target *directory*, which read as the agent's name and
@@ -170,7 +170,8 @@ export const COMMANDS: readonly CommandSpec[] = [
                 kind: "string",
                 placeholder: "level",
                 help: "what it may touch on this machine: none | read | write | full",
-                defaultHelp: "none",
+                // Not asked since 21.34: the approval card asks before anything risky instead.
+                defaultHelp: "full, asking before anything risky",
             },
             {
                 name: "approvals",
@@ -184,7 +185,7 @@ export const COMMANDS: readonly CommandSpec[] = [
                 kind: "string",
                 placeholder: "level",
                 help: "internet access: none | fetch | search",
-                defaultHelp: "none",
+                defaultHelp: "fetch",
             },
             {
                 name: "web-backend",
@@ -812,7 +813,7 @@ export const COMMANDS: readonly CommandSpec[] = [
             {
                 name: "channel",
                 required: false,
-                help: "which channel — its id, not its type. Optional when the agent has exactly one",
+                help: "which channel — its id, not its type, or `telegram` / `whatsapp` for pair to add one. Optional when the agent has exactly one",
             },
         ],
         flags: [JSON_FLAG],

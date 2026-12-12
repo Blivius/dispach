@@ -20,6 +20,7 @@ import {
     resolveWorkspace,
 } from "@dispach/core"
 import { initCommand } from "#init"
+import { inContainer } from "#lib/bootstrap"
 import { EXIT_OK } from "#lib/const"
 import { BUILT_IN_PLUGINS, TOOL_PROVIDERS } from "#lib/providers"
 
@@ -99,9 +100,11 @@ describe("initCommand runs the whole funnel", () => {
             }
         }
 
+        // No `--system` and no `--approvals`: since 21.34 neither is asked, so this is the default every
+        // run gets, and it is `complete()`'s fallback that makes it a shell that asks rather than none.
         test("the default asks before a risky command, and runs reads and safe ones", async () => {
             const dir = scratch()
-            expect(await initCommand({ ...FLAGS, dir, system: "full" })).toBe(EXIT_OK)
+            expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
             const { manifest, effect } = decide(dir)
             expect(manifest.tools.policy.mode).toBe("ask")
             expect(manifest.tools.untrusted.onMutate).toBe("confirm")
@@ -132,6 +135,32 @@ describe("initCommand runs the whole funnel", () => {
             expect(await initCommand({ ...FLAGS, dir: reading, system: "read" })).toBe(EXIT_OK)
             expect(decide(reading).manifest.tools.policy.mode).toBe("allow")
         })
+    })
+
+    /**
+     * The far-end guard for lean init (decision 21.34). Nine questions stopped being asked, and each answer now
+     * comes from `complete()` falling back to `INIT_DEFAULTS`. A default that fails to land there is dropped with
+     * no type error and no prompt to notice it, so this reads what was actually written: a shell that asks, page
+     * reading without search, Composio named with nothing pinned, no channel, and the starter skill.
+     */
+    test("no capability flag writes the lean defaults into agent.yaml", async () => {
+        const dir = scratch()
+        expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
+        const { manifest } = loadManifest(join(dir, "agent.yaml"), { env: STUB_ENV })
+        const pinned = manifest.tools.pinned
+        expect(pinned).toEqual(expect.arrayContaining(["exec", "file_write", "web_fetch"]))
+        expect(pinned).not.toContain("web_search")
+        expect(pinned.some((slug) => slug.startsWith("composio_"))).toBe(false)
+        expect(manifest.tools.policy.mode).toBe("ask")
+        expect(manifest.tools.untrusted.onMutate).toBe("confirm")
+        expect(Object.keys(manifest.tools.providers ?? {})).toEqual(
+            expect.arrayContaining(["system", "web", "composio"]),
+        )
+        expect(manifest.channels).toEqual([])
+        const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
+        expect(yaml).toContain("# channels:")
+        expect(yaml).not.toMatch(/\nchannels:/)
+        expect(existsSync(join(dir, "skills", "starter", "SKILL.md"))).toBe(true)
     })
 
     test("no flag writes the block commented, and nothing is scheduled", async () => {
@@ -401,6 +430,14 @@ describe("initCommand", () => {
         const homeVar = `${BRAND.envPrefix}HOME`
         const previous = process.env[homeVar]
         process.env[homeVar] = home
+        // The next steps are the one place somebody learns what nobody was asked (21.34): that the agent has a
+        // shell that asks first, and that a channel is added by `channels pair`.
+        let out = ""
+        const write = process.stdout.write.bind(process.stdout)
+        process.stdout.write = ((chunk: string) => {
+            out += chunk
+            return true
+        }) as typeof process.stdout.write
         try {
             expect(await initCommand({ ...FLAGS })).toBe(EXIT_OK)
             const manifest = join(home, "agents", "milo", "agent.yaml")
@@ -408,9 +445,15 @@ describe("initCommand", () => {
             const loaded = loadManifest(manifest, { env: STUB_ENV })
             expect(loaded.manifest.id).toBe("milo")
         } finally {
+            process.stdout.write = write
             if (previous === undefined) delete process.env[homeVar]
             else process.env[homeVar] = previous
         }
+        expect(out).toContain(`${BRAND.slug} run milo`)
+        expect(out).toContain("asks you before anything risky")
+        expect(out).toContain(`${BRAND.slug} channels pair milo telegram`)
+        // The service is the default too; a container's supervisor already does its job, so it is not offered there.
+        if (!inContainer()) expect(out).toContain(`${BRAND.slug} daemon install`)
     })
 
     test("the commented blocks are real config: uncommenting phases now loads", async () => {

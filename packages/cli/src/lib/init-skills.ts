@@ -7,8 +7,8 @@
  * had answered — after four tool calls — that it had one, the blank template, and so "effectively zero
  * working skills". Both answers were technically the offer and neither was a skill. Meanwhile `sources
  * search` existed and nothing anywhere mentioned it: a capability reachable only by someone who already
- * knows the command name, which is decision 4.53's exact shape and the reason every capability the
- * runtime has is a question in `init`.
+ * knows the command name, which is decision 4.53's exact shape. Since decision 21.34 `init` asks nothing
+ * about skills: `--skills "<phrase>"` reaches this module, and `skills <agent>` is the picker.
  *
  * ## Words, not a slug
  *

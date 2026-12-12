@@ -19,7 +19,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type HarnessError, loadManifest } from "@dispach/core"
 import { loadCatalogue } from "#lib/catalogue-store"
-import { dirFor, SECRET_STEPS, STEP_ORDER } from "#lib/init-flow"
+import { dirFor, INIT_DEFAULTS, SECRET_STEPS, STEP_ORDER } from "#lib/init-flow"
 import {
     FLAG_FOR,
     provisionAgent,
@@ -27,6 +27,8 @@ import {
     provisionSteps,
     toProvisionStep,
 } from "#lib/provision"
+// The console's own module, imported rather than copied, so the drift test below compares the value it sends.
+import { CONSOLE_DEFAULTS } from "../../web/src/lib/provision-form.ts"
 
 const dirs: string[] = []
 afterEach(() => {
@@ -196,7 +198,7 @@ describe("the step list a client renders", () => {
         expect(preset?.choices?.map((choice) => choice.value)).toContain("openai")
         // Every choice question is forwarded, not just the first — `preset` was the only select for
         // three phases and "is this the preset step" ended up written into three places.
-        for (const name of ["system", "web", "telegram", "skills"]) {
+        for (const name of ["preset", "fallback"]) {
             expect(steps.find((step) => step.step === name)?.choices?.length).toBeGreaterThan(1)
         }
     })
@@ -243,60 +245,65 @@ describe("the branches a single walk cannot reach", () => {
 
     test("a conditional step is served, and declares what opens it", () => {
         /**
-         * Following the default path alone lists thirteen steps and **omits every credential but
-         * the model key** — `nextQuestion` skips a question whose opening answer was not given, so
-         * `telegramToken` is never reached from `telegram: none`. A browser built on that could ask
-         * for a Telegram agent and not for its token, and would write an agent whose `.env` has to
-         * be filled at a terminal before it can start.
+         * Following the default path alone **omits every branch** — `nextQuestion` skips a question
+         * whose opening answer was not given, so `region` is never reached from `preset: openai`. A
+         * browser built on that could choose Bedrock and never ask for a region, and would write an
+         * agent that cannot load.
          */
-        expect(named("telegramToken")?.requires).toEqual({
-            step: "telegram",
-            value: "connected",
-        })
-        expect(named("telegramAllow")?.requires).toEqual({
-            step: "telegram",
-            value: "connected",
-        })
-        expect(named("composioKey")?.requires).toEqual({
-            step: "composio",
-            value: "connected",
-        })
-        // `webBackend` and `webKey` are both opened by the same answer, and neither by the other:
-        // a chain that attributed the key to the backend would hide it behind a second choice.
-        expect(named("webBackend")?.requires).toEqual({ step: "web", value: "search" })
-        expect(named("webKey")?.requires).toEqual({ step: "web", value: "search" })
+        expect(named("region")?.requires).toEqual({ step: "preset", value: "amazon-bedrock" })
+        expect(named("profile")?.requires).toEqual({ step: "auth", value: "profile" })
+        expect(named("fallbackBaseUrl")?.requires).toEqual({ step: "fallback", value: "custom" })
+        expect(named("fallbackModel")?.requires).toEqual({ step: "fallback", value: "openai" })
+    })
+
+    test("the follow-ups of a withdrawn question are not served (21.34)", () => {
+        // Their parents left the walk, so nothing a form can answer opens them; serving one would be
+        // a field behind a condition no control can satisfy. Red if `telegram`, `web` or `composio`
+        // goes back into `STEP_ORDER`, because the branch walk would reach its follow-ups again.
+        const names = steps.map((step) => step.step)
+        for (const name of [
+            "telegram",
+            "whatsapp",
+            "web",
+            "composio",
+            ...FOLLOW_UP_OF_FLAG_ONLY.keys(),
+        ]) {
+            expect(names).not.toContain(name)
+        }
     })
 
     test("a step on the default path declares no requirement", () => {
         // Or a client would hide the whole form waiting for a condition nothing can satisfy.
-        for (const name of ["user", "name", "preset", "model", "apiKey", "system", "skills"]) {
+        for (const name of ["user", "name", "preset", "model", "apiKey"]) {
             expect(named(name)?.requires).toBeUndefined()
         }
     })
 
-    test("every secret the wizard can ask for is reachable", () => {
+    test("every secret a served question opens is reachable", () => {
         /**
-         * The real assertion of the stage. Three of the four secrets are conditional, so the
-         * single-path walk served exactly one of them — and the one thing that stops a provisioned
-         * agent working is an empty credential.
+         * The fallback's key is conditional, so the single-path walk never served it — and the one
+         * thing that stops a provisioned agent working is an empty credential. The web, Composio and
+         * Telegram secrets are no longer served because their parents are not (21.34); a caller that
+         * sends them still gets them written, which `the withdrawn answers are still accepted` asserts.
          */
-        const reachable = new Set(steps.map((step) => step.step))
-        for (const secret of SECRET_STEPS) {
-            expect(reachable.has(secret)).toBe(true)
-        }
-        expect(steps.filter((step) => step.secret).length).toBe(SECRET_STEPS.size)
+        expect(
+            steps
+                .filter((step) => step.secret)
+                .map((step) => step.step)
+                .sort(),
+        ).toEqual(["apiKey", "fallbackApiKey"])
     })
 
     test("asking order survives being discovered out of order", () => {
         // A branch's finds are discovered after the default path has run past them, and "in asking
         // order" is what the wire promises. Restored from `STEP_ORDER`, which is the authority.
         const names = steps.map((step) => step.step)
-        expect(names.indexOf("telegramToken")).toBeGreaterThan(names.indexOf("telegram"))
-        // `skills` rather than `server`, which is no longer served — and it has to be a step that
-        // really is later in `STEP_ORDER`, or this asserts nothing.
-        expect(names.indexOf("telegramToken")).toBeLessThan(names.indexOf("skills"))
-        expect(names.indexOf("webBackend")).toBeGreaterThan(names.indexOf("web"))
-        expect(names.indexOf("webKey")).toBeLessThan(names.indexOf("composio"))
+        // Each found on a branch after the default path had passed it, and each compared against a
+        // step that really is later in `STEP_ORDER`, or this asserts nothing.
+        expect(names.indexOf("region")).toBeGreaterThan(names.indexOf("preset"))
+        expect(names.indexOf("region")).toBeLessThan(names.indexOf("apiKey"))
+        expect(names.indexOf("fallbackModel")).toBeGreaterThan(names.indexOf("fallback"))
+        expect(names.indexOf("fallbackBaseUrl")).toBeLessThan(names.indexOf("fallbackModel"))
     })
 
     test("the default a client is given is a value it may send back", () => {
@@ -330,9 +337,9 @@ describe("the branches a single walk cannot reach", () => {
         expect(names).not.toContain("daemon")
         expect(names).not.toContain("dir")
         expect(names).not.toContain("dirChoice")
-        // `skills: find` is a screen, not an answer: over the wire it wrote `skills/.keep`,
-        // byte-identical to `none`, while its own label promises a catalogue search.
-        expect(named("skills")?.choices?.map((choice) => choice.value)).toEqual(["starter", "none"])
+        // Not served at all since 21.34. `skills: find` is still refused when sent, which
+        // `a choice only a terminal can honour` below asserts.
+        expect(names).not.toContain("skills")
     })
 })
 
@@ -633,6 +640,17 @@ describe("every answer the wizard has is reachable at the terminal", () => {
         ["credential", "--credential names a saved key; the wizard asks `auth` instead"],
         // Minted, never answered: a token somebody typed is a token in shell history.
         ["serverToken", "generated by complete(), which is why FLAG_FOR says (generated)"],
+        // Withdrawn in 21.34: each takes `INIT_DEFAULTS` in complete(), and its flag still answers it.
+        ["system", "a shell that asks first by default; --system none|read|write|full"],
+        ["approvals", "ask by default; --approvals allow"],
+        ["web", "reads pages by default; --web search|none"],
+        ["composio", "off by default; --composio connected"],
+        ["telegram", "added later by `channels pair <agent> telegram`; --telegram connected"],
+        ["whatsapp", "added later by `channels pair <agent> whatsapp`; --whatsapp connected"],
+        ["skills", "the starter skill by default; --skills none or a search phrase"],
+        ["daemon", "a service by default; --daemon none"],
+        ["dirChoice", "the sandbox by default; --dir names anywhere else"],
+        ["dir", "derived from dirChoice through dirFor; --dir names it"],
     ])
 
     test("every InitAnswers key is either asked or knowingly flag-only", () => {
@@ -657,23 +675,132 @@ describe("every answer the wizard has is reachable at the terminal", () => {
             provisionSteps({ agentDirBase: "/tmp/provision-order" }).map((s) => s.step),
         )
         const missing = STEP_ORDER.filter(
-            (step) => !served.has(step) && !REFUSED_FROM_THE_WIRE.has(step),
+            (step) =>
+                !served.has(step) &&
+                !REFUSED_FROM_THE_WIRE.has(step) &&
+                !FOLLOW_UP_OF_FLAG_ONLY.has(step),
         )
         expect(missing).toEqual([])
     })
 
-    test("whatsapp in particular, because this is the one that got away", () => {
-        const served = provisionSteps({ agentDirBase: "/tmp/provision-wa" })
-        expect(served.map((step) => step.step)).toContain("whatsapp")
-        const allow = served.find((step) => step.step === "whatsappNumber")
-        // And its follow-up is attributed to the answer that opens it, so a browser form can hide
-        // the field until somebody says yes.
-        expect(allow?.requires).toEqual({ step: "whatsapp", value: "connected" })
+    test("a follow-up of a flag-only step is still asked, or it does not belong in the list", () => {
+        // The exemption above is by name, so it rots the same way `FLAG_ONLY` would: a follow-up that
+        // leaves `STEP_ORDER` must leave this list too.
+        const asked = new Set<string>(STEP_ORDER)
+        expect([...FOLLOW_UP_OF_FLAG_ONLY.keys()].filter((step) => !asked.has(step))).toEqual([])
+    })
+
+    test("whatsapp in particular: not served, and still accepted", () => {
+        /**
+         * This is the one that got away once — a step in `InitAnswers` and in no walk. Withdrawn on
+         * purpose now (21.34), so the property worth holding is the other half: an answer the
+         * browser is no longer offered still writes the channel when a caller sends it.
+         */
+        const served = provisionSteps({ agentDirBase: "/tmp/provision-wa" }).map((s) => s.step)
+        expect(served).not.toContain("whatsapp")
+        expect(served).not.toContain("whatsappNumber")
+        const result = provisionAgent({
+            answers: { user: "Ada", name: "wa", whatsapp: "connected" },
+            defaults: defaults(),
+        })
+        expect(activeLines(readFileSync(result.manifestPath, "utf8"))).toMatch(
+            /channels:\n\s+- type: whatsapp/,
+        )
     })
 })
 
-/** What `REFUSED_STEPS` holds: a provisioned agent's directory, and installing a service unit. */
+/**
+ * What `REFUSED_STEPS` holds: a provisioned agent's directory, and installing a service unit. None of
+ * them is in `STEP_ORDER` since 21.34, so the exemption is moot for the walk; kept so putting one back
+ * reads as refused rather than missing.
+ */
 const REFUSED_FROM_THE_WIRE = new Set(["dir", "dirChoice", "daemon"])
+
+/**
+ * Asked only after a flag-only answer opens them (`--telegram connected` asks for the token), so a
+ * walk from the defaults never reaches them and the browser is not offered them.
+ */
+const FOLLOW_UP_OF_FLAG_ONLY: ReadonlyMap<string, string> = new Map([
+    ["webBackend", "opened by --web search"],
+    ["webKey", "opened by --web search"],
+    ["composioKey", "opened by --composio connected"],
+    ["telegramAllow", "opened by --telegram connected"],
+    ["telegramToken", "opened by --telegram connected"],
+    ["whatsappNumber", "opened by --whatsapp connected"],
+])
+
+/** A manifest with its comments removed, so a commented example block is not mistaken for a live one. */
+function activeLines(manifest: string): string {
+    return manifest
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith("#"))
+        .join("\n")
+}
+
+describe("what init no longer asks, over the wire (21.34)", () => {
+    /**
+     * Read back through `loadManifest` from the written file, not off the answers: the value a
+     * runtime will act on is the only one that matters, and a spread order is invisible anywhere else.
+     */
+    function loaded(answers: Record<string, string>) {
+        const result = provisionAgent({ answers, defaults: defaults() })
+        // Every variable the .env names, filled, so the load checks the manifest and not the key.
+        const env = Object.fromEntries(
+            readFileSync(join(result.dir, ".env"), "utf8")
+                .split("\n")
+                .filter((line) => /^[A-Z_]+=/.test(line))
+                .map((line) => [line.slice(0, line.indexOf("=")), "x"]),
+        )
+        return { result, manifest: loadManifest(result.manifestPath, { env }).manifest }
+    }
+    const POST = { user: "Ada", name: "embedded", preset: "openai", model: "gpt-4.1" }
+
+    test("an embedder that sends no system or web answer gets no shell and no web", () => {
+        // An embedder provisions somebody else's agent, so `init`'s new defaults must not reach it.
+        const { result, manifest } = loaded(POST)
+        expect(manifest.tools?.pinned).not.toContain("exec")
+        expect(manifest.tools?.pinned).not.toContain("web_fetch")
+        // The rest of `INIT_DEFAULTS` does reach it: the starter skill is written.
+        expect(result.files).toContain("skills/starter/SKILL.md")
+    })
+
+    test("the console's defaults write a shell that asks first, and a web reader", () => {
+        const { manifest } = loaded({ ...CONSOLE_DEFAULTS, ...POST })
+        expect(manifest.tools?.pinned).toContain("exec")
+        expect(manifest.tools?.pinned).toContain("web_fetch")
+        // `approvals` is not sent by the console; `ask` comes from `INIT_DEFAULTS` in complete().
+        expect(manifest.tools?.policy?.mode).toBe("ask")
+    })
+
+    test("the console and init cannot drift", () => {
+        expect(CONSOLE_DEFAULTS).toEqual({ system: INIT_DEFAULTS.system, web: INIT_DEFAULTS.web })
+    })
+
+    test("the withdrawn answers are still accepted over the wire", () => {
+        // `GET /v1/provision` no longer offers them; `POST /v1/agents` must still honour them, or an
+        // embedder that sent them yesterday is refused today.
+        const result = provisionAgent({
+            answers: {
+                user: "Ada",
+                name: "everything",
+                telegram: "connected",
+                telegramToken: "1:abc",
+                web: "search",
+                webKey: "k",
+                composio: "connected",
+                composioKey: "c",
+            },
+            defaults: defaults(),
+        })
+        expect(activeLines(readFileSync(result.manifestPath, "utf8"))).toMatch(
+            /channels:\n\s+- type: telegram/,
+        )
+        const env = readFileSync(join(result.dir, ".env"), "utf8")
+        expect(env).toContain("TELEGRAM_BOT_TOKEN=1:abc")
+        expect(env).toMatch(/^[A-Z_]+_API_KEY=k$/m)
+        expect(env).toContain("COMPOSIO_API_KEY=c")
+    })
+})
 
 describe("a form's answers re-walk the questions (42b)", () => {
     /**

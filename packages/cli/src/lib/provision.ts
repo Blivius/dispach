@@ -38,6 +38,7 @@ import {
 import {
     dirFor,
     type GeneratedFile,
+    INIT_DEFAULTS,
     type InitAnswers,
     type InitStep,
     nextQuestion,
@@ -185,9 +186,26 @@ export function complete(
             | "region"
             | "baseUrl"
             | "approvals"
+            | "system"
+            | "web"
+            | "composio"
+            | "telegram"
+            | "skills"
+            | "daemon"
         >,
         string
     > & {
+        /**
+         * Undefined unless a flag or an HTTP answer gave them: `init` no longer asks (decision 21.34), and
+         * each takes `INIT_DEFAULTS` below. Optional here so a missed default is a type error rather than an
+         * agent quietly written with `none`, which is what `planFiles` reads an undefined `system` as.
+         */
+        system?: string
+        web?: string
+        composio?: string
+        telegram?: string
+        skills?: string
+        daemon?: string
         /**
          * Undefined unless `--schedules` was passed: this capability has no wizard step at all.
          * Defaulted below, at the funnel, for the reason `apiKeyEnv` is.
@@ -195,7 +213,7 @@ export function complete(
         schedules?: string
         /** Undefined unless `--traces` was passed. Flag-only, like `schedules`. */
         traces?: string
-        /** Undefined unless `system` is `full`: the question is skipped below it. */
+        /** Not asked (21.34); `ask` by default, which only an agent with a shell reads. */
         approvals?: string
         /**
          * Undefined unless `--server` was passed. Same shape as `schedules`, and for the same
@@ -255,7 +273,8 @@ export function complete(
     // derived at this funnel — the same rule `apiKeyEnv` above is a monument to. `dirFor` is the one
     // derivation, shared with the confirm screen, so the summary cannot describe a directory other
     // than the one written. An explicit answer still wins: `--dir` sets both fields.
-    const dir = answers.dir ?? dirFor(answers.dirChoice, answers.name, defaults)
+    const dir =
+        answers.dir ?? dirFor(answers.dirChoice ?? INIT_DEFAULTS.dirChoice, answers.name, defaults)
     if (dir === undefined) {
         throw new HarnessError({
             code: "cli_init_no_directory",
@@ -283,20 +302,19 @@ export function complete(
         // the preset's "" by accident — and the renderer branches on `region`, not on it.
         baseUrl: answers.baseUrl ?? "",
         ...(answers.region === undefined ? {} : { region: answers.region }),
-        system: answers.system,
-        // Defaulted at the funnel: the step is asked only for `full`, and a field this literal does
-        // not list is silently dropped (see `schedules` below).
-        approvals: answers.approvals ?? "ask",
-        web: answers.web,
+        // The withdrawn questions (21.34), each defaulted from the one table the confirm screen also reads.
+        system: answers.system ?? INIT_DEFAULTS.system,
+        approvals: answers.approvals ?? INIT_DEFAULTS.approvals,
+        web: answers.web ?? INIT_DEFAULTS.web,
         ...(answers.webBackend === undefined ? {} : { webBackend: answers.webBackend }),
         ...(answers.webKey === undefined || answers.webKey === ""
             ? {}
             : { webKey: answers.webKey }),
-        composio: answers.composio,
+        composio: answers.composio ?? INIT_DEFAULTS.composio,
         ...(answers.composioKey === undefined || answers.composioKey === ""
             ? {}
             : { composioKey: answers.composioKey }),
-        telegram: answers.telegram,
+        telegram: answers.telegram ?? INIT_DEFAULTS.telegram,
         ...(answers.telegramToken === undefined || answers.telegramToken === ""
             ? {}
             : { telegramToken: answers.telegramToken }),
@@ -307,7 +325,7 @@ export function complete(
         // `schedules` and `server` are, and for the reason `apiKeyEnv` records: a field that is not
         // listed in this literal is silently dropped, with no type error, because the return type's
         // field is optional. `whatsapp` is required precisely so that cannot happen to it.
-        whatsapp: answers.whatsapp ?? "none",
+        whatsapp: answers.whatsapp ?? INIT_DEFAULTS.whatsapp,
         ...(answers.whatsappNumber === undefined || answers.whatsappNumber === ""
             ? {}
             : { whatsappNumber: answers.whatsappNumber }),
@@ -328,7 +346,7 @@ export function complete(
          * `schedules` question one field above. Resolved at `server` near the top of this function.
          */
         server,
-        skills: answers.skills,
+        skills: answers.skills ?? INIT_DEFAULTS.skills,
         // Carried explicitly. This funnel is a literal, not a spread, so a step that is collected and not
         // listed here is silently dropped — which is what happened: `--skills "pdf tables"` set the answer
         // to `find` and lost the words, and init reported "no words to search for" about a phrase the
@@ -339,7 +357,7 @@ export function complete(
         ...(answers.skillsPick === undefined || answers.skillsPick === ""
             ? {}
             : { skillsPick: answers.skillsPick }),
-        daemon: answers.daemon,
+        daemon: answers.daemon ?? INIT_DEFAULTS.daemon,
         // Minted here rather than in the flow, which is a PURE module and must stay deterministic.
         // Only for an agent that asked for a server: an unused 64-hex string in every generated
         // .env is a secret nobody chose and one more thing to wonder about.
@@ -513,8 +531,8 @@ export interface ProvisionStep {
  * and landed in `answers`, and **only `init.ts` ever reads it** — so
  * `POST /v1/agents {"answers":{"daemon":"service"}}` answered `201` and installed no service. It is
  * also the question a running host has already answered: the response's `adopted` field *is* "yes,
- * it is running in the background". It stayed invisible because the walk skips it unless a channel
- * or the server is on, which the default path never is.
+ * it is running in the background". Since 21.34 it is not a step at all; the entry stays so an answer
+ * to it is refused rather than ignored.
  */
 const REFUSED_STEPS: ReadonlyMap<InitStep, { readonly code: string; readonly hint: string }> =
     new Map([
@@ -551,8 +569,8 @@ const REFUSED_STEPS: ReadonlyMap<InitStep, { readonly code: string; readonly hin
 /**
  * Choices a step offers at a terminal and the API cannot honour, with the reason.
  *
- * `skills: find` is a **screen**, not an answer: the terminal mounts a catalogue picker and writes
- * the chosen refs into `skillsPick`. Over the wire it was accepted and produced `skills/.keep` —
+ * `skills: find` is a search that runs in `init.ts` after the files are written (`--skills "<phrase>"`),
+ * not something this module does. Over the wire it was accepted and produced `skills/.keep`:
  * byte-identical to `none`, while the choice's own label promises a catalogue search. Filtered out
  * of the served choices *and* refused, for the same reason `REFUSED_STEPS` is one map.
  */
@@ -641,7 +659,7 @@ export function toProvisionStep(question: Question, opened?: StepRequirement): P
     }
 }
 
-/** How far a single walk may go before something is wrong. `STEP_ORDER` is 21 long. */
+/** How far a single walk may go before something is wrong: well past the length of `STEP_ORDER`. */
 const WALK_GUARD = 64
 
 /**
@@ -656,11 +674,12 @@ const WALK_GUARD = 64
  * ## Why one walk is not enough
  *
  * `nextQuestion` skips a question whose opening answer was not given, so following the **default**
- * path lists thirteen of the eighteen askable steps and omits every credential but the model key:
- * `telegramToken`, `telegramAllow`, `webBackend`, `webKey`, `composioKey`. A browser built on that
- * could ask for a Telegram agent and not for its token, and would write an agent whose `.env` has
- * to be filled at a terminal before it can start — which is the opposite of what provisioning from
- * a browser is for.
+ * path omits every step a choice opens: the region for Bedrock, the profile, the fallback's endpoint,
+ * key and model. A browser built on that could offer a fallback provider and not ask for its model.
+ *
+ * Since decision 21.34 the web, Composio and channel questions are not asked, so their follow-ups
+ * (`webKey`, `telegramToken` and the rest) are never reached by this walk and not served. They stay in
+ * `STEP_ORDER` for the flags, and an answer to any of them is still accepted.
  *
  * So the default path is walked first and its finds carry no `requires`; then every choice it
  * offered is walked as a **branch**, and a step seen for the first time there is attributed to the
@@ -847,7 +866,7 @@ export function provisionRole(
 }
 
 export interface ProvisionRequest {
-    /** A subset of the steps. Anything absent takes its default, as `init --yes` does. */
+    /** A subset of the steps. Anything absent takes its default, as `init --yes` does, except `WIRE_DEFAULTS`. */
     readonly answers: Readonly<Record<string, string>>
     readonly defaults: QuestionDefaults
 }
@@ -861,6 +880,16 @@ export interface ProvisionResult {
 }
 
 /**
+ * What `POST /v1/agents` writes when `system` and `web` are left out: no shell and no web, as it always has.
+ *
+ * `init` and the console default to a shell that asks first and to reading pages (`INIT_DEFAULTS`, decision 21.34),
+ * because the person creating the agent is the one the approval card asks. An embedder provisions somebody else's
+ * agent, and a shell that agent's owner never agreed to is decision 4.31's objection one layer out, so a caller
+ * that sends nothing keeps getting nothing. The console sends both answers.
+ */
+export const WIRE_DEFAULTS: PartialAnswers = { system: "none", web: "none" }
+
+/**
  * Validate a partial answer set, fill the rest from defaults, and write the agent.
  *
  * The HTTP twin of `init --yes --name x --preset y`, and deliberately built from the same three
@@ -869,7 +898,10 @@ export interface ProvisionResult {
  * definition of what a valid agent is.
  */
 export function provisionAgent(input: ProvisionRequest): ProvisionResult {
-    const partial: PartialAnswers = { ...provisionAnswers(input.answers, input.defaults) }
+    const partial: PartialAnswers = {
+        ...WIRE_DEFAULTS,
+        ...provisionAnswers(input.answers, input.defaults),
+    }
 
     // Everything unanswered takes its default, and anything with no default is refused by name,
     // naming the answer keys an HTTP caller can actually supply.
