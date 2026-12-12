@@ -78,6 +78,28 @@ export async function askExactly(
 }
 
 /**
+ * One line typed at a prompt and echoed, for a value that is not a secret (a handle, a phone number).
+ * `undefined` when there is no terminal, for the reason `askYesNo` answers no: a pipe cannot be asked.
+ */
+export async function askLine(
+    question: string,
+    options: ConfirmOptions = {},
+): Promise<string | undefined> {
+    const input = options.input ?? process.stdin
+    const output = options.output ?? process.stdout
+    if (input.isTTY !== true) return undefined
+
+    const rl = createInterface({ input, output })
+    try {
+        return await new Promise<string>((resolve) => {
+            rl.question(`\n${question} `, resolve)
+        })
+    } finally {
+        rl.close()
+    }
+}
+
+/**
  * A value typed at a prompt and never echoed. `undefined` means cancelled or unavailable.
  *
  * ## Why this is not readline

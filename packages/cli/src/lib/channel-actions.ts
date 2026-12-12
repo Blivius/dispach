@@ -24,7 +24,7 @@
  * things depending on which surface you asked.
  */
 
-import { existsSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import {
     type AgentManifest,
@@ -35,6 +35,7 @@ import {
     readManifestHeader,
 } from "@dispach/core"
 import { applySecret, envPathOf } from "#lib/config-apply"
+import { TELEGRAM_TOKEN_ENV } from "#lib/init-flow"
 
 /** One channel as every surface reports it, before any runtime state is layered on. */
 export interface ChannelEntry {
@@ -215,13 +216,79 @@ export function setChannelCredential(
     }
 }
 
+/** A channel `channels pair` can add to an agent that has none of its type (decision 21.34). */
+export type AddableChannel = "telegram" | "whatsapp"
+
+/** `telegram`, `whatsapp` and the ids `init` gives them name a type `pair` can add. Anything else is an id. */
+export function addableChannel(name: string): AddableChannel | undefined {
+    if (name === "telegram" || name === "tg") return "telegram"
+    if (name === "whatsapp" || name === "wa") return "whatsapp"
+    return undefined
+}
+
+/**
+ * Add a Telegram or WhatsApp channel as `init --telegram connected` would have written it.
+ *
+ * `init` stopped asking about channels (decision 21.34), so this is the way in for every agent made since, and it
+ * writes the same entry: `tg` long-polling with its token in `TELEGRAM_BOT_TOKEN`, or `wa` paired to the account's
+ * own number with that number in the gate. Through `editManifest`, the one writer, which uncomments the block a
+ * generated manifest already carries. The WhatsApp session directory holds credentials, so it is gitignored here
+ * as `init` does when it writes one.
+ */
+export async function addChannel(
+    manifestPath: string,
+    type: AddableChannel,
+    detail: { readonly allowFrom?: string; readonly pairWith?: string },
+): Promise<{ readonly id: string }> {
+    const entries = readManifestHeader(manifestPath).channels ?? []
+    const id = type === "telegram" ? "tg" : "wa"
+    if (entries.some((entry) => entry.id === id)) {
+        throw new HarnessError({
+            code: "channel_id_taken",
+            message: `This agent already has a channel with id "${id}", so a new ${type} channel would collide with it.`,
+            hint: "`channels list <agent>` shows it. Name the channel you mean by its id.",
+            field: "channelId",
+        })
+    }
+    const entry =
+        type === "telegram"
+            ? {
+                  type,
+                  id,
+                  tokenEnv: TELEGRAM_TOKEN_ENV,
+                  mode: "longpoll",
+                  allowFrom: detail.allowFrom === undefined ? [] : [detail.allowFrom],
+              }
+            : {
+                  type,
+                  id,
+                  authDir: "./.whatsapp",
+                  ...(detail.pairWith === undefined ? {} : { pairWith: detail.pairWith }),
+                  allowFrom: detail.pairWith === undefined ? [] : [detail.pairWith],
+              }
+    await editManifest({
+        file: manifestPath,
+        path: ["channels"],
+        value: [...entries.map((existing) => ({ ...existing })), entry],
+    })
+    if (type === "whatsapp") {
+        const ignore = join(dirname(manifestPath), ".gitignore")
+        const current = existsSync(ignore) ? readFileSync(ignore, "utf8") : ""
+        if (!current.split("\n").includes(".whatsapp/")) {
+            const separator = current === "" || current.endsWith("\n") ? "" : "\n"
+            writeFileSync(ignore, `${current}${separator}.whatsapp/\n`)
+        }
+    }
+    return { id }
+}
+
 function unknownChannel(channelId: string, known: readonly string[]): HarnessError {
     return new HarnessError({
         code: "channel_unknown",
         message: `This agent declares no channel with id "${channelId}".`,
         hint:
             known.length === 0
-                ? "It declares no channels at all. Add one with `config set <agent> channels`, or answer the channel questions in `init`."
+                ? "It declares no channels at all. `channels pair <agent> telegram` (or `whatsapp`) adds one."
                 : `Declared: ${known.join(", ")}. The id is the channel's own, not its type.`,
         field: "channelId",
     })
