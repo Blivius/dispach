@@ -33,6 +33,12 @@ describe("the prefix a rule names", () => {
         expect(alwaysRules("exec", "'quoted' thing")).toBeUndefined()
     })
 
+    test("never a rule for a shell keyword, which would cover whatever follows it", () => {
+        expect(alwaysRules("exec", "if true; then ls; fi")).toEqual(["exec(true:*)", "exec(ls:*)"])
+        expect(alwaysRules("exec", 'if [ -n "$X" ]; then echo set; fi')).toBeUndefined()
+        expect(alwaysRules("exec", "case $x in a) ls ;; esac")).toBeUndefined()
+    })
+
     test("a tool with nothing to match gets its bare name", () => {
         expect(alwaysRules("memory_forget", undefined)).toEqual(["memory_forget"])
     })

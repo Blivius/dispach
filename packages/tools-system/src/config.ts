@@ -30,8 +30,9 @@
  * `config_set` can add to `tools.policy.allow` and pin new tools. That is privilege escalation, it
  * persists across restarts, and it is exactly what makes the tool useful. Three things bound it:
  *
- * - It is `mutating`, so the write gate applies: a turn that has read untrusted content cannot call it
- *   without a rule or an approval.
+ * - It is `mutating` and `escalates`, so the write gate applies and a rule does not satisfy it: a turn
+ *   that has read untrusted content cannot call it without a person's approval, even with
+ *   `config_set` in `policy.allow`, which `init` writes (decision 21.36).
  * - A `deny` rule can put the security fields out of reach entirely.
  * - **The floor below.** Some edits are refused whatever the policy says (`floorRefusal`): the ones that
  *   disable a guard (replacing `tools.policy.deny`, setting `tools.untrusted.onMutate` to `allow`) and the
@@ -284,6 +285,7 @@ export const CONFIG_SET_SPEC: Tool["spec"] = {
     whenNotToUse:
         "on your own initiative. Say what you would change and why, and let them ask — and never to remove a restriction someone set, which is refused anyway. The change takes effect when the agent next starts, not in this conversation",
     mutating: true,
+    escalates: true,
     trust: "trusted",
     trustReason:
         "It reports the old and new value of one setting the runtime just validated, and nothing else.",

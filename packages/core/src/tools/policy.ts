@@ -209,9 +209,19 @@ function patternToRegex(pattern: string): RegExp {
     return new RegExp(`^${body}$`, "i")
 }
 
-/** Wrappers that do not change *what* runs, only how. Stripped before matching. */
+/**
+ * Wrappers that do not change *what* runs, only how. Stripped before matching.
+ *
+ * The shell's own keywords are here too, and `!`, `{` and `(`: in `if x; then rm -rf ~; fi` the split
+ * below yields `then rm -rf ~`, and with the keyword left on, "don't ask again" saved `exec(then:*)`,
+ * which then allowed any command written after a `then` — past every deny rule, since `exec(rm *)`
+ * never matched a part beginning with `then`. Stripped, the part is `rm -rf ~` and both rules see it.
+ */
 const WRAPPERS =
-    /^(?:timeout\s+\S+|time|nice(?:\s+-n\s+\S+)?|stdbuf(?:\s+-\S+)*|command|builtin)\s+/i
+    /^(?:(?:timeout\s+\S+|time|nice(?:\s+-n\s+\S+)?|stdbuf(?:\s+-\S+)*|command|builtin|if|then|elif|else|do|while|until|!|\{)\s+|\(\s*)/i
+
+/** A part that runs nothing: the keyword closing a block, alone after the split. */
+const CLOSER = /^(?:fi|done|esac|then|else|do|\}|\))$/i
 
 /**
  * Wrappers that DO change what runs, listed so nobody adds them to the set above by analogy.
@@ -252,7 +262,7 @@ export function subcommands(command: string): readonly string[] {
     return command
         .split(SEPARATORS)
         .map((part) => stripWrappers(part))
-        .filter((part) => part !== "")
+        .filter((part) => part !== "" && !CLOSER.test(part))
 }
 
 function matches(rule: Rule, query: PolicyQuery, fragment: string | undefined): boolean {
@@ -265,8 +275,11 @@ function matches(rule: Rule, query: PolicyQuery, fragment: string | undefined): 
 /** Redirects that write nothing: to `/dev/null`, and one stream onto another. */
 const HARMLESS_REDIRECT = /\d*>>?\s*\/dev\/null\b|\d*>&\d/g
 
-/** An output redirect, or a command run inside this one: `$(…)`, a backtick, `<(…)`, `>(…)`. */
-const HIDDEN_EFFECT = />|\$\(|`|<\(/
+/**
+ * An output redirect, or a command run inside this one: `$(…)`, a backtick, `<(…)`, `>(…)`. Or a part
+ * that carries a command after its first word: a `case` arm, `coproc`, a function body (`f() { … }`).
+ */
+const HIDDEN_EFFECT = />|\$\(|`|<\(|^(?:case|coproc|function)\s|\(\s*\)/
 
 /**
  * An option that makes a reader run a program or write a file (decision 21.29): `rg --pre`, `git diff
@@ -425,6 +438,8 @@ export interface AuthorizeInput {
     readonly onMutate: OnMutate
     /** Whether anything can actually reach a person right now. */
     readonly approver: boolean
+    /** The call widens what the agent may do (`ToolSpec.escalates`): a rule does not authorise it when tainted. */
+    readonly escalates?: boolean
 }
 
 export interface Authorization {
@@ -469,18 +484,26 @@ export function authorize(input: AuthorizeInput): Authorization {
     // "do not ask me about tools" — and reading it as authorisation for a stranger's page to drive
     // a write would be the gate quietly turning itself off. `tools.untrusted.onMutate` is the knob
     // that says that on purpose.
-    if (needsAuthorization && decision.rule === undefined) {
+    // A rule is no authorisation for a call that widens the agent's own permissions (21.36): the
+    // request to add an allow rule may be the untrusted text's, and the rule it would pass is one
+    // the same tool could have written.
+    if (needsAuthorization && (decision.rule === undefined || input.escalates === true)) {
+        const ruled = decision.rule !== undefined
         // `confirm` may still ask — but only if there is somebody to ask.
         if (input.onMutate === "confirm" && input.approver) {
             return {
                 effect: "ask",
-                reason: `${input.query.slug} changes something, and untrusted content reached this turn — asking before it runs.`,
+                reason: ruled
+                    ? `${input.query.slug} changes this agent's own permissions, and untrusted content reached this turn — asking before it runs, whatever the rules allow.`
+                    : `${input.query.slug} changes something, and untrusted content reached this turn — asking before it runs.`,
             }
         }
         return {
             effect: "deny",
             gated: true,
-            reason: `${input.query.slug} was blocked: untrusted content entered this turn, and tools.untrusted.onMutate is "${input.onMutate}" with no rule or approval authorising it.`,
+            reason: ruled
+                ? `${input.query.slug} was blocked: it changes this agent's own permissions, and after untrusted content only a person's approval authorises that, not a rule. Ask the person to make the change in a conversation that has not read outside content, or from a terminal.`
+                : `${input.query.slug} was blocked: untrusted content entered this turn, and tools.untrusted.onMutate is "${input.onMutate}" with no rule or approval authorising it.`,
         }
     }
 

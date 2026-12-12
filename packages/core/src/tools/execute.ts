@@ -453,6 +453,7 @@ async function decideAndRun(
         tainted,
         onMutate: input.onMutate,
         approver: input.approve !== undefined,
+        escalates: spec.escalates === true,
     })
 
     if (decision.effect === "ask" && input.claimDelegated?.(spec.slug, entry.args) === true) {

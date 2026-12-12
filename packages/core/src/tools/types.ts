@@ -99,6 +99,13 @@ export interface ToolSpec {
      */
     readonly trustReason?: string
     /**
+     * A call changes what the agent may do: its own tools, rules and settings (`config_set`). In a turn
+     * untrusted content has reached, an allow rule does not authorise it, so it asks the person or is
+     * refused (decision 21.36). A rule is a standing yes to the person's own requests, and the text that
+     * asks to widen the agent's permissions after a web page was read may be the page's.
+     */
+    readonly escalates?: true
+    /**
      * The tool acts as the agent's owner: their mail, their accounts (pilot.15). A turn acting for
      * anyone else (another member asking, a stand-in, a channel sender who is not the owner) gets
      * no such tool, and a call to one is refused with `tool_personal`. Set by the provider: Composio
