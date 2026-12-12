@@ -392,6 +392,19 @@ test("file_read refuses a secret by name, through a symlink, and a process's env
     expect(await read("plain.txt")).toContain("fine")
 })
 
+test("file_read and grep refuse a key `auth` saved, which sits under the sandbox's credentials/ (21.36)", async () => {
+    const dir = tempDir()
+    mkdirSync(join(dir, "credentials"))
+    writeFileSync(join(dir, "credentials", "deepseek.json"), '{"key":"sk-saved"}\n')
+    writeFileSync(join(dir, "notes.json"), '{"key":"fine"}\n')
+    const read = (path: string) => tools(dir).read({ path }, toolContext({ dir }))
+    await expect(read("credentials/deepseek.json")).rejects.toThrow(/saved key/)
+    expect(await read("notes.json")).toContain("fine")
+    const output = await tools(dir).grep({ pattern: "key" }, toolContext({ dir }))
+    expect(output).toContain("notes.json")
+    expect(output).not.toContain("sk-saved")
+})
+
 test("grep never searches a secret file, so a match cannot quote one", async () => {
     const dir = tempDir()
     // Not a dotfile, which the walk skips anyway: `deploy.key` is reached, and must not be read.

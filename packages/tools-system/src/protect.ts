@@ -92,6 +92,12 @@ export function secretReason(absolute: string): string | undefined {
     if (PROTECTED_FILE.test(name)) {
         return `${name} holds secrets — the manifest names environment variables, and their values are not the agent's`
     }
+    // Where `auth` saves model keys and sign-ins: `<sandbox>/credentials/<provider>.json` (decision 21.36).
+    // By shape rather than by sandbox path, because this package does not know where the sandbox is.
+    // ponytail: any `credentials/*.json` is refused, a project's own fixture included; the refusal names it.
+    if (parts[parts.length - 2] === "credentials" && name.toLowerCase().endsWith(".json")) {
+        return `${name} in credentials/ is a saved key or sign-in`
+    }
     if (parts[0] === "proc" && (name === "environ" || name === "cmdline")) {
         return `${absolute} is a process's environment, which holds this runtime's secrets`
     }
