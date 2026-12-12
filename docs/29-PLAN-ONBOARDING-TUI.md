@@ -8,7 +8,7 @@ reasoning. This file sets the order and the bar. Each phase gets one GitHub issu
 | 40 | Provider foundation: catalogue from models.dev, live model listing, local detection, a verify call | built, 2026-12-11; live on every provider but llama-server |
 | 41 | Credentials and `auth`: the machine store, OpenAI and OpenRouter sign-ins, the chatgpt → openai rename, Bedrock API keys | built, 2026-12-11; live sign-ins confirmed |
 | 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) and 42b (web) built 2026-12-11; container runs and the Telegram turn pending |
-| 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | planned |
+| 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | built, 2026-12-12; live embedded, attached and in the image |
 | 44 | The TUI overhaul on Ink 8 | planned |
 | 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | planned; a parallel track |
 
@@ -150,6 +150,28 @@ Built in 42b (decision 21.22):
 - New agents get `mode: ask` plus a read-only allow-list.
 
 **Non-goals.** Approvals from Telegram; sandbox auto-allow (21.16).
+
+Built in 43 (decisions 21.23 to 21.28):
+- Core: `Approver` may answer `{granted, note}`, and the note becomes the refusal the model reads. `unattended` on
+  `Agent.send` drops the approver for that turn; channel, schedule and stand-in turns set it, and delegate, ask, handoff
+  and subagents forward it. A pattern rule never covers a part that redirects or substitutes (`hidesEffect`), and a
+  compound is allowed when every part is covered by some rule.
+- Wire: `note` on `POST …/approvals/:id` (`approval_note_invalid`), `unattended` on `POST …/messages`; the client carries
+  both.
+- CLI: `lib/approval-rules.ts` builds the "don't ask again" rules (`exec(git push:*)`, one per part, none for a part that
+  hides its effect) and checks them against the engine before offering them. `lib/approval-card.ts` is the pure card
+  (options, keys, rows charged by `chatFrame`), `ApprovalCard.tsx` draws it in place of the composer. The transcript
+  queues `approval.requested` ahead of the subagent branch. `AgentSource.answerApproval` and `allowAlways`: embedded
+  through `lib/approvals.ts` and `editManifest`, attached through the host's approvals route and `PATCH /config`. A saved
+  rule is also granted for the rest of the session. Bell and title through `onAttention`. `run --plain` at a terminal
+  asks `[y/N]` on stderr, reading the answer from the REPL's own line iterator; piped, its turns are unattended.
+- `init`: "How careful?" after `system: full`, `--approvals ask|allow`, default `ask`, which writes `mode: ask`, the
+  allow list, and `untrusted.onMutate: confirm`.
+
+Ceilings: an attached `run` opened after a question was raised does not show it (the console's listing is the recovery
+path); a conversation room's turn stays attended; a rule saved attached while a turn holds the agent applies at the next
+reload, and the session grant covers the gap. The floor was not reached live: the model would not emit `rm -rf /`, so it is
+held by the policy suite and by the init test that runs the generated manifest through the engine.
 
 **Acceptance.**
 - Every option works, in both run modes.

@@ -10,11 +10,17 @@
 - `auth openai status` lists the models your ChatGPT plan can use.
 - `GET /v1/providers`, `POST /v1/providers/:id/models` and `/v1/auth/openrouter*` for onboarding from the console. The client gains `providers()`, `providerModels()` and `openrouter*()`.
 - `init` asks for the provider from the full models.dev list (type to filter), how to reach it (sign in, a saved key, a new key, the AWS chain or a profile), then lists the models it serves and checks the one you pick with a short turn. A fallback model, on the same provider or another, is written as `model.main.fallbacks`. Flags: `--provider`, `--auth`, `--profile`, `--credential`, `--fallback-provider`, `--fallback-model`, `--fallback-base-url`, `--fallback-region`.
+- `run` asks before a risky call. A card replaces the composer: Yes, Yes and don't ask again for the command's prefix (saved to `tools.policy.allow` and granted for the rest of the session), No, or No and tell it why (Tab), whose reason reaches the model. Esc is No. It rings the bell and sets the window title, queues several questions, and works embedded and attached; the console can answer a question the terminal is showing. `run --plain` at a terminal asks `[y/N]` on stderr.
+- `init --system full` asks how careful the agent is. The default, "ask before risky commands", writes `mode: ask` with reads, workspace edits and read-only commands (`ls`, `cat`, `git status`, …) allowed, and `untrusted.onMutate: confirm`. `--approvals ask|allow` answers it.
+- `POST /v1/agents/:id/approvals/:approvalId` takes an optional `note`, and `POST …/messages` an optional `unattended`. The client's `approve()` takes the note and `send()` the flag.
 - The console's new-agent form follows the provider you pick: its endpoint, key and model defaults come from the same walk `init` uses, the model field lists what the provider serves, and both models are checked with a short turn before the agent is written. A fallback can be added there too. New routes: `POST /v1/provision/steps`, `/v1/provision/models`, `/v1/provision/verify`; the client gains `provisionSteps()`, `provisionModels()` and `provisionVerify()`.
 
 ### Changed
 
-- `init` names the key after the provider (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
+- Turns from a channel, a schedule or a stand-in never wait for an approval: nobody there could answer, so an `ask` is settled by `tools.policy.onNoApprover` at once instead of holding the turn until it times out. Subagents and handoffs inherit their parent's.
+- A command rule such as `exec(git push:*)` no longer covers a command that redirects output (`>`, except to `/dev/null`) or substitutes one (`$(…)`, backticks); it asks. A bare `exec` rule still covers everything.
+- A compound command is allowed when each part is covered by some allow rule, not only when one rule covers them all: `exec(cd:*)` and `exec(npm test:*)` together allow `cd app && npm test`.
+ (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
 - `POST /v1/agents` accepts any provider in the catalogue, not only the ten presets, and `GET /v1/provision` offers them all.
 - Sign in with ChatGPT is `auth openai`, `options.auth: openai`, `/v1/auth/openai*` and the client's `openai*()` methods. Every `chatgpt` name still works, and an existing `credentials/chatgpt.json` stays where it is.
 

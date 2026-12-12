@@ -50,6 +50,7 @@ and WebSocket surfaces can return:
 | `turn_not_found` | 404 | No turn with that id has ever run for this agent. |
 | `schedule_not_found` | 404 | No schedule with that id for this agent. |
 | `approval_not_found` | 404 | No approval with that id is waiting: answered, abandoned with its turn, or never real. |
+| `approval_note_invalid` | 400 | An approval's `note` was empty or longer than 2,000 characters. Leave it out, or send the reason as text. |
 | `mcp_method_unknown` | 200 (JSON-RPC `-32601`) | The MCP endpoint does not answer that method. |
 | `mcp_version_unsupported` | 400 (JSON-RPC `-32022`) | The request named a protocol version this server does not speak; `data.supported` lists the ones it does. |
 | `mcp_tool_unknown` | 200 (tool result, `isError`) | No tool by that name for this key: it does not exist, its capability is missing, or it needs `delivery.targets.owner`. |
@@ -802,6 +803,9 @@ POST /v1/agents/:id/messages
 Returns `202` with `{ turnId, sessionKey }` immediately, then streams SSE if `stream` is
 true. **The turn is not bound to this connection.** Disconnecting does not cancel it.
 
+`unattended: true` (optional) says nobody is there to answer an approval, so an `ask`
+in this turn is settled by `tools.policy.onNoApprover` at once (see Approvals).
+
 **`sessionKey` in the body is a request; the one in the `202` is the key the turn runs in.** Under
 `sessions.scope: owner` or `peer` (`23-SPEC-SESSIONS.md`) a person's turn lands in their
 conversation (`owner:<participantId>`, `peer:<participantId>`, or its current rotation) whatever key
@@ -937,8 +941,13 @@ content is saved on explicit stop only, never on disconnect.
 
 ```
 GET  /v1/agents/:id/approvals              → { approvals: [...] }, oldest first
-POST /v1/agents/:id/approvals/:approvalId  { granted: true | false } → { approvalId, granted }
+POST /v1/agents/:id/approvals/:approvalId  { granted: true | false, note? } → { approvalId, granted }
 ```
+
+**`note`** (optional, decision 21.27) is a person's reason, sent with a refusal: "No, and
+tell it why". It reaches the model as the call's result (`<slug> was not approved. The person said:
+"…"`), so the next step can act on it instead of guessing. Control characters are stripped. A note on
+a grant is accepted and unused.
 
 A call the policy says to `ask` about, or a mutating call under `tools.untrusted.onMutate:
 "confirm"` in a tainted turn, suspends the turn and emits **`approval.requested`**. Answering with
@@ -982,6 +991,13 @@ a restart would describe a question nobody is still waiting on. A restart abando
 
 A deployment that attached no approver still answers both routes: the listing is empty and every
 POST is a `404`. The agent's own `confirm_without_approver` warning is where that is reported.
+
+**Some turns are unattended, and never ask** (decision 21.23). A turn from a channel, a schedule or a
+stand-in has nobody at the other end who could answer, so it runs without the approver whatever the
+host attached: an `ask` settles at once through `tools.policy.onNoApprover`, instead of holding the
+turn until `limits.turnTimeoutMs`. A subagent, a delegated task and a handoff inherit their parent's
+answer. A client marks its own turn the same way with `unattended: true` on `POST …/messages`; the
+CLI does for `run --plain` on a pipe.
 
 ### MCP
 

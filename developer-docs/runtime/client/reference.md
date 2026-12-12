@@ -847,7 +847,7 @@ Calls [`GET /v1/agents/{id}/approvals`](/docs/reference/http/v1/agents/id/approv
 ### approve
 
 ```ts
-approve(approvalId: string, granted: boolean): Promise<void>
+approve(approvalId: string, granted: boolean, note?: string): Promise<void>
 ```
 
 Answer one. Throws `approval_not_found` when it is no longer waiting.
