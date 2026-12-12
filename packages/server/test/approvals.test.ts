@@ -183,6 +183,46 @@ describe("a blocked call asks, and a POST releases it", () => {
         }
     })
 
+    test("a refusal's note reaches the model as the reason (21.27)", async () => {
+        const h = await asking()
+        try {
+            const turnId = await h.send()
+            const [question] = await h.waitForQuestion()
+            const response = await h.call(
+                "POST",
+                `/v1/agents/assistant/approvals/${question?.approvalId}`,
+                { granted: false, note: "keep it in the shared doc instead" },
+            )
+            expect(response.status).toBe(200)
+            await h.turnRow(turnId)
+            const observation = h.model
+                .prompts()
+                .find((prompt) => prompt.includes("memory_write was not"))
+            expect(observation).toContain('The person said: "keep it in the shared doc instead"')
+        } finally {
+            await h.runtime.stop()
+        }
+    })
+
+    test("an unattended message asks nobody and is refused at once (21.23)", async () => {
+        const h = await asking()
+        try {
+            const response = await h.call("POST", "/v1/agents/assistant/messages", {
+                text: "save a note",
+                unattended: true,
+            })
+            const { turnId } = (await response.json()) as { turnId: string }
+            const row = await h.turnRow(turnId)
+            expect(row.status).toBe("final")
+            expect(h.approvals.size).toBe(0)
+            expect(h.model.prompts().some((p) => p.includes("Nobody is available to ask"))).toBe(
+                true,
+            )
+        } finally {
+            await h.runtime.stop()
+        }
+    })
+
     test("approval.requested reaches the firehose, with the turn it belongs to", async () => {
         // Core emits it, which is why it is here at all: an approver that emitted its own event
         // would make the question visible only to whichever front end implemented it.

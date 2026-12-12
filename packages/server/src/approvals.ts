@@ -35,7 +35,7 @@
  * outlives the harness leaves a process with nothing referencing it), and this is the same shape.
  */
 
-import type { ApprovalRequest } from "@dispach/core"
+import type { ApprovalAnswer, ApprovalRequest, Approver } from "@dispach/core"
 
 /** A question waiting on somebody, as a reader of the listing sees it. */
 export interface PendingApproval {
@@ -61,7 +61,7 @@ export interface ApprovalRegistry {
      * `approve: registry.approver` would otherwise lose `this` and fail at the first question,
      * which is a runtime error in the one code path nobody exercises until somebody needs it.
      */
-    readonly approver: (request: ApprovalRequest) => Promise<boolean>
+    readonly approver: Approver
     /**
      * Oldest first, which is the order a queue should be worked.
      *
@@ -77,7 +77,7 @@ export interface ApprovalRegistry {
      * Answer one. `false` when no such approval is waiting — already answered, abandoned with its
      * turn, or never existed. The caller turns that into the wire's `404`.
      */
-    resolve(approvalId: string, granted: boolean): boolean
+    resolve(approvalId: string, answer: ApprovalAnswer): boolean
     /** How many are waiting. For the readiness/introspection surfaces. */
     readonly size: number
 }
@@ -89,13 +89,13 @@ export function createApprovalRegistry(
 
     interface Entry {
         readonly pending: PendingApproval
-        readonly settle: (granted: boolean) => void
+        readonly settle: (answer: ApprovalAnswer) => void
     }
 
     const waiting = new Map<string, Entry>()
 
-    const approver = (request: ApprovalRequest): Promise<boolean> =>
-        new Promise<boolean>((resolve) => {
+    const approver = (request: ApprovalRequest): Promise<ApprovalAnswer> =>
+        new Promise<ApprovalAnswer>((resolve) => {
             const entry: Entry = {
                 pending: {
                     approvalId: request.approvalId,
@@ -108,11 +108,11 @@ export function createApprovalRegistry(
                     reason: request.reason,
                     requestedAt: now().toISOString(),
                 },
-                settle: (granted) => {
+                settle: (answer) => {
                     // Deleted before resolving, so an approver that is somehow re-entered cannot
                     // see an entry it has already answered.
                     waiting.delete(request.approvalId)
-                    resolve(granted)
+                    resolve(answer)
                 },
             }
             waiting.set(request.approvalId, entry)
@@ -136,10 +136,10 @@ export function createApprovalRegistry(
                 .map((entry) => entry.pending)
                 .filter((entry) => entry.agentId === agentId)
                 .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)),
-        resolve: (approvalId, granted) => {
+        resolve: (approvalId, answer) => {
             const entry = waiting.get(approvalId)
             if (entry === undefined) return false
-            entry.settle(granted)
+            entry.settle(answer)
             return true
         },
         get size() {

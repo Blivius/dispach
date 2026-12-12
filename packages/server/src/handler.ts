@@ -2665,6 +2665,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         ...(input.runtimeNote === undefined ? {} : { turnNote: input.runtimeNote }),
                         ...(input.role === undefined ? {} : { role: input.role }),
                         ...(input.peerAsk === undefined ? {} : { peerAsk: input.peerAsk }),
+                        ...(input.unattended === true ? { unattended: true } : {}),
                         signal: controller.signal,
                     })
                     .then(async (result) => {
@@ -2853,7 +2854,12 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 const reachable = visibleSessions(context.principal, approvals.pending(agent.id))
                 if (
                     !reachable.some((pending) => pending.approvalId === approvalId) ||
-                    !approvals.resolve(approvalId, input.granted)
+                    !approvals.resolve(
+                        approvalId,
+                        input.note === undefined
+                            ? input.granted
+                            : { granted: input.granted, note: input.note },
+                    )
                 ) {
                     return fail(
                         {

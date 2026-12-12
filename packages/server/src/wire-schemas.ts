@@ -194,6 +194,10 @@ export const MessageBody = z.object({
     ),
     deliver: DeliverSchema.optional(),
     from: SenderSchema.optional(),
+    unattended: annotate(
+        z.boolean().optional(),
+        "Nobody at this client can answer an approval: a script, a pipe, a bot. The turn runs with no approver, so a call the policy would ask about falls to `tools.policy.onNoApprover` at once instead of waiting for someone in another client. Channel and schedule turns are always unattended.",
+    ),
     stream: annotate(
         z.boolean().optional(),
         "Stream the turn's events inline as SSE rather than returning a handle.",
@@ -276,6 +280,12 @@ export const ApprovalBody = z.object({
         code: "approval_decision_required",
         hint: 'Send { "granted": true } or { "granted": false }. There is no default: one direction would deny a call over a typo and the other would grant one, and neither is a decision anybody made.',
         description: "Whether the blocked tool call may proceed.",
+    }),
+    note: refuse(z.string().trim().min(1).max(2000).optional(), {
+        code: "approval_note_invalid",
+        hint: 'Send note as non-empty text of at most 2000 characters, or leave it out: { "granted": false, "note": "use the staging database" }.',
+        description:
+            "Why, in the person's words. On a refusal the model reads it as the reason the call did not run, so it can do what was meant instead.",
     }),
 })
 

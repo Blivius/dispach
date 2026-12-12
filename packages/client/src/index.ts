@@ -188,6 +188,12 @@ export interface SendOptions {
      */
     readonly runtimeNote?: string
     /**
+     * Nobody here can answer an approval — a script, a pipe. The turn asks nobody, so a call the
+     * policy would ask about is refused at once (`tools.policy.onNoApprover`) instead of waiting for
+     * someone in another client. Decision 21.23.
+     */
+    readonly unattended?: boolean
+    /**
      * Images sent with this message: PNG, JPEG, GIF or WebP, at most five, 3.75 MB each. A path
      * relative to the agent's directory is preferred; inline base64 must fit the 1 MB body limit.
      * A model without vision refuses with `model_no_vision`.
@@ -398,8 +404,10 @@ export interface AgentClient {
      * settled approval is kept, so there is no state to tell them apart with. Watch
      * `approval.resolved` for `by: "abandoned"` if you need to take a prompt down for the right
      * reason.
+     *
+     * `note` is the person's reason; on a refusal the model reads it in place of "not approved".
      */
-    approve(approvalId: string, granted: boolean): Promise<void>
+    approve(approvalId: string, granted: boolean, note?: string): Promise<void>
     /**
      * Switch this agent off — durably, and out of the host now.
      *
@@ -1621,6 +1629,7 @@ export function createClient(options: ClientOptions): DispachClient {
                             : { runtimeNote: opts.runtimeNote }),
                         ...(opts?.chunks === true ? { chunks: true } : {}),
                         ...(opts?.role === undefined ? {} : { role: opts.role }),
+                        ...(opts?.unattended === true ? { unattended: true } : {}),
                     },
                     ...(opts?.idempotencyKey === undefined
                         ? {}
@@ -1837,12 +1846,12 @@ export function createClient(options: ClientOptions): DispachClient {
                     body: options?.from === undefined ? {} : { from: options.from },
                 }),
 
-            approve: async (approvalId, granted) => {
+            approve: async (approvalId, granted, note) => {
                 await json<unknown>("POST", at(`/approvals/${encodeURIComponent(approvalId)}`), {
                     // Always sent, never defaulted. The server refuses a body without it for the
                     // reason the mechanism exists: one default denies a call over a typo and the
                     // other grants one, and neither is a decision anybody made.
-                    body: { granted },
+                    body: note === undefined ? { granted } : { granted, note },
                 })
             },
 
