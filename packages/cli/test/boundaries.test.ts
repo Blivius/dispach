@@ -8,12 +8,14 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { join, relative, resolve } from "node:path"
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { join, relative, resolve, sep } from "node:path"
 import { BRAND } from "@dispach/core"
 import { DAEMON_ACTIONS } from "#daemon"
 import { COMMANDS } from "#lib/commands"
 import { helpText } from "#lib/help"
+import { sandboxRoot } from "#lib/sandbox"
 import { SESSION_COMMANDS } from "#lib/session-commands"
 import { spawnCapture } from "#lib/spawn"
 import { SKILLS_ACTIONS } from "#skills"
@@ -1108,5 +1110,16 @@ describe("a typed error keeps its code and hint across packages", () => {
             (file) => file.path,
         )
         expect(offenders).toEqual([])
+    })
+})
+
+describe("the suite never reaches the real sandbox", () => {
+    // Only some tests set `<PREFIX>HOME`; the rest resolved `~/<stateDir>`, where an in-process `init` found the
+    // developer's running host by its lease and asked it to adopt a test agent. The preload in `bunfig.toml`
+    // points the whole run at a temp directory, and this goes red if that preload stops loading.
+    test("sandboxRoot() is a temp directory, not ~/<stateDir>", () => {
+        const root = sandboxRoot()
+        expect(root).not.toBe(join(homedir(), BRAND.stateDir))
+        expect(realpathSync(root).startsWith(`${realpathSync(tmpdir())}${sep}`)).toBe(true)
     })
 })

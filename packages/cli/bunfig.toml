@@ -1,0 +1,3 @@
+[test]
+# A sandbox of its own for every run, so no test reaches the real one (test/helpers/isolate.ts).
+preload = ["./test/helpers/isolate.ts"]
