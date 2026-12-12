@@ -25,8 +25,16 @@
  */
 
 import { BRAND, VERSION } from "@dispach/core"
-import { Box, Text, useApp } from "ink"
-import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Box, Text, useApp, useStdin } from "ink"
+import {
+    type ComponentType,
+    useCallback,
+    useEffect,
+    useEffectEvent,
+    useMemo,
+    useRef,
+    useState,
+} from "react"
 import { ApprovalCard } from "#components/ApprovalCard"
 import { BRAND_INDENT, Brandmark } from "#components/Brandmark"
 import { CommandOutput } from "#components/CommandOutput"
@@ -45,7 +53,7 @@ import { useElapsed } from "#hooks/useElapsed"
 import { useKeys } from "#hooks/useKeys"
 import { useTerminalSize } from "#hooks/useTerminalSize"
 import { useTurn } from "#hooks/useTurn"
-import { keyContext, keyToIntent } from "#keymap"
+import { keyContext, keyToIntent, mouseIntent } from "#keymap"
 import { CARD_START, type CardState, cardKey, cardLayout } from "#lib/approval-card"
 import { rulesCover } from "#lib/approval-rules"
 import { askAttention, RELEASE_ATTENTION } from "#lib/attention"
@@ -87,6 +95,7 @@ import {
     wordAt,
 } from "#lib/text-selection"
 import { THEME } from "#lib/theme"
+import type { Intent } from "#lib/types"
 import { wordmark } from "#lib/wordmark"
 import { lastStats, transcriptRows } from "#transcript"
 
@@ -132,7 +141,6 @@ export function App({
     warnings,
     freshSession,
     initial,
-    correctKeys,
     showReasoning,
     quiet,
     onRestart,
@@ -670,9 +678,8 @@ export function App({
     }, [waiting, onAttention, agentName])
 
     useKeys(
-        (input, reported) => {
+        (input, key) => {
             if (asking === undefined) return
-            const key = correctKeys === undefined ? reported : correctKeys(reported, input)
             const next = cardKey(cardState, asking, input, key)
             setCard({ id: asking.approvalId, state: next.state })
             const outcome = next.outcome
@@ -705,17 +712,156 @@ export function App({
         { isActive: asking !== undefined },
     )
 
-    useKeys(
-        (input, reported) => {
-            // Modifiers off the wire where they can be had, before anything reads one.
-            //
-            // Ink folds the super bit into `meta` on its legacy path (`modifier & 10`), so `cmd+←` and
-            // `⌥←` arrive as the same keystroke and both word-move — measured in a real Warp session.
-            // First line of the handler rather than beside `keyToIntent`, because the palette branch below
-            // reads `key.escape` and `key.upArrow` too, and a correction applied after it would be one
-            // that two of the three branches never got.
-            const key = correctKeys === undefined ? reported : correctKeys(reported, input)
+    /**
+     * The view's half of the chat: scroll the transcript, or place, drag and finish a mouse selection.
+     *
+     * One function for both callers. The keyboard reaches it through `keyToIntent` (PgUp, ⌥↑, esc back to
+     * the newest reply); the mouse through stdin's raw `data`, below, because Ink 8 drops mouse reports before
+     * any `useInput` (decision 21.33). Two copies of the selection logic would be two answers to which text a
+     * drag selected.
+     */
+    const moveView = (intent: Extract<Intent, { kind: "scroll" | "pointer" }>): void => {
+        if (intent.kind === "scroll") {
+            // `times` is the wheel: one chunk can carry several notches, and applying one of them makes
+            // a flick of the wheel move a single row. Folded rather than given its own move, so the
+            // clamping at both ends stays in one function.
+            const times = Math.max(1, intent.times ?? 1)
+            setView((current) => {
+                let next = current
+                for (let step = 0; step < times; step += 1) {
+                    next = scroll(next, intent.move, rows.length, frame.transcript)
+                }
+                return next
+            })
+            return
+        }
+        if (intent.kind === "pointer") {
+            // Screen cell to buffer row, through the one function that owns the frame's vertical
+            // arithmetic. `undefined` means the cell was chrome — the header, the composer, the status
+            // line — and a click there clears the selection rather than selecting the nearest row,
+            // because clamping would make clicking the status bar highlight the last reply.
+            const hit = transcriptHit(
+                { column: intent.column, row: intent.row },
+                { brandLines: mark?.lines.length ?? 0, from: window.from, to: window.to },
+            )
+            if (hit === undefined) {
+                // Not the transcript — try the composer. Selecting your own draft with the mouse is
+                // the same gesture and a different target, so it is the same branch rather than a
+                // second handler that would have to re-derive which cell belongs to whom.
+                const offset = composerHit(
+                    { column: intent.column, row: intent.row },
+                    { editor, columns, rows: size.rows, hint: landing },
+                )
+                if (offset === undefined) {
+                    // Genuine chrome. A press clears both selections rather than clamping to whatever
+                    // is nearest, because a click on the status line that highlighted the last reply
+                    // would look deliberate.
+                    if (intent.gesture === "press") {
+                        setSelection(undefined)
+                        setEditor((current) => ({ ...current, anchor: undefined }))
+                    }
+                    return
+                }
+                setSelection(undefined)
+                setEditor((current) =>
+                    intent.gesture === "press" && !intent.shift
+                        ? // A press places the caret and starts a possible selection from it; the
+                          // anchor is set now so the first drag report has something to extend from.
+                          { ...current, cursor: offset, anchor: offset }
+                        : // A drag, or a shift-click, moves the cursor and keeps the anchor — which is
+                          // exactly what `extend` does for a shifted motion, expressed directly
+                          // because there is no motion here, only a destination.
+                          {
+                              ...current,
+                              cursor: offset,
+                              anchor: current.anchor ?? current.cursor,
+                          },
+                )
+                return
+            }
+            if (intent.gesture === "press") {
+                // Shift extends whatever is already there, which is the gesture for correcting a
+                // selection that stopped a word short. Checked before the click count, because a
+                // shift-click is a deliberate second gesture rather than a fast repeat of the first.
+                if (intent.shift && selection !== undefined) {
+                    setSelection(extendSelection(selection, hit))
+                    lastPress.current = undefined
+                    return
+                }
+                const previous = lastPress.current
+                const repeat =
+                    previous !== undefined &&
+                    Date.now() - previous.when <= MULTI_CLICK_MS &&
+                    previous.at.row === hit.row &&
+                    previous.at.column === hit.column
+                // Third click wraps back to one, so a fourth starts a fresh drag rather than doing
+                // nothing — a count that only grew would leave rapid clicking permanently stuck on
+                // "line".
+                const clicks = repeat ? (previous.clicks % 3) + 1 : 1
+                lastPress.current = { at: hit, when: Date.now(), clicks }
+                // One selection at a time. Two visible highlights with one clipboard between them is
+                // a screen that cannot say what ⌘C would copy.
+                setEditor((current) => ({ ...current, anchor: undefined }))
+                setSelection(
+                    clicks === 3
+                        ? lineAt(rows, hit)
+                        : clicks === 2
+                          ? wordAt(rows, hit)
+                          : beginSelection(hit),
+                )
+                return
+            }
+            if (intent.gesture === "drag") {
+                setSelection((current) =>
+                    current === undefined ? undefined : dragSelection(current, hit),
+                )
+                return
+            }
+            // Release. The clipboard is written here and nowhere else, because `cmd+c` cannot reach a
+            // terminal app — the terminal claims it and finds no native selection, mouse tracking
+            // having disabled the one it would have used. Copying on mouse-up is what makes `cmd+v`
+            // work, and a copy that failed says so rather than leaving the previous clipboard in place
+            // looking like the wrong text was selected.
+            // Derived from *this* report rather than from the state in the closure. A release carries
+            // its own final position, and `selection` here is whatever the last render saw — which on
+            // a fast drag-and-release is one motion behind, so copying from it would drop the last few
+            // characters somebody deliberately included.
+            const finished =
+                selection === undefined ? undefined : endSelection(dragSelection(selection, hit))
+            setSelection(finished)
+            const text = selectedText(rows, finished)
+            if (text !== "") {
+                void copyToClipboard(text).then((result) => {
+                    if (!result.copied && result.problem !== "nothing selected") {
+                        note(`could not copy: ${result.problem ?? "unknown"}`)
+                    }
+                })
+            }
+            return
+        }
+    }
 
+    // The mouse, read off stdin itself. Ink 8 consumes every report before `useInput`, and Ink reads stdin
+    // in its `readable` handler, which makes this `data` listener fire inside that read with the raw bytes.
+    // Only while the composer has the screen: a pane or the approval card owns its own surface, and a click
+    // there is not a selection in the transcript. Not routed through the key handler, so a wheel notch no
+    // longer answers the /exit confirmation or disarms ^C, which it only ever did by accident.
+    const { stdin } = useStdin()
+    const mouseOn = pane.kind === "none" && asking === undefined
+    const onMouse = useEffectEvent((chunk: Buffer | string) => {
+        const intent = mouseIntent(typeof chunk === "string" ? chunk : chunk.toString("utf8"))
+        if (intent?.kind === "scroll" || intent?.kind === "pointer") moveView(intent)
+    })
+    useEffect(() => {
+        if (!mouseOn) return
+        stdin.on("data", onMouse)
+        return () => {
+            stdin.off("data", onMouse)
+        }
+    }, [stdin, mouseOn])
+
+    useKeys(
+        (input, key) => {
             // A pending confirmation owns the keyboard for exactly one keystroke. Anything other than a
             // yes is a no — including a stray arrow, because the safe answer to an unclear one is to stay.
             if (confirming) {
@@ -788,124 +934,8 @@ export function App({
                 setArmed(true)
                 return
             }
-            if (intent.kind === "scroll") {
-                // `times` is the wheel: one chunk can carry several notches, and applying one of them makes
-                // a flick of the wheel move a single row. Folded rather than given its own move, so the
-                // clamping at both ends stays in one function.
-                const times = Math.max(1, intent.times ?? 1)
-                setView((current) => {
-                    let next = current
-                    for (let step = 0; step < times; step += 1) {
-                        next = scroll(next, intent.move, rows.length, frame.transcript)
-                    }
-                    return next
-                })
-                return
-            }
-            if (intent.kind === "pointer") {
-                // Screen cell to buffer row, through the one function that owns the frame's vertical
-                // arithmetic. `undefined` means the cell was chrome — the header, the composer, the status
-                // line — and a click there clears the selection rather than selecting the nearest row,
-                // because clamping would make clicking the status bar highlight the last reply.
-                const hit = transcriptHit(
-                    { column: intent.column, row: intent.row },
-                    { brandLines: mark?.lines.length ?? 0, from: window.from, to: window.to },
-                )
-                if (hit === undefined) {
-                    // Not the transcript — try the composer. Selecting your own draft with the mouse is
-                    // the same gesture and a different target, so it is the same branch rather than a
-                    // second handler that would have to re-derive which cell belongs to whom.
-                    const offset = composerHit(
-                        { column: intent.column, row: intent.row },
-                        { editor, columns, rows: size.rows, hint: landing },
-                    )
-                    if (offset === undefined) {
-                        // Genuine chrome. A press clears both selections rather than clamping to whatever
-                        // is nearest, because a click on the status line that highlighted the last reply
-                        // would look deliberate.
-                        if (intent.gesture === "press") {
-                            setSelection(undefined)
-                            setEditor((current) => ({ ...current, anchor: undefined }))
-                        }
-                        return
-                    }
-                    setSelection(undefined)
-                    setEditor((current) =>
-                        intent.gesture === "press" && !intent.shift
-                            ? // A press places the caret and starts a possible selection from it; the
-                              // anchor is set now so the first drag report has something to extend from.
-                              { ...current, cursor: offset, anchor: offset }
-                            : // A drag, or a shift-click, moves the cursor and keeps the anchor — which is
-                              // exactly what `extend` does for a shifted motion, expressed directly
-                              // because there is no motion here, only a destination.
-                              {
-                                  ...current,
-                                  cursor: offset,
-                                  anchor: current.anchor ?? current.cursor,
-                              },
-                    )
-                    return
-                }
-                if (intent.gesture === "press") {
-                    // Shift extends whatever is already there, which is the gesture for correcting a
-                    // selection that stopped a word short. Checked before the click count, because a
-                    // shift-click is a deliberate second gesture rather than a fast repeat of the first.
-                    if (intent.shift && selection !== undefined) {
-                        setSelection(extendSelection(selection, hit))
-                        lastPress.current = undefined
-                        return
-                    }
-                    const previous = lastPress.current
-                    const repeat =
-                        previous !== undefined &&
-                        Date.now() - previous.when <= MULTI_CLICK_MS &&
-                        previous.at.row === hit.row &&
-                        previous.at.column === hit.column
-                    // Third click wraps back to one, so a fourth starts a fresh drag rather than doing
-                    // nothing — a count that only grew would leave rapid clicking permanently stuck on
-                    // "line".
-                    const clicks = repeat ? (previous.clicks % 3) + 1 : 1
-                    lastPress.current = { at: hit, when: Date.now(), clicks }
-                    // One selection at a time. Two visible highlights with one clipboard between them is
-                    // a screen that cannot say what ⌘C would copy.
-                    setEditor((current) => ({ ...current, anchor: undefined }))
-                    setSelection(
-                        clicks === 3
-                            ? lineAt(rows, hit)
-                            : clicks === 2
-                              ? wordAt(rows, hit)
-                              : beginSelection(hit),
-                    )
-                    return
-                }
-                if (intent.gesture === "drag") {
-                    setSelection((current) =>
-                        current === undefined ? undefined : dragSelection(current, hit),
-                    )
-                    return
-                }
-                // Release. The clipboard is written here and nowhere else, because `cmd+c` cannot reach a
-                // terminal app — the terminal claims it and finds no native selection, mouse tracking
-                // having disabled the one it would have used. Copying on mouse-up is what makes `cmd+v`
-                // work, and a copy that failed says so rather than leaving the previous clipboard in place
-                // looking like the wrong text was selected.
-                // Derived from *this* report rather than from the state in the closure. A release carries
-                // its own final position, and `selection` here is whatever the last render saw — which on
-                // a fast drag-and-release is one motion behind, so copying from it would drop the last few
-                // characters somebody deliberately included.
-                const finished =
-                    selection === undefined
-                        ? undefined
-                        : endSelection(dragSelection(selection, hit))
-                setSelection(finished)
-                const text = selectedText(rows, finished)
-                if (text !== "") {
-                    void copyToClipboard(text).then((result) => {
-                        if (!result.copied && result.problem !== "nothing selected") {
-                            note(`could not copy: ${result.problem ?? "unknown"}`)
-                        }
-                    })
-                }
+            if (intent.kind === "scroll" || intent.kind === "pointer") {
+                moveView(intent)
                 return
             }
             if (intent.kind === "copySelection" || intent.kind === "cutSelection") {
@@ -993,8 +1023,7 @@ export function App({
             if (palette !== undefined) setPaletteIndex(0)
             setEditor((current) => applyIntent(current, intent))
         },
-        // The one handler that decodes the mouse: the wheel scrolls and a drag selects.
-        { isActive: pane.kind === "none" && asking === undefined, mouse: true },
+        { isActive: pane.kind === "none" && asking === undefined },
     )
 
     if (pane.kind === "config") {

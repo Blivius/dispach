@@ -13,7 +13,6 @@ import type { TextSelection } from "#lib/text-selection"
 import type {
     EditorState,
     EnvFacts,
-    KeyState,
     LiveTurn,
     RenderMode,
     TranscriptRow,
@@ -387,14 +386,6 @@ export interface AppProps {
     readonly model: string
     /** Notes printed once above the conversation: version, session, store, any reaped turn. */
     readonly initial: TranscriptState
-    /**
-     * The key Ink reported, with its modifiers read off the raw bytes.
-     *
-     * Injected because the tap it reads from has to be registered *before* `render`, which a component
-     * cannot do for itself. Optional, and the default is identity: a frame test mounts this component with
-     * no stdin to tap, and a missing correction has to mean "trust Ink" rather than "crash".
-     */
-    readonly correctKeys?: (key: KeyState, input: string) => KeyState
     readonly showReasoning: boolean
     readonly quiet: boolean
     /**

@@ -254,21 +254,17 @@ export interface KeyState {
     /**
      * Cmd on macOS, Win elsewhere — and **only ever true under the kitty keyboard protocol**.
      *
-     * No legacy escape sequence can express it. Worse, Ink's legacy path folds it into `meta`
-     * (`key.meta = key.meta || !!(modifier & 10)`, where bit 8 is super and bit 2 is alt), so without
-     * the protocol `cmd+←` is indistinguishable from `⌥←` and silently word-moves. Negotiating the
-     * protocol is what separates them; `mode: "auto"` means this is simply `false` where it cannot be
-     * known, which is the honest value rather than a guess.
+     * No legacy escape sequence can express it: without the protocol a terminal sends `⌥←` for `cmd+←`
+     * or nothing at all. Ink 8 reads bit 8 off `CSI 1;9D` itself (Ink 7 folded it into `meta`, decision
+     * 21.32), so this is `false` wherever the terminal did not say, which is the honest value.
      */
     readonly super: boolean
     /**
      * Press, repeat, or release — and `release` must be dropped before anything acts on the key.
      *
-     * `reportEventTypes` is what makes an arrow-with-modifier parse through Ink's kitty branch rather
-     * than its legacy one, which is the only way `super` survives on an arrow key. The cost is that
-     * Ink passes the event type straight through (`use-input.js:63`) and filters nothing, so every
-     * enhanced key would otherwise fire twice: once down, once up. Optional because a terminal that
-     * never negotiated the protocol reports no event type at all.
+     * We no longer ask for event types (decision 21.32), but a terminal can send them anyway and Ink
+     * passes the field through unfiltered, so a release would act a second time. `hooks/useKeys` drops it
+     * for every surface. Optional because most terminals never send one.
      */
     readonly eventType?: "press" | "repeat" | "release"
 }

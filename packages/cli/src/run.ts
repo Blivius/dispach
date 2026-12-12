@@ -95,7 +95,6 @@ import {
     type SourceSession,
 } from "#lib/source"
 import type { CatalogueEntry } from "#lib/source-cache"
-import { openTap } from "#lib/stdin-tap"
 import type { RenderMode } from "#lib/types"
 import { type InstallOutcome, skillsCommand } from "#skills"
 import { fallbackNote, type PriorMessage, seed, seedHistory } from "#transcript"
@@ -1028,19 +1027,10 @@ async function runRich(wired: Wired): Promise<RunOutcome> {
     // The buffer is discarded on the way out and never joins the scrollback, which is the whole point and
     // also the cost: the conversation is gone from the screen the moment the session ends. That is what
     // the pointer line below exists for, and what makes `^C` take two presses.
-    // Before `render`, which is the whole point: two listeners on one `data` event both receive the
-    // chunk, ordering is registration order, and this one has to have parsed a sequence before Ink's
-    // handler fires for it. `lib/csi.ts` says what it is for — Ink merges the super bit into `meta`, so
-    // without this `cmd+←` is `⌥←`.
-    const tap = openTap()
-    onExit(() => {
-        tap.close()
-    })
-
     markAltScreen()
-    // Tracking with the buffer swap, and only here: the chat is the one surface whose keymap claims every
-    // mouse report, and a surface that asked for them without claiming them would have Ink type them into
-    // it as text. `markMouse` is what teaches every exit route to switch it off again — including a crash,
+    // Tracking with the buffer swap, and only here: the chat is the one surface that reads the reports
+    // (off stdin itself, because Ink 8 drops them before `useInput`), and asking for them anywhere else
+    // would only take the terminal's own selection away. `markMouse` is what teaches every exit route to switch it off again — including a crash,
     // because leaving it on hands the shell a terminal that reports clicks into its prompt.
     markMouse()
     process.stdout.write(`${ENTER_ALT_SCREEN}${ENABLE_MOUSE}`)
@@ -1092,7 +1082,6 @@ async function runRich(wired: Wired): Promise<RunOutcome> {
             // columns, rows 6 and 8 of a fresh session. The plain path keeps it, because there is no
             // header there and it is the only place the version appears.
             initial: seedHistory(seed(wired.banner.slice(1)), wired.prior),
-            correctKeys: tap.correct,
             showReasoning: wired.showReasoning,
             quiet: wired.quiet,
             // So a slash command runs against *this* agent: without it a child would resolve whichever
