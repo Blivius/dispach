@@ -394,6 +394,17 @@ describe("every host that loads plugins names the plugin root", () => {
         expect(offenders).toEqual([])
     })
 
+    test("each runtime host reads the keys `auth` saved, or a wizard-made agent will not load", () => {
+        // `sessions` and `tools` built their runtime without `credentials`, so every agent whose key
+        // the wizard saved failed both with `model_credential_missing` while `run` and `validate` were
+        // fine — the plugin-root shape above, with the field `credentials` (21.36).
+        const offenders = HOSTS.filter(
+            (file) =>
+                file.text.includes("Runtime.create({") && !/\bsavedKeySource\(/.test(file.text),
+        ).map((file) => file.path)
+        expect(offenders).toEqual([])
+    })
+
     test("and only lib/sandbox.ts derives it", () => {
         const offenders = FILES.filter(
             (file) =>
