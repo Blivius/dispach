@@ -1167,6 +1167,48 @@ describe("App, scrolling the conversation", () => {
     })
 })
 
+describe("App, the mouse", () => {
+    // The end of the pipeline for decision 21.33: Ink 8 drops every mouse report before `useInput`, so the
+    // chat reads them off stdin's `data` itself. Fed as the raw bytes a terminal writes, through the same
+    // fake stdin the keys go through, so a listener that is never attached fails here and nowhere else.
+    const WHEEL_UP = "\u001B[<64;10;5M"
+    const WHEEL_DOWN = "\u001B[<65;10;5M"
+
+    test("the wheel scrolls the conversation, and back down re-follows it", async () => {
+        const harness = mount(h(App, { ...stubAppProps(), initial: longHistory(60) }), {
+            columns: 100,
+            rows: 20,
+        })
+        await harness.press(WHEEL_UP, WHEEL_UP)
+        const parked = harness.frame()
+        await harness.press(WHEEL_DOWN, WHEEL_DOWN)
+        const back = harness.frame()
+        harness.unmount()
+        expect(parked.text).not.toContain("message number 59")
+        expect(parked.text).toContain("rows below")
+        expect(back.text).toContain("message number 59")
+    })
+
+    test("a click, a drag and the wheel never type into the message", async () => {
+        const harness = mount(h(App, { ...stubAppProps(), initial: longHistory(60) }), {
+            columns: 100,
+            rows: 20,
+        })
+        await harness.press(
+            "ab",
+            "\u001B[<0;10;5M",
+            "\u001B[<32;12;5M",
+            "\u001B[<0;12;5m",
+            WHEEL_UP,
+            "c",
+        )
+        const frame = harness.frame()
+        harness.unmount()
+        expect(frame.text).toContain("abc")
+        expect(frame.text).not.toContain("[<")
+    })
+})
+
 describe("SessionPicker", () => {
     const NOW = Date.parse("2026-08-18T12:00:00Z")
     const SESSIONS = [

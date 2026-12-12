@@ -6,9 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import type { AnyEvent } from "@dispach/core"
 import { createElement as h } from "react"
-import { App } from "#components/App"
 import { ApprovalCard } from "#components/ApprovalCard"
 import {
     type ApprovalView,
@@ -19,9 +17,9 @@ import {
     cardLayout,
     cardOptions,
 } from "#lib/approval-card"
-import type { AppProps } from "#lib/schema"
 import type { KeyState } from "#lib/types"
-import { KEY, mount, overflowing, renderFrame } from "../helpers/frame.tsx"
+import { chat } from "../helpers/chat.tsx"
+import { KEY, overflowing, renderFrame } from "../helpers/frame.tsx"
 
 const NONE: KeyState = {
     upArrow: false,
@@ -180,102 +178,6 @@ describe("the card on screen", () => {
 const SETTLE_MS = 30
 
 describe("the card in the chat (Phase 43)", () => {
-    function chat() {
-        let emit: (event: AnyEvent) => void = () => {}
-        const answers: string[] = []
-        const saved: string[][] = []
-        const attention: string[] = []
-        const filter = { push: (text: string) => text, endStep: () => "", end: () => "" }
-        const source: AppProps["source"] = {
-            kind: "embedded",
-            agentId: "milo",
-            describe: () => ({
-                agentId: "milo",
-                name: "milo",
-                model: "m",
-                dialect: "nlt",
-                window: 32_768,
-                catalogueTokens: 120,
-                thinking: "none",
-                warnings: [],
-            }),
-            subscribe: (handler) => {
-                emit = handler
-                return () => {}
-            },
-            send: async () => ({
-                text: "",
-                reason: "final" as const,
-                steps: 1,
-                durationMs: 1,
-                tokens: { prompt: 0, output: 0 },
-            }),
-            streamFilter: () => filter as unknown as ReturnType<AppProps["source"]["streamFilter"]>,
-            history: async () => [],
-            sessions: async () => [],
-            clearSession: async () => {},
-            ownConversation: async () => undefined,
-            answerApproval: async (approvalId, answer) => {
-                answers.push(`${approvalId}:${JSON.stringify(answer)}`)
-                return true
-            },
-            allowAlways: async (rules) => {
-                saved.push([...rules])
-                return `saved to agent.yaml: ${rules.join(", ")}`
-            },
-            resolveSessionKey: async (key: string) => key,
-            rotateSession: async () => undefined,
-            tools: async () => ({ dialect: "nlt", catalogueTokens: 120, tools: [] }),
-            context: async () => {
-                throw new Error("unused")
-            },
-            close: async () => {},
-        }
-        const app = mount(
-            h(App, {
-                source,
-                sessionKey: "local:abc",
-                model: "m",
-                agentName: "milo",
-                initial: {
-                    items: [],
-                    live: undefined,
-                    status: "idle",
-                    nextId: 1,
-                    turnFrom: undefined,
-                },
-                showReasoning: false,
-                quiet: true,
-                onAttention: (bytes: string) => attention.push(bytes),
-            }),
-            { columns: 80, rows: 30 },
-        )
-        const event = <K extends AnyEvent["type"]>(
-            type: K,
-            data: Extract<AnyEvent, { type: K }>["data"],
-        ) =>
-            emit({
-                v: 1,
-                ts: "2026-12-12T00:00:00.000Z",
-                runtimeId: "t",
-                sessionKey: "local:abc",
-                type,
-                data,
-            } as AnyEvent)
-        const ask = (approvalId: string, match: string) =>
-            event("approval.requested", {
-                approvalId,
-                slug: "exec",
-                callId: approvalId,
-                match,
-                mutating: true,
-                reason: "No rule matched exec, so it needs an answer from a person.",
-            })
-        const resolve = (approvalId: string, granted: boolean) =>
-            event("approval.resolved", { approvalId, slug: "exec", granted, by: "approver" })
-        return { app, ask, resolve, answers, saved, attention }
-    }
-
     test("replaces the composer, answers on a key, and rings once", async () => {
         const { app, ask, resolve, answers, attention } = chat()
         await app.settle(SETTLE_MS)

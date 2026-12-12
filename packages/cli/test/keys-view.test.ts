@@ -72,10 +72,16 @@ describe("flagsOf names what Ink set, and says so when it set nothing", () => {
 })
 
 describe("the protocol verdict claims only what a keystroke proved", () => {
-    test("super proves it; so does an event type; a bare modifier does not", () => {
-        expect(provesProtocol({ ...NO_KEYS, super: true })).toBe(true)
-        expect(provesProtocol({ ...NO_KEYS, eventType: "press" })).toBe(true)
-        expect(provesProtocol({ ...NO_KEYS, meta: true })).toBe(false)
+    test("super proves it; so does a CSI u in the bytes; a bare modifier or a reply does not", () => {
+        expect(provesProtocol({ bytes: "\u001B[1;9D", key: { ...NO_KEYS, super: true } })).toBe(
+            true,
+        )
+        expect(provesProtocol({ bytes: "\u001B[114;3u", key: { ...NO_KEYS, meta: true } })).toBe(
+            true,
+        )
+        expect(provesProtocol({ bytes: "\u001Br", key: { ...NO_KEYS, meta: true } })).toBe(false)
+        // The terminal's answer to the query is `CSI ? flags u`: evidence of support, not of a key under it.
+        expect(provesProtocol({ bytes: "\u001B[?1u", key: { ...NO_KEYS } })).toBe(false)
     })
 
     test("asked but unproven says so, rather than reporting success", () => {
