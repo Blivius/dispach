@@ -61,6 +61,13 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   an iterator by hand and `readLine` shares it. In the Ink chat, a frame can show the approval card before the
   passive effect that attaches its `useInput` has run, so a test that presses a key after `settle(0)` presses
   it into nothing — `approvalcard.test.tsx` settles 30 ms, and the bell assertion was the first to show it.
+- **Every surface reads keys through `hooks/useKeys`, never Ink's `useInput`.** The kitty protocol's
+  `reportEventTypes` is negotiated for every surface and Ink passes the release through, but only the chat's
+  keymap dropped it: the wizard, the pickers, the settings editor and the approval card moved two
+  rows per arrow and typed each letter twice in kitty, Ghostty and WezTerm, and never in Terminal.app, which
+  is why it read as "weird" rather than as a bug. A mouse report is dropped there too, because the chat turns
+  tracking on and every pane above the composer then received clicks as text. `use-keys.test.tsx` refuses a
+  direct `useInput` in any component but `KeyProbe`, which shows releases on purpose.
 - **A log follower is polled, follows both streams, and must notice a file getting *shorter*.**
   `--truncate` empties a service log **in place** — launchd holds the descriptor, so deleting it leaves
   output flowing into a deleted inode — and an offset carried across that means never printing another

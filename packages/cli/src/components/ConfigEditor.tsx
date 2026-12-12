@@ -24,10 +24,11 @@
  * secret changes a row without touching the manifest at all.
  */
 
-import { Box, Text, useInput } from "ink"
+import { Box, Text } from "ink"
 import { useState } from "react"
 import { TextField } from "#components/TextField"
 import { applyIntent } from "#editor"
+import { useKeys } from "#hooks/useKeys"
 import { useTerminalSize } from "#hooks/useTerminalSize"
 import { keyToWizardIntent } from "#keymap"
 import {
@@ -97,7 +98,7 @@ export function ConfigEditor({
     const [changed, setChanged] = useState(false)
     const row = current(state)
 
-    useInput(
+    useKeys(
         (input, key) => {
             if (state.busy) return
 

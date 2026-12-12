@@ -25,7 +25,7 @@
  */
 
 import { BRAND, VERSION } from "@dispach/core"
-import { Box, Text, useApp, useInput } from "ink"
+import { Box, Text, useApp } from "ink"
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ApprovalCard } from "#components/ApprovalCard"
 import { BRAND_INDENT, Brandmark } from "#components/Brandmark"
@@ -42,6 +42,7 @@ import { StatusBar } from "#components/StatusBar"
 import { Transcript } from "#components/Transcript"
 import { applyIntent, EMPTY_EDITOR, selectionRange, submit } from "#editor"
 import { useElapsed } from "#hooks/useElapsed"
+import { useKeys } from "#hooks/useKeys"
 import { useTerminalSize } from "#hooks/useTerminalSize"
 import { useTurn } from "#hooks/useTurn"
 import { keyContext, keyToIntent } from "#keymap"
@@ -614,7 +615,7 @@ export function App({
     )
 
     // ── the pane has the keyboard while it is open ────────────────────────────────────────
-    useInput(
+    useKeys(
         (input, key) => {
             if (pane.kind !== "output") return
             if (key.escape || input === "q") {
@@ -668,7 +669,7 @@ export function App({
         return () => onAttention(RELEASE_ATTENTION)
     }, [waiting, onAttention, agentName])
 
-    useInput(
+    useKeys(
         (input, reported) => {
             if (asking === undefined) return
             const key = correctKeys === undefined ? reported : correctKeys(reported, input)
@@ -704,7 +705,7 @@ export function App({
         { isActive: asking !== undefined },
     )
 
-    useInput(
+    useKeys(
         (input, reported) => {
             // Modifiers off the wire where they can be had, before anything reads one.
             //
@@ -992,7 +993,8 @@ export function App({
             if (palette !== undefined) setPaletteIndex(0)
             setEditor((current) => applyIntent(current, intent))
         },
-        { isActive: pane.kind === "none" && asking === undefined },
+        // The one handler that decodes the mouse: the wheel scrolls and a drag selects.
+        { isActive: pane.kind === "none" && asking === undefined, mouse: true },
     )
 
     if (pane.kind === "config") {

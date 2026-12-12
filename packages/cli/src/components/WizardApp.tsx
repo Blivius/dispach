@@ -8,7 +8,7 @@
  */
 
 import { BRAND } from "@dispach/core"
-import { Box, Text, useApp, useInput } from "ink"
+import { Box, Text, useApp } from "ink"
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import { fetchCatalogue } from "#browse"
 import { Banner } from "#components/Banner"
@@ -21,6 +21,7 @@ import { SummaryCard } from "#components/SummaryCard"
 import { TextField } from "#components/TextField"
 import { WizardFrame } from "#components/WizardFrame"
 import { applyIntent, EMPTY_EDITOR } from "#editor"
+import { useKeys } from "#hooks/useKeys"
 import { useTerminalSize } from "#hooks/useTerminalSize"
 import { keyToCheckIntent, keyToWizardIntent, type WizardKeyIntent } from "#keymap"
 import { type BrowseRow, chosenEntries, selectableOf } from "#lib/browse"
@@ -405,7 +406,7 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
         if (state.phase === "aborted") finish(undefined)
     }, [state, finish, catalogue])
 
-    useInput((input, key) => {
+    useKeys((input, key) => {
         if (live.kind !== "idle") {
             const intent = keyToWizardIntent(input, key, {
                 select: live.kind !== "signin" || live.asking === undefined,
