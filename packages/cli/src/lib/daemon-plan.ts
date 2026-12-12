@@ -281,21 +281,27 @@ export function summariseStatus(agentId: string, facts: ServiceFacts): StatusRep
     const verdict = decide(facts)
     const rows: Row[] = []
 
+    // The uptime comes off the lease, so it belongs to the lease's process: the service's when the two are one.
+    const sameProcess = facts.leasePid === undefined || facts.leasePid === facts.pid
     if (facts.pid !== undefined) {
         rows.push({
             label: "state",
             value: `running · pid ${facts.pid}`,
-            ...(facts.uptimeMs === undefined ? {} : { note: `up ${duration(facts.uptimeMs)}` }),
+            ...(facts.uptimeMs === undefined || !sameProcess
+                ? {}
+                : { note: `up ${duration(facts.uptimeMs)}` }),
         })
-    } else if (facts.leasePid !== undefined) {
-        // launchd knows nothing, but something holds the lease — a `serve` in a terminal, or a
-        // container's own entrypoint. Worth saying plainly: "not installed" alone would read as
-        // "nothing is running", which is the opposite of the truth and is exactly the confusion slot
-        // 2 was fixed for. "In a terminal" was the first wording and was wrong in every container.
+    }
+    // launchd knows nothing, or knows a different process: a `serve` in a terminal, a container's own entrypoint,
+    // or a second `serve --store` beside an installed service. Said as its own row, because "not installed" alone
+    // reads as "nothing is running", and a service row alone named the service's pid and hid the process this
+    // store's lease names, which is the one `status --store` was asked about. "In a terminal" was the first
+    // wording and was wrong in every container.
+    if (facts.leasePid !== undefined && !sameProcess) {
         rows.push({
             label: "state",
             value: `running · pid ${facts.leasePid}`,
-            note: "a serve process, not an installed service",
+            note: `a serve process, not an installed service${facts.uptimeMs === undefined ? "" : ` · up ${duration(facts.uptimeMs)}`}`,
         })
     }
     // No `else`. With nothing running the headline already carries the state, and repeating it as

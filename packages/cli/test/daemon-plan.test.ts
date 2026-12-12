@@ -223,6 +223,43 @@ describe("status verdicts", () => {
         expect(report.rows[0]?.note).toContain("not an installed service")
     })
 
+    /**
+     * An installed service and a second `serve` holding this store's lease are two processes. The service row
+     * alone named the service's pid and hid the one the lease names; and the uptime is read off the lease, so it
+     * belongs on the lease's row and never on the service's.
+     */
+    test("a serve beside a different service pid gets its own row, and the uptime is the lease's", () => {
+        const report = summariseStatus("milo", {
+            installed: true,
+            disabled: false,
+            pid: 100,
+            runs: 1,
+            leasePid: 200,
+            leaseMode: "daemon",
+            uptimeMs: 5000,
+        })
+        const states = report.rows.filter((row) => row.label === "state")
+        expect(states.map((row) => row.value)).toEqual(["running · pid 100", "running · pid 200"])
+        expect(states[0]?.note).toBeUndefined()
+        expect(states[1]?.note).toContain("not an installed service")
+        expect(states[1]?.note).toContain("up 5s")
+    })
+
+    test("a lease held by the service itself is one row, uptime on it", () => {
+        const report = summariseStatus("milo", {
+            installed: true,
+            disabled: false,
+            pid: 100,
+            runs: 1,
+            leasePid: 100,
+            leaseMode: "daemon",
+            uptimeMs: 5000,
+        })
+        const states = report.rows.filter((row) => row.label === "state")
+        expect(states.map((row) => row.value)).toEqual(["running · pid 100"])
+        expect(states[0]?.note).toBe("up 5s")
+    })
+
     test("nothing anywhere is absent, and absent is not healthy", () => {
         const report = summariseStatus("milo", { installed: false, disabled: false })
         expect(report.verdict).toBe("absent")
