@@ -1,0 +1,439 @@
+//! The settings file, and what it decides for any path.
+//!
+//! Reads are allowed everywhere except under `denyRead`; `read` re-opens a region inside one.
+//! Writes are refused everywhere except under `write`; `denyWrite` closes a region inside one.
+//! Between a path's allow and deny entries the **deepest one wins**, the same rule for reads and
+//! writes, so `write: [~/x]` with `denyWrite: [~/x/y]` and the reverse both say what they mean.
+//! (srt lets `denyWrite` win at any depth; the difference shows only when an allow sits inside a deny.)
+//! A deny entry may be a glob (`*`, `?`, `**`), and a glob deny always wins over a literal allow.
+
+use serde::Deserialize;
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Settings {
+    #[serde(default)]
+    pub read: Vec<String>,
+    #[serde(default)]
+    pub deny_read: Vec<String>,
+    #[serde(default)]
+    pub write: Vec<String>,
+    #[serde(default)]
+    pub deny_write: Vec<String>,
+    /// Lets a command write `.git/config` inside the writable roots (`git init`, `git clone` and
+    /// `git remote add` need it). The hooks directory and the shell's startup files stay closed.
+    #[serde(default)]
+    pub allow_git_config: bool,
+    #[serde(default)]
+    pub network: Network,
+}
+
+/// `none` (the default) or `any`. A domain allowlist is the next step of phase 45.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Network {
+    #[default]
+    None,
+    Any,
+}
+
+/// A deny glob, as a regex over canonical paths, and the literal directory it starts from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Glob {
+    pub regex: String,
+    pub base: PathBuf,
+}
+
+/// The settings with every path made absolute and canonical, ready to become a profile.
+#[derive(Debug)]
+pub struct Rules {
+    pub read: Vec<PathBuf>,
+    pub deny_read: Vec<PathBuf>,
+    pub deny_read_globs: Vec<Glob>,
+    pub write: Vec<PathBuf>,
+    pub deny_write: Vec<PathBuf>,
+    pub deny_write_globs: Vec<Glob>,
+    /// Paths that may be written inside but never renamed, deleted or created: `.git` itself.
+    pub pinned_globs: Vec<Glob>,
+    pub network: Network,
+}
+
+/// Files a command must never write inside a writable root, because something outside the
+/// sandbox runs them later: git's hooks and config, and the shell's startup files.
+const NEVER_WRITTEN: &[&str] = &[
+    "**/.git/hooks",
+    "**/.gitconfig",
+    "**/.bashrc",
+    "**/.bash_profile",
+    "**/.bash_login",
+    "**/.profile",
+    "**/.zshrc",
+    "**/.zshenv",
+    "**/.zprofile",
+    "**/.zlogin",
+];
+
+/// What `allowGitConfig` opens: the files that tell git which configuration, and so which hooks, to use.
+const GIT_REDIRECTS: &[&str] = &[
+    "**/.git/config*",
+    "**/.git/commondir",
+    "**/.git/worktrees/*/config*",
+    "**/.git/worktrees/*/commondir",
+];
+
+pub fn parse(text: &str) -> Result<Settings, String> {
+    serde_json::from_str(text).map_err(|e| e.to_string())
+}
+
+impl Settings {
+    pub fn resolve(&self, home: &Path, cwd: &Path) -> Result<Rules, String> {
+        let literals = |name: &str, list: &[String]| -> Result<Vec<PathBuf>, String> {
+            list.iter()
+                .map(|raw| match entry(raw, home, cwd)? {
+                    Entry::Path(path) => Ok(path),
+                    Entry::Glob(_) => Err(format!(
+                        "{name} entry {raw:?} is a glob; only denyRead and denyWrite take globs"
+                    )),
+                })
+                .collect()
+        };
+        let split = |list: &[String]| -> Result<(Vec<PathBuf>, Vec<Glob>), String> {
+            let mut paths = Vec::new();
+            let mut globs = Vec::new();
+            for raw in list {
+                match entry(raw, home, cwd)? {
+                    Entry::Path(path) => paths.push(path),
+                    Entry::Glob(glob) => globs.push(glob),
+                }
+            }
+            Ok((paths, globs))
+        };
+        let write = literals("write", &self.write)?;
+        let (deny_read, deny_read_globs) = split(&self.deny_read)?;
+        let (deny_write, mut deny_write_globs) = split(&self.deny_write)?;
+        let mut pinned_globs = Vec::new();
+        for root in &write {
+            for name in NEVER_WRITTEN {
+                deny_write_globs.push(glob(root, name));
+            }
+            if !self.allow_git_config {
+                // Each of these points git at another configuration, and a configuration can
+                // point at any hooks. `.git` itself is pinned, or `mv .git g2` and a one-line
+                // `.git` file (`gitdir: g2`) hand the host's git a hooks folder nothing protects.
+                for name in GIT_REDIRECTS {
+                    deny_write_globs.push(glob(root, name));
+                }
+                pinned_globs.push(exact(root, "**/.git"));
+            }
+        }
+        Ok(Rules {
+            read: literals("read", &self.read)?,
+            deny_read,
+            deny_read_globs,
+            write,
+            deny_write,
+            deny_write_globs,
+            pinned_globs,
+            network: self.network,
+        })
+    }
+}
+
+/// One boundary where a decision can change, with the decision in force from it downwards.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Boundary {
+    pub path: PathBuf,
+    pub readable: bool,
+    pub writable: bool,
+}
+
+impl Rules {
+    /// A write root reads too: a command that cannot read back what it wrote cannot work there.
+    pub fn readable(&self, path: &Path) -> bool {
+        let allow: Vec<PathBuf> = self.read.iter().chain(&self.write).cloned().collect();
+        deepest(path, &allow, &self.deny_read, true)
+    }
+
+    pub fn writable(&self, path: &Path) -> bool {
+        deepest(path, &self.write, &self.deny_write, false)
+    }
+
+    /// Every literal entry, shallowest first, each with the decisions in force at it. Emitted in
+    /// this order, Seatbelt's last-match-wins gives every path the decision of its deepest boundary.
+    pub fn boundaries(&self) -> Vec<Boundary> {
+        let mut paths: Vec<&PathBuf> = self
+            .read
+            .iter()
+            .chain(&self.deny_read)
+            .chain(&self.write)
+            .chain(&self.deny_write)
+            .collect();
+        paths.sort_by_key(|p| (depth(p), p.as_os_str().to_owned()));
+        paths.dedup();
+        paths
+            .into_iter()
+            .map(|path| Boundary {
+                path: path.clone(),
+                readable: self.readable(path),
+                writable: self.writable(path),
+            })
+            .collect()
+    }
+}
+
+fn depth(path: &Path) -> usize {
+    path.components().count()
+}
+
+/// The deepest entry at or above `path` decides; a tie goes to the deny.
+fn deepest(path: &Path, allow: &[PathBuf], deny: &[PathBuf], default: bool) -> bool {
+    let best = |list: &[PathBuf]| {
+        list.iter()
+            .filter(|e| path.starts_with(e))
+            .map(|e| depth(e))
+            .max()
+    };
+    match (best(allow), best(deny)) {
+        (None, None) => default,
+        (Some(_), None) => true,
+        (None, Some(_)) => false,
+        (Some(a), Some(d)) => a > d,
+    }
+}
+
+enum Entry {
+    Path(PathBuf),
+    Glob(Glob),
+}
+
+fn entry(raw: &str, home: &Path, cwd: &Path) -> Result<Entry, String> {
+    if raw.is_empty() {
+        return Err("an entry is empty".into());
+    }
+    let expanded = if raw == "~" {
+        home.to_path_buf()
+    } else if let Some(rest) = raw.strip_prefix("~/") {
+        home.join(rest)
+    } else {
+        cwd.join(raw)
+    };
+    let path = lexical(&expanded);
+    let parts: Vec<String> = path
+        .components()
+        .skip(1)
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    match parts.iter().position(|p| p.contains(['*', '?'])) {
+        None => Ok(Entry::Path(canonical(&path))),
+        Some(at) => {
+            let base: PathBuf = std::iter::once("/".to_string())
+                .chain(parts[..at].iter().cloned())
+                .collect();
+            Ok(Entry::Glob(glob(&canonical(&base), &parts[at..].join("/"))))
+        }
+    }
+}
+
+/// `.` and `..` removed without touching the disk; `canonical` follows the links afterwards.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::from("/");
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Normal(name) => out.push(name),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The path the kernel will see: symlinks resolved through the deepest ancestor that exists
+/// (`/tmp` is `/private/tmp` on macOS), with the part that does not exist yet appended.
+pub fn canonical(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut rest = Vec::new();
+    loop {
+        if let Ok(real) = existing.canonicalize() {
+            return rest.iter().rev().fold(real, |acc, name| acc.join(name));
+        }
+        match (
+            existing.file_name().map(|n| n.to_owned()),
+            existing.parent(),
+        ) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                existing = parent.to_path_buf();
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// `pattern` (`*`, `?`, `**`) beneath `base`, as a regex matching the path and everything under it.
+fn glob(base: &Path, pattern: &str) -> Glob {
+    let mut regex = String::from("^");
+    regex.push_str(&escape(&base.to_string_lossy()));
+    if !regex.ends_with('/') {
+        regex.push('/');
+    }
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '*' if chars.peek() == Some(&'*') => {
+                chars.next();
+                if chars.peek() == Some(&'/') {
+                    chars.next();
+                    regex.push_str("(.*/)?");
+                } else {
+                    regex.push_str(".*");
+                }
+            }
+            '*' => regex.push_str("[^/]*"),
+            '?' => regex.push_str("[^/]"),
+            other => regex.push_str(&escape(&other.to_string())),
+        }
+    }
+    regex.push_str("(/.*)?$");
+    Glob {
+        regex,
+        base: base.to_path_buf(),
+    }
+}
+
+/// Like `glob`, but the path itself only, not what is below it.
+fn exact(base: &Path, pattern: &str) -> Glob {
+    let mut g = glob(base, pattern);
+    g.regex.truncate(g.regex.len() - "(/.*)?$".len());
+    g.regex.push('$');
+    g
+}
+
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if ".^$|()[]{}+*?\\".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(json: &str) -> Rules {
+        parse(json)
+            .unwrap()
+            .resolve(Path::new("/h"), Path::new("/w"))
+            .unwrap()
+    }
+
+    #[test]
+    fn the_deepest_entry_decides_and_a_tie_denies() {
+        let r = rules(
+            r#"{"denyRead":["/nope","/nope/yes/no"],"read":["/nope/yes","/both"],"write":["/both"],"denyWrite":["/both"]}"#,
+        );
+        assert!(r.readable(Path::new("/elsewhere")));
+        assert!(!r.readable(Path::new("/nope/x")));
+        assert!(r.readable(Path::new("/nope/yes/x")));
+        assert!(!r.readable(Path::new("/nope/yes/no/x")));
+        assert!(!r.writable(Path::new("/both/x")));
+        assert!(!r.writable(Path::new("/elsewhere")));
+        let w = rules(r#"{"write":["/a/tmp"],"denyRead":["/a","/a/tmp/k"]}"#);
+        assert!(w.readable(Path::new("/a/tmp/x")) && !w.readable(Path::new("/a/tmp/k")));
+    }
+
+    #[test]
+    fn paths_expand_home_and_cwd_and_drop_dot_dot() {
+        let r = rules(r#"{"write":["~","~/a/../b",".","sub/./c"]}"#);
+        let written: Vec<_> = r
+            .write
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(written, ["/h", "/h/b", "/w", "/w/sub/c"]);
+    }
+
+    #[test]
+    fn a_glob_becomes_an_anchored_regex_over_the_path_and_its_subtree() {
+        let r = rules(r#"{"denyRead":["/a/**/.env*","~/k?y"]}"#);
+        let regexes: Vec<_> = r.deny_read_globs.iter().map(|g| g.regex.as_str()).collect();
+        assert_eq!(
+            regexes,
+            [r"^/a/(.*/)?\.env[^/]*(/.*)?$", r"^/h/k[^/]y(/.*)?$"]
+        );
+        assert_eq!(r.deny_read_globs[0].base, PathBuf::from("/a"));
+    }
+
+    #[test]
+    fn only_the_deny_lists_take_globs() {
+        let err = parse(r#"{"write":["/a/*"]}"#)
+            .unwrap()
+            .resolve(Path::new("/h"), Path::new("/w"));
+        assert!(err
+            .unwrap_err()
+            .contains("only denyRead and denyWrite take globs"));
+    }
+
+    #[test]
+    fn every_write_root_closes_git_hooks_and_shell_startup_files_and_git_config_unless_allowed() {
+        let closed = rules(r#"{"write":["/w"]}"#);
+        let open = rules(r#"{"write":["/w"],"allowGitConfig":true}"#);
+        let has =
+            |r: &Rules, needle: &str| r.deny_write_globs.iter().any(|g| g.regex.contains(needle));
+        assert!(
+            has(&closed, r"\.git/hooks")
+                && has(&closed, r"\.zshenv")
+                && has(&closed, r"\.git/config")
+        );
+        assert!(has(&open, r"\.git/hooks") && !has(&open, r"\.git/config"));
+        assert!(has(&closed, r"\.git/commondir") && has(&closed, r"worktrees/[^/]*/config"));
+        let pinned: Vec<_> = closed
+            .pinned_globs
+            .iter()
+            .map(|g| g.regex.as_str())
+            .collect();
+        assert_eq!(pinned, [r"^/w/(.*/)?\.git$"]);
+        assert!(open.pinned_globs.is_empty());
+    }
+
+    #[test]
+    fn unknown_fields_and_an_unbuilt_network_mode_are_refused() {
+        assert!(parse(r#"{"writes":["/a"]}"#)
+            .unwrap_err()
+            .contains("unknown field"));
+        assert!(parse(r#"{"network":{"allow":["github.com"]}}"#).is_err());
+        assert_eq!(parse(r#"{"network":"any"}"#).unwrap().network, Network::Any);
+    }
+
+    #[test]
+    fn boundaries_come_shallowest_first_with_the_decision_at_each() {
+        let r = rules(
+            r#"{"denyRead":["/h"],"read":["/h/ws"],"write":["/h/ws"],"denyWrite":["/h/ws/docs/D.md"]}"#,
+        );
+        let got: Vec<_> = r
+            .boundaries()
+            .into_iter()
+            .map(|b| {
+                (
+                    b.path.to_string_lossy().into_owned(),
+                    b.readable,
+                    b.writable,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("/h".into(), false, false),
+                ("/h/ws".into(), true, true),
+                ("/h/ws/docs/D.md".into(), true, false)
+            ]
+        );
+    }
+}

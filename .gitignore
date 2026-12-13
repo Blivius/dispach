@@ -64,3 +64,6 @@ dist-standalone/
 .env*
 !.env.example
 .claude/settings.local.json
+
+# cargo build output (crates/)
+target/
