@@ -10,7 +10,7 @@ reasoning, and 21.17–21.35 what changed while building. This file sets the ord
 | 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) and 42b (web) built 2026-12-11; container runs and the Telegram turn pending |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | built, 2026-12-12; live embedded, attached and in the image |
 | 44 | Input on Ink 8: one key per keypress in every terminal (21.30) | built, 2026-12-13; `keys` in Warp still to confirm by hand |
-| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | planned; a parallel track |
+| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem built, 2026-12-13 (21.37); the proxy, Linux, limits, `confine` and the release to come |
 | 46 | Lean `init`: the approval card asks, so `init` stops asking about access, the web, apps, channels, skills, the service and the location (21.34) | built, 2026-12-13 |
 
 40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44, then 46. 45 touches none of the others' files.
@@ -237,7 +237,7 @@ agreed to when it happens, with the command in front of you, so `init` no longer
 changing what an existing agent has.
 
 **Acceptance.**
-- `init --yes` with no capability flags writes `exec` and `web_fetch` pinned, `mode: ask`, the starter skill and
+- `init --yes` with no capability flags writes `exec` pinned and no web tool (21.36), `mode: ask`, the starter skill and
   no channels; every withdrawn flag and every withdrawn HTTP answer still works.
 - The wizard never shows a withdrawn question, and a flag that sets a parent still asks its follow-up.
 - `channels pair <agent> telegram` adds, saves the token and validates.
@@ -257,6 +257,15 @@ changing what an existing agent has.
   and also inside the archives, the brew formula and the image.
 
 **Non-goals.** UDP filtering via seccomp (21.14 ceiling); Windows; a sandbox that auto-allows approvals.
+
+**Built so far (2026-12-13): the macOS filesystem (21.37).** `crates/sandhold` (Rust, serde only), `sandhold --settings <file>
+[--print-profile] -- <cmd>`; the settings and their rules are in its `README.md`. The escape suite (`tests/escape.rs`, 45 cases on a
+fake machine) runs every case unconfined first, where each attack must succeed, then under sandhold, then under srt when
+`SANDHOLD_SRT` names it. srt 0.0.83 agrees on every case but three, each explained in the suite (two are files srt leaves open). Each of the nine mechanisms
+(the unlink-and-create twins, the pinned folders, the built-in denies, git's redirects, the pinned `.git`, a readable write root,
+`deny default`, the rename deny on globs, canonical paths) turns the suite red when removed. Release binary 617 KB; `sh -c true` costs 10 to 17 ms more under
+sandhold and 106 ms more under srt (50 runs, twice). Not yet: the allowlist proxy, Linux, limits, the `confine` backend, CI and
+the release matrix. On Linux the binary refuses with exit 125.
 
 **Acceptance.**
 - The escape suite agrees with the oracle on each platform.
