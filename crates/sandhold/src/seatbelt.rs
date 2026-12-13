@@ -109,13 +109,31 @@ const BASE: &str = r#"(version 1)
   (require-all (literal "/dev/null") (vnode-type CHARACTER-DEVICE)))
 "#;
 
-pub fn profile(rules: &Rules) -> String {
+/// `proxy` is the port sandhold's proxy listens on, when the settings give domain lists. The
+/// command may connect to that port on loopback and nowhere else; it cannot resolve a name
+/// either, so every connection it makes goes through the proxy, which decides.
+pub fn profile(rules: &Rules, proxy: Option<u16>) -> String {
     let mut out = String::from(BASE);
     out.push_str("\n; network\n");
-    if rules.network == Network::Any {
-        out.push_str(
-            "(allow network*)\n(allow mach-lookup (global-name \"com.apple.trustd.agent\"))\n",
-        );
+    // Certificate checks: Go asks trustd.agent, the Security framework (Apple's curl and git) asks
+    // TrustEvaluationAgent; without them HTTPS fails with "unable to get local issuer certificate".
+    // ponytail: trustd fetches the revocation and issuer URLs a certificate names, outside the
+    // proxy, so a command can make it fetch a URL that carries data. srt calls this "weaker network
+    // isolation" and leaves it off; Moeen chose working HTTPS, 2026-12-13 (21.38).
+    let trustd = "(allow mach-lookup (global-name \"com.apple.trustd.agent\") \
+                  (global-name \"com.apple.TrustEvaluationAgent\"))\n";
+    match (&rules.network, proxy) {
+        (Network::Any, _) => {
+            out.push_str("(allow network*)\n");
+            out.push_str(trustd);
+        }
+        (Network::Domains(_), Some(port)) => {
+            out.push_str(&format!(
+                "(allow network-outbound (remote tcp \"localhost:{port}\"))\n"
+            ));
+            out.push_str(trustd);
+        }
+        _ => {}
     }
 
     let boundaries = rules.boundaries();
@@ -276,6 +294,7 @@ mod tests {
                 .unwrap()
                 .resolve(Path::new("/h"), Path::new("/w"))
                 .unwrap(),
+            Some(4242),
         )
     }
 
@@ -314,9 +333,19 @@ mod tests {
     }
 
     #[test]
-    fn the_network_is_closed_unless_any() {
-        assert!(!build("{}").contains("network*"));
+    fn the_network_is_closed_except_to_the_proxy_unless_any() {
+        let none = build("{}");
+        assert!(!none.contains("network*") && !none.contains("network-outbound"));
         assert!(build(r#"{"network":"any"}"#).contains("(allow network*)"));
+        let proxied = build(r#"{"network":{"allowedDomains":["example.com"]}}"#);
+        let net: Vec<&str> = proxied
+            .lines()
+            .filter(|l| l.starts_with("(allow network"))
+            .collect();
+        assert_eq!(
+            net,
+            ["(allow network-outbound (remote tcp \"localhost:4242\"))"]
+        );
     }
 
     #[test]

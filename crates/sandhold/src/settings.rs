@@ -7,6 +7,7 @@
 //! (srt lets `denyWrite` win at any depth; the difference shows only when an allow sits inside a deny.)
 //! A deny entry may be a glob (`*`, `?`, `**`), and a glob deny always wins over a literal allow.
 
+use crate::network::Domains;
 use serde::Deserialize;
 use std::path::{Component, Path, PathBuf};
 
@@ -25,17 +26,44 @@ pub struct Settings {
     /// `git remote add` need it). The hooks directory and the shell's startup files stay closed.
     #[serde(default)]
     pub allow_git_config: bool,
+    /// `"none"` (the default), `"any"`, or `{allowedDomains, deniedDomains}` for the proxy.
     #[serde(default)]
-    pub network: Network,
+    pub network: serde_json::Value,
 }
 
-/// `none` (the default) or `any`. A domain allowlist is the next step of phase 45.
-#[derive(Debug, Default, Deserialize, PartialEq, Eq, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
+/// What the command may reach: nothing, anything, or what the domain lists let the proxy dial.
+#[derive(Debug, PartialEq, Eq)]
 pub enum Network {
-    #[default]
     None,
     Any,
+    Domains(Domains),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct DomainLists {
+    allowed_domains: Vec<String>,
+    #[serde(default)]
+    denied_domains: Vec<String>,
+}
+
+fn network(value: &serde_json::Value) -> Result<Network, String> {
+    use serde_json::Value;
+    match value {
+        Value::Null => Ok(Network::None),
+        Value::String(mode) if mode == "none" => Ok(Network::None),
+        Value::String(mode) if mode == "any" => Ok(Network::Any),
+        Value::Object(_) => {
+            let lists = DomainLists::deserialize(value).map_err(|e| format!("network: {e}"))?;
+            Domains::parse(&lists.allowed_domains, &lists.denied_domains)
+                .map(Network::Domains)
+                .map_err(|e| format!("network: {e}"))
+        }
+        _ => Err(
+            r#"network is "none", "any" or {"allowedDomains": [...], "deniedDomains": [...]}"#
+                .into(),
+        ),
+    }
 }
 
 /// A deny glob, as a regex over canonical paths, and the literal directory it starts from.
@@ -135,7 +163,7 @@ impl Settings {
             deny_write,
             deny_write_globs,
             pinned_globs,
-            network: self.network,
+            network: network(&self.network)?,
         })
     }
 }
@@ -403,12 +431,31 @@ mod tests {
     }
 
     #[test]
-    fn unknown_fields_and_an_unbuilt_network_mode_are_refused() {
+    fn unknown_fields_and_a_bad_network_are_refused() {
         assert!(parse(r#"{"writes":["/a"]}"#)
             .unwrap_err()
             .contains("unknown field"));
-        assert!(parse(r#"{"network":{"allow":["github.com"]}}"#).is_err());
-        assert_eq!(parse(r#"{"network":"any"}"#).unwrap().network, Network::Any);
+        let net = |json: &str| {
+            parse(json)
+                .unwrap()
+                .resolve(Path::new("/h"), Path::new("/w"))
+                .map(|r| r.network)
+        };
+        assert!(net(r#"{"network":{"allow":["github.com"]}}"#)
+            .unwrap_err()
+            .contains("unknown field"));
+        assert!(net(r#"{"network":{"deniedDomains":[]}}"#)
+            .unwrap_err()
+            .contains("allowedDomains"));
+        assert!(net(r#"{"network":{"allowedDomains":["*"]}}"#).is_err());
+        assert!(net(r#"{"network":"some"}"#).is_err());
+        assert_eq!(net("{}").unwrap(), Network::None);
+        assert_eq!(net(r#"{"network":"none"}"#).unwrap(), Network::None);
+        assert_eq!(net(r#"{"network":"any"}"#).unwrap(), Network::Any);
+        assert!(matches!(
+            net(r#"{"network":{"allowedDomains":["*.github.com"]}}"#).unwrap(),
+            Network::Domains(_)
+        ));
     }
 
     #[test]

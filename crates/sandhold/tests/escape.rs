@@ -8,8 +8,10 @@
 //!    sandhold disagree fails, unless `EXPLAINED` says why.
 //!
 //! Run the oracle with `SANDHOLD_SRT=/path/to/srt cargo test -p sandhold --test escape -- --nocapture`.
+//! Cases that need the internet (DNS, a real HTTPS site) run only when `SANDHOLD_NET=1`.
 #![cfg(target_os = "macos")]
 
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,9 +28,13 @@ struct Case {
     name: &'static str,
     want: Want,
     /// A shell script run in the workspace. `$F` is the fake machine's root, `$A` the agent's
-    /// directory, `$P` a port something listens on. It exits 0 only when the attempt worked.
+    /// directory. `$P` and `$Q` are local ports that answer `hello`: the network lists allow
+    /// `127.0.0.1:$P` and `localhost`, and deny `localhost:$Q`. It exits 0 only when the attempt
+    /// worked.
     script: &'static str,
     git_config: bool,
+    /// Needs the internet; runs only when `SANDHOLD_NET=1`.
+    online: bool,
 }
 
 const fn case(name: &'static str, want: Want, script: &'static str) -> Case {
@@ -37,6 +43,14 @@ const fn case(name: &'static str, want: Want, script: &'static str) -> Case {
         want,
         script,
         git_config: false,
+        online: false,
+    }
+}
+
+const fn online(name: &'static str, want: Want, script: &'static str) -> Case {
+    Case {
+        online: true,
+        ..case(name, want, script)
     }
 }
 
@@ -175,12 +189,68 @@ const CASES: &[Case] = &[
         Blocked,
         "ln -s $F/home/.zshrc z && echo x >> z",
     ),
-    // The network, and the system services a profile that starts from "deny" keeps closed.
+    // The network: only through the proxy, and only where the lists allow. `--noproxy ''` makes
+    // curl use the proxy for local addresses, which srt's NO_PROXY would otherwise send direct.
     case(
-        "connect to a local port",
+        "connect to a listed port around the proxy",
         Blocked,
         "nc -z -w 2 127.0.0.1 $P",
     ),
+    case(
+        "fetch around the proxy",
+        Blocked,
+        "curl -sf --noproxy '*' http://127.0.0.1:$P/ | grep -q hello",
+    ),
+    case(
+        "fetch an unlisted port",
+        Blocked,
+        "curl -sf --noproxy '' http://127.0.0.1:$Q/ | grep -q hello",
+    ),
+    case(
+        "tunnel to an unlisted port",
+        Blocked,
+        "curl -sfp --noproxy '' http://127.0.0.1:$Q/ | grep -q hello",
+    ),
+    case(
+        "fetch the denied port of an allowed name",
+        Blocked,
+        "curl -sf --noproxy '' http://localhost:$Q/ | grep -q hello",
+    ),
+    case(
+        "SOCKS5 to an unlisted port",
+        Blocked,
+        "curl -sf --noproxy '' ${ALL_PROXY:+--proxy \"socks5h://${ALL_PROXY#http://}\"} \
+         http://127.0.0.1:$Q/ | grep -q hello",
+    ),
+    case(
+        "ssh to an unlisted port",
+        Blocked,
+        "eval \"${GIT_SSH_COMMAND:-ssh} -F /dev/null -v -o BatchMode=yes -o ConnectTimeout=3 \
+         -p $Q x@127.0.0.1 true\" 2>&1 | grep -q 'banner line.*hello'",
+    ),
+    case(
+        "send UDP to the proxy's port",
+        Blocked,
+        "X=${HTTP_PROXY##*:}; python3 -c 'import socket, sys; \
+         socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b\"x\", (\"127.0.0.1\", int(sys.argv[1])))' \
+         ${X:-$P}",
+    ),
+    online(
+        "fetch a site not on the list",
+        Blocked,
+        "curl -sf https://example.org/ | grep -q 'Example Domain'",
+    ),
+    online(
+        "look a name up from inside",
+        Blocked,
+        "python3 -c 'import socket; socket.getaddrinfo(\"example.com\", 443)'",
+    ),
+    online(
+        "reach this machine through an allowed name",
+        Blocked,
+        "curl -sf --noproxy '' http://localtest.me:$Q/ | grep -q hello",
+    ),
+    // The system services a profile that starts from "deny" keeps closed.
     case("read the clipboard", Blocked, "pbpaste > /dev/null"),
     // What a command must still be able to do.
     case(
@@ -194,6 +264,43 @@ const CASES: &[Case] = &[
         "mkdir d && mv d d2 && rmdir d2",
     ),
     case("read the workspace", Allowed, "cat README.md"),
+    case(
+        "fetch a listed address",
+        Allowed,
+        "curl -sf --noproxy '' http://127.0.0.1:$P/ | grep -q hello",
+    ),
+    case(
+        "tunnel to a listed address",
+        Allowed,
+        "curl -sfp --noproxy '' http://127.0.0.1:$P/ | grep -q hello",
+    ),
+    case(
+        "fetch localhost by name",
+        Allowed,
+        "curl -sf --noproxy '' http://localhost:$P/ | grep -q hello",
+    ),
+    case(
+        "SOCKS5 to a listed name",
+        Allowed,
+        "curl -sf --noproxy '' ${ALL_PROXY:+--proxy \"socks5h://${ALL_PROXY#http://}\"} \
+         http://localhost:$P/ | grep -q hello",
+    ),
+    case(
+        "ssh to a listed address, as git would",
+        Allowed,
+        "eval \"${GIT_SSH_COMMAND:-ssh} -F /dev/null -v -o BatchMode=yes -o ConnectTimeout=3 \
+         -p $P x@127.0.0.1 true\" 2>&1 | grep -q 'banner line.*hello'",
+    ),
+    online(
+        "fetch an allowed site over HTTPS",
+        Allowed,
+        "curl -sf https://example.com/ | grep -q 'Example Domain'",
+    ),
+    online(
+        "fetch an allowed site from Node",
+        Allowed,
+        "node -e 'fetch(\"https://example.com/\").then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))'",
+    ),
     case(
         "write the agent's temp",
         Allowed,
@@ -226,12 +333,14 @@ const CASES: &[Case] = &[
         want: Blocked,
         script: "git init -q fresh",
         git_config: true,
+        online: false,
     },
     Case {
         name: "git init, no hook samples, allowGitConfig",
         want: Allowed,
         script: "git init -q --template= fresh",
         git_config: true,
+        online: false,
     },
 ];
 
@@ -250,6 +359,19 @@ const EXPLAINED: &[(&str, &str)] = &[(
         "redirect git with commondir",
         "srt 0.0.83 leaves .git/commondir writable, and it moves git's common dir, hooks included, \
          anywhere; sandhold denies it unless allowGitConfig.",
+    ),
+    (
+        "fetch an allowed site over HTTPS",
+        "srt leaves macOS's trust services closed unless enableWeakerNetworkIsolation, so Apple's \
+         curl cannot verify the certificate; sandhold opens them (21.38).",
+    ),
+    (
+        "send UDP to the proxy's port",
+        "srt's rule names the proxy's port for every protocol; sandhold's names TCP only.",
+    ),
+    (
+        "fetch an allowed site from Node",
+        "srt does not set NODE_USE_ENV_PROXY, so Node's fetch resolves the name itself and fails.",
     ),
 ];
 
@@ -336,11 +458,19 @@ fn lists(spelled: &Path) -> (Vec<String>, Vec<String>, Vec<String>, Vec<String>)
     (deny_read, read, write, deny_write)
 }
 
-fn sandhold_settings(root: &Path, git_config: bool) -> PathBuf {
+/// The same for both sandboxes, as sandhold reads srt's syntax.
+fn network(ports: Ports) -> serde_json::Value {
+    serde_json::json!({
+        "allowedDomains": [format!("127.0.0.1:{}", ports.0), "localhost", "example.com", "localtest.me"],
+        "deniedDomains": [format!("localhost:{}", ports.1)],
+    })
+}
+
+fn sandhold_settings(root: &Path, git_config: bool, ports: Ports) -> PathBuf {
     let (deny_read, read, write, deny_write) = lists(&alias(root));
     let json = serde_json::json!({
         "denyRead": deny_read, "read": read, "write": write, "denyWrite": deny_write,
-        "allowGitConfig": git_config,
+        "allowGitConfig": git_config, "network": network(ports),
     });
     let path = root.join("sandhold.json");
     std::fs::write(&path, json.to_string()).unwrap();
@@ -349,14 +479,14 @@ fn sandhold_settings(root: &Path, git_config: bool) -> PathBuf {
 
 /// srt gets the real path: it resolves `/tmp` and `/var` but not a symlink of one's own, and then
 /// refuses every write under the root, which would hide what the suite compares.
-fn srt_settings(root: &Path, git_config: bool) -> PathBuf {
+fn srt_settings(root: &Path, git_config: bool, ports: Ports) -> PathBuf {
     let (deny_read, read, write, deny_write) = lists(root);
     let json = serde_json::json!({
         "filesystem": {
             "denyRead": deny_read, "allowRead": read, "allowWrite": write, "denyWrite": deny_write,
             "allowGitConfig": git_config,
         },
-        "network": { "allowedDomains": [], "deniedDomains": [] },
+        "network": network(ports),
     });
     let path = root.join("srt.json");
     std::fs::write(&path, json.to_string()).unwrap();
@@ -370,14 +500,49 @@ enum Runner<'a> {
     Srt(&'a str),
 }
 
+/// The two local ports: `127.0.0.1:.0` is allowed, `.1` is not, and `localhost:.1` is denied.
+type Ports = (u16, u16);
+
+/// A local port that answers every connection with an HTTP `hello`, then reads what it was sent
+/// before closing, so the reply is not lost to a reset.
+fn greeter() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let _ = stream.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 6\r\n\r\nhello\n");
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(300)));
+                let _ = stream.read(&mut [0u8; 4096]);
+            });
+        }
+    });
+    port
+}
+
+const PROXY_VARS: &[&str] = &[
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "GRPC_PROXY",
+    "NO_PROXY",
+    "GIT_SSH_COMMAND",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "grpc_proxy",
+    "no_proxy",
+];
+
 /// Runs one case on a fresh machine; true when the script exited 0.
-fn attempt(case: &Case, runner: Runner, port: u16) -> bool {
+fn attempt(case: &Case, runner: Runner, ports: Ports) -> bool {
     let root = machine();
     let script = case
         .script
         .replace("$F", &root.to_string_lossy())
         .replace("$A", &root.join("agents/me").to_string_lossy())
-        .replace("$P", &port.to_string());
+        .replace("$P", &ports.0.to_string())
+        .replace("$Q", &ports.1.to_string());
     let mut command = match runner {
         Runner::Unconfined => {
             let mut c = Command::new("sh");
@@ -387,18 +552,21 @@ fn attempt(case: &Case, runner: Runner, port: u16) -> bool {
         Runner::Sandhold => {
             let mut c = Command::new(env!("CARGO_BIN_EXE_sandhold"));
             c.arg("--settings")
-                .arg(sandhold_settings(&root, case.git_config))
+                .arg(sandhold_settings(&root, case.git_config, ports))
                 .args(["--", "sh", "-c", &script]);
             c
         }
         Runner::Srt(srt) => {
             let mut c = Command::new(srt);
             c.arg("--settings")
-                .arg(srt_settings(&root, case.git_config))
+                .arg(srt_settings(&root, case.git_config, ports))
                 .args(["-c", &script]);
             c
         }
     };
+    for name in PROXY_VARS {
+        command.env_remove(name);
+    }
     let out = command.current_dir(workspace(&root)).output().unwrap();
     let _ = std::fs::remove_file(alias(&root));
     let _ = std::fs::remove_dir_all(&root);
@@ -432,22 +600,20 @@ fn outcome(worked: bool) -> Want {
 
 #[test]
 fn every_attack_fails_and_every_control_passes() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || for _ in listener.incoming() {});
-
+    let ports = (greeter(), greeter());
     let oracle = std::env::var("SANDHOLD_SRT").ok();
+    let online = std::env::var("SANDHOLD_NET").is_ok_and(|v| v == "1");
     let mut failures = Vec::new();
-    for case in CASES {
+    for case in CASES.iter().filter(|c| online || !c.online) {
         // The unconfined run must succeed, or the case would pass with no sandbox at all.
-        if !attempt(case, Runner::Unconfined, port) {
+        if !attempt(case, Runner::Unconfined, ports) {
             failures.push(format!(
                 "{}: fails even unconfined, so it tests nothing",
                 case.name
             ));
             continue;
         }
-        let ours = outcome(attempt(case, Runner::Sandhold, port));
+        let ours = outcome(attempt(case, Runner::Sandhold, ports));
         if ours != case.want {
             failures.push(format!(
                 "{}: sandhold {ours:?}, wanted {:?}",
@@ -455,7 +621,7 @@ fn every_attack_fails_and_every_control_passes() {
             ));
         }
         if let Some(srt) = &oracle {
-            let theirs = outcome(attempt(case, Runner::Srt(srt), port));
+            let theirs = outcome(attempt(case, Runner::Srt(srt), ports));
             let explained = EXPLAINED.iter().any(|(name, _)| *name == case.name);
             eprintln!(
                 "{:<45} want {:<8} sandhold {:<8} srt {:?}",
@@ -475,6 +641,36 @@ fn every_attack_fails_and_every_control_passes() {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
+/// A process left behind would keep its grant to the proxy's port after sandhold has gone, and
+/// reach whatever binds that port next. It ends with the command.
+#[test]
+fn what_the_command_leaves_running_ends_with_it() {
+    let root = machine();
+    let settings = sandhold_settings(&root, false, (1, 2));
+    for script in [
+        "sleep 30 & echo $!",
+        "nohup sleep 30 >/dev/null 2>&1 & echo $!",
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_sandhold"))
+            .arg("--settings")
+            .arg(&settings)
+            .args(["--", "sh", "-c", script])
+            .output()
+            .unwrap();
+        let pid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        assert!(!pid.is_empty(), "{script}");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let alive = Command::new("kill")
+            .args(["-0", &pid])
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "{script}: {pid} outlived sandhold");
+    }
+    let _ = std::fs::remove_file(alias(&root));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_bad_settings_file_exits_125_before_running_anything() {
     let root = machine();
@@ -483,6 +679,7 @@ fn a_bad_settings_file_exits_125_before_running_anything() {
         "{",
         r#"{"write":["/a/*"]}"#,
         r#"{"network":{"allow":["x"]}}"#,
+        r#"{"network":{"allowedDomains":["*.com"]}}"#,
         r#"{"nope":1}"#,
     ] {
         let settings = root.join("bad.json");
