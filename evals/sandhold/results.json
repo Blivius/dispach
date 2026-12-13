@@ -1,0 +1,36 @@
+{
+  "measuredAt": "2026-12-13T16:16:35+00:00",
+  "commit": "c9311acb",
+  "kernel": "Linux 7.0.14-linuxkit",
+  "binaryBytes": 1092904,
+  "landlockOnly": {
+    "mode": "landlock",
+    "bareMs": 0.22,
+    "noNetworkMs": 0.91,
+    "proxyMs": 1.49,
+    "checkoutEntries": 131112,
+    "checkoutMs": 1.05,
+    "checkoutWithoutNodeModulesEntries": 36502,
+    "checkoutWithoutNodeModulesMs": 1.06,
+    "loadAverage": [
+      1.31,
+      0.79,
+      0.68
+    ]
+  },
+  "withMountLayer": {
+    "mode": "landlock+namespaces",
+    "bareMs": 0.24,
+    "noNetworkMs": 1.17,
+    "proxyMs": 1.31,
+    "checkoutEntries": 131112,
+    "checkoutMs": 165.18,
+    "checkoutWithoutNodeModulesEntries": 36502,
+    "checkoutWithoutNodeModulesMs": 46.84,
+    "loadAverage": [
+      1.48,
+      0.94,
+      0.73
+    ]
+  }
+}
