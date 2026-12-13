@@ -6,9 +6,11 @@
 //! cannot confine, it exits 125 with a `sandhold:` line on stderr before anything runs; every other
 //! exit status is the command's own.
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod group;
+#[cfg(target_os = "linux")]
+mod linux;
 mod network;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod proxy;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod seatbelt;
@@ -18,9 +20,13 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const CANNOT_CONFINE: u8 = 125;
+pub(crate) const CANNOT_CONFINE: u8 = 125;
 
 fn main() -> ExitCode {
+    // An ignored SIGCHLD, inherited from whoever started sandhold, would make every wait fail
+    // (the kernel reaps the children itself), and the namespace probe with it.
+    // SAFETY: resetting one signal's disposition in our own process.
+    unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) };
     match run(std::env::args_os().skip(1).collect()) {
         Ok(code) => code,
         Err(why) => {
@@ -30,10 +36,10 @@ fn main() -> ExitCode {
     }
 }
 
-struct Invocation {
+pub(crate) struct Invocation {
     settings: PathBuf,
-    print_profile: bool,
-    command: Vec<OsString>,
+    pub(crate) print_profile: bool,
+    pub(crate) command: Vec<OsString>,
 }
 
 fn parse_args(args: Vec<OsString>) -> Result<Invocation, String> {
@@ -81,7 +87,7 @@ fn run(args: Vec<OsString>) -> Result<ExitCode, String> {
 }
 
 /// How a shell reports a command it cannot run.
-fn cannot_run(command: &OsString, error: &std::io::Error) -> ExitCode {
+pub(crate) fn cannot_run(command: &OsString, error: &std::io::Error) -> ExitCode {
     eprintln!("sandhold: cannot run {command:?}: {error}");
     ExitCode::from(if error.kind() == std::io::ErrorKind::NotFound {
         127
@@ -150,13 +156,13 @@ fn confine_behind_proxy(
             Ok(())
         });
     }
-    let mut child = match command.spawn() {
+    let child = match command.spawn() {
         Ok(child) => child,
         Err(error) => return Ok(cannot_run(&call.command[0], &error)),
     };
     let terminal = group::lead(child.id());
     proxy::serve(listeners, domains);
-    let status = child.wait();
+    let status = group::wait(child.id());
     // Whatever the command left running keeps its grant to the proxy's port, and would reach
     // whatever binds that port next: it ends with the command.
     // ponytail: a process that left the group with setsid() survives this, and so does the
@@ -171,78 +177,15 @@ fn confine_behind_proxy(
     }))
 }
 
-/// The command's process group: sandhold hands it the terminal, passes signals on to it, and
-/// kills what is left of it at the end.
-#[cfg(target_os = "macos")]
-mod group {
-    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-    use std::time::Duration;
-
-    static GROUP: AtomicI32 = AtomicI32::new(0);
-    static STOPPING: AtomicBool = AtomicBool::new(false);
-
-    extern "C" fn forward(signal: libc::c_int) {
-        let group = GROUP.load(Ordering::Relaxed);
-        if group > 0 {
-            // SAFETY: killpg is async-signal-safe.
-            unsafe { libc::killpg(group, signal) };
-        }
-        if signal == libc::SIGTERM || signal == libc::SIGHUP {
-            STOPPING.store(true, Ordering::Relaxed);
-        }
-    }
-
-    /// Takes the group the command leads; true when it was given the terminal.
-    pub fn lead(pid: u32) -> bool {
-        let group = pid as i32;
-        GROUP.store(group, Ordering::Relaxed);
-        // SAFETY: plain libc calls on our own process and the child's group; the handler only
-        // reads atomics and calls killpg.
-        let terminal = unsafe {
-            libc::signal(libc::SIGTTOU, libc::SIG_IGN);
-            for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT] {
-                libc::signal(signal, forward as libc::sighandler_t);
-            }
-            // In the terminal's foreground, as a shell does: Ctrl-C then reaches the command.
-            // It may already have stopped on reading the terminal before it was handed over.
-            let foreground = libc::isatty(0) == 1 && libc::tcgetpgrp(0) == libc::getpgrp();
-            if foreground && libc::tcsetpgrp(0, group) == 0 {
-                libc::killpg(group, libc::SIGCONT);
-                true
-            } else {
-                false
-            }
-        };
-        // A stop request is enforced: the group is killed a second after SIGTERM or SIGHUP.
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(100));
-            if STOPPING.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_secs(1));
-                // SAFETY: killing the command's own group.
-                unsafe { libc::killpg(group, libc::SIGKILL) };
-                return;
-            }
-        });
-        terminal
-    }
-
-    pub fn end(pid: u32, terminal: bool) {
-        // SAFETY: killing the command's own group, then taking the terminal back.
-        unsafe {
-            libc::killpg(pid as i32, libc::SIGKILL);
-            if terminal {
-                libc::tcsetpgrp(0, libc::getpgrp());
-            }
-        }
-    }
+#[cfg(target_os = "linux")]
+fn confine_and_exec(rules: &settings::Rules, call: &Invocation) -> Result<ExitCode, String> {
+    linux::confine_and_exec(rules, call)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn confine_and_exec(_: &settings::Rules, _: &Invocation) -> Result<ExitCode, String> {
-    // ponytail: Linux (Landlock) is the next step of phase 45; until then this refuses rather
-    // than runs unconfined.
     Err(format!(
-        "there is no {} backend yet; only macOS is built",
+        "there is no {} backend; sandhold confines on macOS and Linux",
         std::env::consts::OS
     ))
 }

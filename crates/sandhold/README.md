@@ -5,29 +5,34 @@ can read, write and connect only where the settings allow, and cannot loosen tha
 
 ```sh
 sandhold --settings settings.json -- git status
-sandhold --settings settings.json --print-profile    # the macOS profile it would apply
+sandhold --settings settings.json --print-profile    # what it would apply: the macOS profile, or Linux's rules
 ```
 
-Built so far: **macOS**, the filesystem and the network. A Seatbelt profile is applied with
-`sandbox_init` before the command is exec'd, and a domain allowlist is enforced by a proxy sandhold
-serves. Linux (Landlock) and resource limits come next. On other platforms it refuses rather than
-runs unconfined.
+Built so far: the filesystem and the network on **macOS** and **Linux**. On macOS a Seatbelt
+profile is applied with `sandbox_init` before the command is exec'd. On Linux it is Landlock, a
+seccomp filter and, where the system allows user namespaces, a mount layer (below). A domain
+allowlist is enforced by a proxy sandhold serves on both. Resource limits come next. On other
+platforms it refuses rather than runs unconfined.
 
 ## Exit status
 
 - **125**, with a `sandhold:` line on stderr: it could not confine (bad arguments, an unreadable or
-  invalid settings file, a profile Seatbelt rejects). Nothing ran.
+  invalid settings file, a profile Seatbelt rejects, a Linux kernel without what the settings
+  need). Nothing ran.
 - **126 / 127**: the sandbox was on but the command could not be started, or was not found.
 - Anything else is the command's own. With domain lists sandhold stays as the command's parent and
   exits with its status, or 128 plus the signal that ended it.
 
-With domain lists the command runs in a process group of its own, which gets the terminal when
+With domain lists, and always on Linux, the command runs in a process group of its own, which gets the terminal when
 sandhold has it, so Ctrl-C and terminal input reach the command as usual. sandhold passes `SIGTERM`,
 `SIGHUP`, `SIGINT` and `SIGQUIT` on to the group. After `SIGTERM` or `SIGHUP` it kills the group a
 second later, inside the two seconds Dispach waits before its own `SIGKILL`. When the command exits,
 whatever it left running is killed, because a leftover process keeps its grant to the proxy's port and
-would reach whatever binds that port next. A process that leaves the group with `setsid()` survives
-this, and so does the group if sandhold itself is `SIGKILL`ed. Ctrl-Z is not supported.
+would reach whatever binds that port next. On macOS a process that leaves the group with `setsid()`
+survives this, and so does the group if sandhold itself is `SIGKILL`ed. On Linux sandhold is the
+command's subreaper, so a process that left the group is inherited and killed too, and the command
+itself is killed if sandhold dies. Ctrl-Z does nothing: a stopped command is continued at once,
+as neither sandhold nor its terminal could follow it into the background.
 
 ## Settings
 
@@ -57,7 +62,8 @@ Unknown fields are refused, so a misspelt rule cannot be silently ignored.
 is resolved through its symlinks to the one the kernel sees (`/tmp` is `/private/tmp` on macOS). A
 path that does not exist yet is resolved through the deepest part that does.
 
-**Globs.** `*` matches within one path segment, `?` one character, `**/` any number of folders. Only
+**Globs.** `*` matches within one path segment, `?` one character, `**/` any number of folders,
+and `**` anywhere else any run of characters, folders included. Only
 `denyRead` and `denyWrite` take globs, and a glob matches the path and everything below it.
 
 **Precedence.** Between a path's allow and deny entries the deepest one wins, for reads and writes
@@ -107,7 +113,7 @@ decides:
 - The command gets `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `GRPC_PROXY` and `FTP_PROXY` (and their
   lowercase forms), `NODE_USE_ENV_PROXY=1`, the JVM's proxy properties in `JAVA_TOOL_OPTIONS` (added
   to any already set), `RSYNC_PROXY`, and a `GIT_SSH_COMMAND` that sends ssh through SOCKS5 with
-  macOS's `nc`. `NO_PROXY` is removed, because a destination the proxy does not see is refused.
+  the system's `/usr/bin/nc` (OpenBSD's on macOS and Debian, nmap's `ncat` syntax on Fedora). `NO_PROXY` is removed, because a destination the proxy does not see is refused.
 - Each refusal is one line on stderr, such as `sandhold: blocked example.org:443 (not in
   allowedDomains)`, and the protocol's own refusal to the client (HTTP 403, or SOCKS reply 2).
 
@@ -118,6 +124,109 @@ unless told otherwise, which breaks HTTPS for Apple's curl, git and every Go pro
 them. The proxy starts a thread per connection, with no cap until resource limits land. A connection
 that goes around the proxy (`curl --noproxy '*'`) fails with the client's own error, and no
 `sandhold:` line, as Seatbelt refuses it before the proxy sees it.
+
+## Linux
+
+Landlock, which needs no privilege and works in a default Docker container, can only allow: a right
+on a folder holds for everything below it, files made later included. sandhold's settings are
+written as denies, so on Linux they are compiled to allows.
+
+- **A read-denied path outside the write roots** is left out by granting everything around it: the
+  folders above it get no rule of their own, and each of their other entries gets one, computed
+  when the command starts. Those folders cannot be listed, and an entry created in one later
+  cannot be read. Both fail closed. A glob is expanded to what exists at the start, inside `read`
+  regions too; one that begins at `/` is refused rather than searched for over the whole disk.
+- **A write root** is granted whole, so git, editors and package managers work in it. A write root
+  that does not exist gets no rule and cannot be created; `--print-profile` lists it as missing.
+- **Inside a write root**, the always-denied files and any `denyRead` or `denyWrite` there need the
+  **mount layer**. Where an unprivileged process may make a user and mount namespace (Debian,
+  Fedora, Arch, Podman), the command gets one, in which:
+  - each protected path is bound read-only onto itself;
+  - a read-denied folder is covered by an empty, read-only tmpfs nobody may list, and a read-denied
+    file by an empty file nobody may open (git sees an unreadable folder, not deleted files);
+  - every folder between the write root and a protected path, and `.git` itself, is bound onto
+    itself. A mount point cannot be renamed or removed, so nothing can be moved aside and rebuilt
+    without its protection (`mv .git g2 && cp -a g2 .git`);
+  - a write root inside a `denyWrite` folder is writable again, as the deepest entry wins; one
+    inside a read-denied folder is refused, as nothing inside a hidden folder can be shown;
+  - `/dev/shm` is a private tmpfs, so shared memory (Python's `multiprocessing`) works;
+  - a folder in the write root that sandhold cannot list is hidden too: the command might own it
+    and open it, and what it holds is unknown.
+
+  A protected name that does not exist yet gets an empty placeholder that sandhold creates before
+  the command starts and removes after it, as srt does: `.git/hooks`, `.git/commondir` (holding
+  `.`, which git reads as the repository itself), `.git/config.worktree`, a missing literal deny
+  (or the first missing folder on its way), and the shell's and git's startup files (`.bashrc`,
+  `.zshrc`, `.profile`, `.gitconfig` and the rest) at a write root that is a home folder (`$HOME`,
+  `/home/*`, `/root`). Elsewhere nothing reads a missing startup file, and a placeholder would be
+  clutter in `git status`. Each run holds its placeholders locked, so when two runs share one, the
+  first to finish leaves it for the other; it is removed by the last, if still empty. A placeholder
+  is marked with the `user.sandhold` attribute so a later run can tell it from the user's own
+  empty file; on a filesystem without user attributes, one left by a killed run stays.
+- **Without the mount layer** (Docker's default seccomp profile, Ubuntu 24.04's AppArmor), every
+  deny the settings put inside a write root is refused with exit 125, never ignored: a literal one,
+  and a glob that could match anything there, now or once it is made. The always-denied files are
+  not protected there: a ceiling, as Landlock cannot say it. A glob that matches a write root
+  itself, or a folder above one, is refused in both modes.
+- `--print-profile` prints the mode (`landlock` or `landlock+namespaces`), the kernel's Landlock
+  ABI, each rule, mount and placeholder.
+
+Globs mean what they mean on macOS: `**` inside a name crosses folders (`keys/**.pem` matches
+`keys/a/b.pem`), and `?` is one character, not one byte.
+
+A **seccomp filter** closes what Landlock does not see, on every kernel:
+- with `"none"` or domain lists, every socket but routing netlink and, with domain lists, TCP over
+  IPv4 or IPv6. That refuses UDP (DNS included), SCTP and MPTCP (Landlock does not count them as
+  TCP), raw sockets, and Unix sockets: before Landlock ABI 9 a pathname socket such as `docker.sock`
+  or the ssh agent is reachable whatever the filesystem rules say. A `socketpair` may be a stream
+  only, as a datagram pair sends to any socket path named in `sendto`. TCP Fast Open is refused,
+  as a `sendto` that connects went around Landlock's TCP rule before Linux 7.2, and so is `listen`,
+  which without `bind` takes a port on every address where Landlock's bind rule never sees it;
+- with domain lists, every `connect` goes to sandhold (seccomp user notification), which dials its
+  own proxy and puts that socket in the command's place, or refuses. Landlock's TCP rule names a
+  port and never an address, so without this any host listening on the proxy's port number would
+  be reachable;
+- always: io_uring (`ENOSYS`), which acts on sockets where seccomp cannot see it; `TIOCSTI` and
+  `TIOCLINUX`, which type into the terminal sandhold hands the command; making namespaces or
+  mounts, which could undo the mount layer; and a seccomp notifier of the command's own, which
+  would outrank sandhold's. Other architectures' system calls kill the process.
+
+Landlock also keeps the command from signalling or reading the memory and environment of any
+process outside the sandbox (ptrace scoping, and signal scoping from ABI 6). Capabilities are
+dropped before the command starts, and every inherited descriptor beyond 0 to 2 is closed (one by
+one where `close_range` is refused). The command starts in sandhold's working directory, looked
+up again through the mounts: a directory held from before them would see what they cover.
+
+**Kernels.** sandhold needs Landlock ABI 3 (Linux 6.2) and refuses below it, and ABI 4 (Linux 6.7)
+for domain lists. A kernel with Landlock built in but off (not in `lsm=`) is refused with that
+reason. Before ABI 6 (Linux 6.12) the command can signal processes outside the sandbox, the Dispach
+runtime included: it can stop them, not read them.
+
+**Cost** (`evals/sandhold/`). A command costs about 1 ms more than unconfined, with or without a
+domain list. The mount layer also walks every write root at each start, skipping only
+`.git/objects`: about 170 ms for a checkout of this repository (131,000 entries, 95,000 of them in
+`node_modules`), 47 ms without `node_modules`. Without the mount layer nothing is walked.
+
+**Ceilings.**
+- The mount layer covers what exists when the command starts: a repository the command makes with
+  `git init` has nothing over its hooks (srt has the same ceiling), and neither has a startup file
+  in a write root that is not a home folder.
+- Something outside the sandbox that removes a placeholder or a protected file while the command
+  runs (`git clean -fdx` on the host) takes its mount with it.
+- Without the mount layer, the shared `/dev/shm` is writable, so the command can change other
+  processes' shared memory that belongs to the same user, as it could already read it.
+- A Docker Desktop bind mount from macOS (virtiofs) does not match Landlock's rules, so its own
+  writes are refused too. It fails closed; a named volume behaves.
+- The socket sandhold puts in place of the command's is a new one: options the client set before
+  `connect` are not carried over, and a client that registered its socket with epoll before
+  connecting (Netty's native transport) loses the registration. Go, Node, Python, Rust's tokio and
+  curl register afterwards.
+- A process that made itself non-dumpable cannot connect: sandhold cannot read where it is going,
+  and says so.
+- If sandhold itself is `SIGKILL`ed, the command dies with it, but a process that left its group
+  survives, and can reach any address on the old proxy's port.
+- The proxy's environment variables name `127.0.0.1`; a client that ignores them, such as Node
+  before 24 without `NODE_USE_ENV_PROXY`, is refused rather than let through.
 
 ## What the macOS profile does
 
@@ -136,11 +245,19 @@ SANDHOLD_SRT=/path/to/srt cargo test -p sandhold --test escape -- --nocapture   
 SANDHOLD_NET=1 cargo test -p sandhold --test escape                             # adds the cases that need the internet
 ```
 
+On Linux the suite runs in whichever mode the system gives. `tests/linux/run.sh [SRT_DIR]` runs it
+in Docker twice: with the default seccomp profile (Landlock alone), and with seccomp unconfined (the
+mount layer, where srt can run too, in its `enableWeakerNestedSandbox` mode). The build stays in a
+named volume, off the macOS bind mount, where Landlock's rules do not match.
+`evals/sandhold/bench.sh` measures what a command costs under each.
+
 The escape suite (`tests/escape.rs`) builds a fake machine (a home with keys in it, a runtime with its
 store, two agents, a git workspace) and runs each case three ways:
 1. unconfined, where every attack must succeed, or the case would pass with no sandbox at all;
 2. under sandhold;
 3. under srt when `SANDHOLD_SRT` names its binary.
 
-A case where sandhold and srt disagree fails unless `EXPLAINED` in the suite says why.
+A case where sandhold and srt disagree fails unless `EXPLAINED` in the suite says why. On Linux
+without the mount layer the suite leaves the denies inside the workspace out of the settings (a
+separate test proves they are refused), and `FLOOR` lists the cases expected to get through there.
 `SANDHOLD_ESCAPE_VERBOSE=1` prints each run's stderr.

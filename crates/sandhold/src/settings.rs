@@ -71,6 +71,87 @@ fn network(value: &serde_json::Value) -> Result<Network, String> {
 pub struct Glob {
     pub regex: String,
     pub base: PathBuf,
+    /// The part after `base`, as written: Linux matches it against real paths itself.
+    pub pattern: String,
+    /// Whether a match also covers everything below it.
+    pub subtree: bool,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl Glob {
+    /// Whether `path` is a match itself (not something below one), by the same reading of
+    /// `*`, `?` and `**` as the regex macOS is given.
+    pub fn matches(&self, path: &Path) -> bool {
+        // The last part names the entry itself unless `**` lets it reach across folders:
+        // checking it first turns away nearly every path a walk offers without allocating.
+        let last = self.pattern.rsplit('/').next().unwrap_or_default();
+        if !last.contains("**") {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if !glob_match(last, &name) {
+                return false;
+            }
+        }
+        path.strip_prefix(&self.base)
+            .is_ok_and(|rest| glob_match(&self.pattern, &rest.to_string_lossy()))
+    }
+
+    /// Whether it could match `dir` or anything below it, now or once more is created there.
+    pub fn could_match_below(&self, dir: &Path) -> bool {
+        if self.base.starts_with(dir) {
+            return true;
+        }
+        dir.strip_prefix(&self.base)
+            .is_ok_and(|rest| could_extend(&self.pattern, &rest.to_string_lossy()))
+    }
+}
+
+/// `pattern` against a path relative to the glob's base: `**/` is any number of folders, `**`
+/// anything, `*` anything within one name, `?` one character of one.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn glob_match(pattern: &str, path: &str) -> bool {
+    if let Some(rest) = pattern.strip_prefix("**/") {
+        return glob_match(rest, path)
+            || path
+                .match_indices('/')
+                .any(|(i, _)| glob_match(rest, &path[i + 1..]));
+    }
+    if let Some(rest) = pattern.strip_prefix("**") {
+        return starts(path, path.len()).any(|i| glob_match(rest, &path[i..]));
+    }
+    if let Some(rest) = pattern.strip_prefix('*') {
+        let end = path.find('/').unwrap_or(path.len());
+        return starts(path, end).any(|i| glob_match(rest, &path[i..]));
+    }
+    let (mut p, mut s) = (pattern.chars(), path.chars());
+    match (p.next(), s.next()) {
+        (None, None) => true,
+        (Some('?'), Some(c)) if c != '/' => glob_match(p.as_str(), s.as_str()),
+        (Some(a), Some(b)) if a == b && a != '?' => glob_match(p.as_str(), s.as_str()),
+        _ => false,
+    }
+}
+
+/// Whether `pattern` could match `path` followed by nothing or by more folders.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn could_extend(pattern: &str, path: &str) -> bool {
+    if path.is_empty() || pattern.starts_with("**") {
+        return true;
+    }
+    if let Some(rest) = pattern.strip_prefix('*') {
+        let end = path.find('/').unwrap_or(path.len());
+        return end == path.len() || starts(path, end).any(|i| could_extend(rest, &path[i..]));
+    }
+    let (mut p, mut s) = (pattern.chars(), path.chars());
+    match (p.next(), s.next()) {
+        (Some('?'), Some(c)) if c != '/' => could_extend(p.as_str(), s.as_str()),
+        (Some(a), Some(b)) if a == b && a != '?' => could_extend(p.as_str(), s.as_str()),
+        _ => false,
+    }
+}
+
+/// The character boundaries of `s` up to `end`, both ends included.
+fn starts(s: &str, end: usize) -> impl Iterator<Item = usize> + '_ {
+    s[..end].char_indices().map(|(i, _)| i).chain([end])
 }
 
 /// The settings with every path made absolute and canonical, ready to become a profile.
@@ -82,6 +163,9 @@ pub struct Rules {
     pub write: Vec<PathBuf>,
     pub deny_write: Vec<PathBuf>,
     pub deny_write_globs: Vec<Glob>,
+    /// How many of `deny_write_globs`, from the start, are the user's rather than built in.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub user_write_globs: usize,
     /// Paths that may be written inside but never renamed, deleted or created: `.git` itself.
     pub pinned_globs: Vec<Glob>,
     pub network: Network,
@@ -140,6 +224,7 @@ impl Settings {
         let write = literals("write", &self.write)?;
         let (deny_read, deny_read_globs) = split(&self.deny_read)?;
         let (deny_write, mut deny_write_globs) = split(&self.deny_write)?;
+        let user_write_globs = deny_write_globs.len();
         let mut pinned_globs = Vec::new();
         for root in &write {
             for name in NEVER_WRITTEN {
@@ -162,6 +247,7 @@ impl Settings {
             write,
             deny_write,
             deny_write_globs,
+            user_write_globs,
             pinned_globs,
             network: network(&self.network)?,
         })
@@ -215,7 +301,7 @@ fn depth(path: &Path) -> usize {
 }
 
 /// The deepest entry at or above `path` decides; a tie goes to the deny.
-fn deepest(path: &Path, allow: &[PathBuf], deny: &[PathBuf], default: bool) -> bool {
+pub(crate) fn deepest(path: &Path, allow: &[PathBuf], deny: &[PathBuf], default: bool) -> bool {
     let best = |list: &[PathBuf]| {
         list.iter()
             .filter(|e| path.starts_with(e))
@@ -328,6 +414,8 @@ fn glob(base: &Path, pattern: &str) -> Glob {
     Glob {
         regex,
         base: base.to_path_buf(),
+        pattern: pattern.to_string(),
+        subtree: true,
     }
 }
 
@@ -336,6 +424,7 @@ fn exact(base: &Path, pattern: &str) -> Glob {
     let mut g = glob(base, pattern);
     g.regex.truncate(g.regex.len() - "(/.*)?$".len());
     g.regex.push('$');
+    g.subtree = false;
     g
 }
 
@@ -396,6 +485,21 @@ mod tests {
             [r"^/a/(.*/)?\.env[^/]*(/.*)?$", r"^/h/k[^/]y(/.*)?$"]
         );
         assert_eq!(r.deny_read_globs[0].base, PathBuf::from("/a"));
+    }
+
+    #[test]
+    fn a_glob_matches_names_with_any_number_of_folders_between() {
+        let r = rules(r#"{"denyRead": ["/w/**/.env*", "/w/a/*.pem"]}"#);
+        let (env, pem) = (&r.deny_read_globs[0], &r.deny_read_globs[1]);
+        assert!(env.matches(Path::new("/w/.env")));
+        assert!(env.matches(Path::new("/w/x/y/.env.local")));
+        assert!(!env.matches(Path::new("/w/x/env")));
+        assert!(!env.matches(Path::new("/elsewhere/.env")));
+        assert!(pem.matches(Path::new("/w/a/key.pem")));
+        assert!(
+            !pem.matches(Path::new("/w/a/b/key.pem")),
+            "* stays inside one folder"
+        );
     }
 
     #[test]

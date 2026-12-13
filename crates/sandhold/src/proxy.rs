@@ -74,11 +74,25 @@ pub fn environment(port: u16, java_options: Option<&str>) -> Vec<(&'static str, 
     vars.push((
         "GIT_SSH_COMMAND",
         format!(
-            "ssh -o ControlMaster=no -o ControlPath=none \
-             -o ProxyCommand='/usr/bin/nc -X 5 -x 127.0.0.1:{port} %h %p'"
+            "ssh -o ControlMaster=no -o ControlPath=none -o ProxyCommand='{}'",
+            socks_command(port)
         ),
     ));
     vars
+}
+
+/// The system's `nc` as a SOCKS5 client: macOS's and Debian's are OpenBSD's, Fedora's is nmap's
+/// `ncat`, which spells the same thing differently.
+fn socks_command(port: u16) -> String {
+    let ncat = std::fs::canonicalize("/usr/bin/nc").is_ok_and(|p| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().contains("ncat"))
+    });
+    if ncat {
+        format!("/usr/bin/nc --proxy-type socks5 --proxy 127.0.0.1:{port} %h %p")
+    } else {
+        format!("/usr/bin/nc -X 5 -x 127.0.0.1:{port} %h %p")
+    }
 }
 
 /// Serves on a thread of its own, for as long as sandhold lives.
