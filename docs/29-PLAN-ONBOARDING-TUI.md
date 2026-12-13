@@ -10,7 +10,7 @@ reasoning, and 21.17–21.35 what changed while building. This file sets the ord
 | 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) and 42b (web) built 2026-12-11; container runs and the Telegram turn pending |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | built, 2026-12-12; live embedded, attached and in the image |
 | 44 | Input on Ink 8: one key per keypress in every terminal (21.30) | built, 2026-12-13; `keys` in Warp still to confirm by hand |
-| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem built, 2026-12-13 (21.37); the proxy, Linux, limits, `confine` and the release to come |
+| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem and network built, 2026-12-13 (21.37, 21.38); Linux, limits, `confine` and the release to come |
 | 46 | Lean `init`: the approval card asks, so `init` stops asking about access, the web, apps, channels, skills, the service and the location (21.34) | built, 2026-12-13 |
 
 40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44, then 46. 45 touches none of the others' files.
@@ -258,14 +258,19 @@ changing what an existing agent has.
 
 **Non-goals.** UDP filtering via seccomp (21.14 ceiling); Windows; a sandbox that auto-allows approvals.
 
-**Built so far (2026-12-13): the macOS filesystem (21.37).** `crates/sandhold` (Rust, serde only), `sandhold --settings <file>
-[--print-profile] -- <cmd>`; the settings and their rules are in its `README.md`. The escape suite (`tests/escape.rs`, 45 cases on a
-fake machine) runs every case unconfined first, where each attack must succeed, then under sandhold, then under srt when
-`SANDHOLD_SRT` names it. srt 0.0.83 agrees on every case but three, each explained in the suite (two are files srt leaves open). Each of the nine mechanisms
-(the unlink-and-create twins, the pinned folders, the built-in denies, git's redirects, the pinned `.git`, a readable write root,
-`deny default`, the rename deny on globs, canonical paths) turns the suite red when removed. Release binary 617 KB; `sh -c true` costs 10 to 17 ms more under
-sandhold and 106 ms more under srt (50 runs, twice). Not yet: the allowlist proxy, Linux, limits, the `confine` backend, CI and
-the release matrix. On Linux the binary refuses with exit 125.
+**Built so far (2026-12-13): the macOS filesystem (21.37) and network (21.38).** `crates/sandhold` (Rust, serde and libc), `sandhold --settings <file>
+[--print-profile] -- <cmd>`; the settings and their rules are in its `README.md`. The escape suite (`tests/escape.rs`, 62 cases on a
+fake machine, 5 of them online behind `SANDHOLD_NET=1`) runs every case unconfined first, where each attack must succeed, then under
+sandhold, then under srt when `SANDHOLD_SRT` names it. srt 0.0.83 agrees on every case but six, each explained in the suite: two
+files srt leaves open, the write root inside a `denyRead`, UDP to the proxy's port, and two HTTPS clients that srt breaks (its
+trust services are closed and it does not set `NODE_USE_ENV_PROXY`). A separate test proves that what the command leaves running
+dies with it. The filesystem's nine mechanisms (the unlink-and-create twins, the pinned folders, the
+built-in denies, git's redirects, the pinned `.git`, a readable write root, `deny default`, the rename deny on globs, canonical paths)
+each turn the suite red when removed, and so do the network's twenty (deny before allow, ports, the address guard and its
+loopback, listed-address, own-address, carried-address and digit rules, case-blind wildcards, mapped entries, both rewritten
+heads, credentials in a URL, the profile's single TCP port held on both loopbacks, the proxy variables, and the group kill).
+Nine of those came from an adversarial review (21.38). Release binary 857 KB; `sh -c true` costs 7 to 9 ms more under sandhold,
+proxy or not, and 106 ms more under srt. Not yet: Linux, limits, the `confine` backend, CI and the release matrix. On Linux the binary refuses with exit 125.
 
 **Acceptance.**
 - The escape suite agrees with the oracle on each platform.
