@@ -10,7 +10,7 @@ reasoning, and 21.17–21.35 what changed while building. This file sets the ord
 | 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) and 42b (web) built 2026-12-11; container runs and the Telegram turn pending |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | built, 2026-12-12; live embedded, attached and in the image |
 | 44 | Input on Ink 8: one key per keypress in every terminal (21.30) | built, 2026-12-13; `keys` in Warp still to confirm by hand |
-| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem and network built, 2026-12-13 (21.37, 21.38); Linux, limits, `confine` and the release to come |
+| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem and network, and Linux, built 2026-12-13 (21.37, 21.38, 21.39); limits, `confine` and the release to come |
 | 46 | Lean `init`: the approval card asks, so `init` stops asking about access, the web, apps, channels, skills, the service and the location (21.34) | built, 2026-12-13 |
 
 40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44, then 46. 45 touches none of the others' files.
@@ -258,7 +258,7 @@ changing what an existing agent has.
 
 **Non-goals.** UDP filtering via seccomp (21.14 ceiling); Windows; a sandbox that auto-allows approvals.
 
-**Built so far (2026-12-13): the macOS filesystem (21.37) and network (21.38).** `crates/sandhold` (Rust, serde and libc), `sandhold --settings <file>
+**Built so far (2026-12-13): the macOS filesystem (21.37) and network (21.38), and Linux (21.39).** `crates/sandhold` (Rust, serde and libc), `sandhold --settings <file>
 [--print-profile] -- <cmd>`; the settings and their rules are in its `README.md`. The escape suite (`tests/escape.rs`, 62 cases on a
 fake machine, 5 of them online behind `SANDHOLD_NET=1`) runs every case unconfined first, where each attack must succeed, then under
 sandhold, then under srt when `SANDHOLD_SRT` names it. srt 0.0.83 agrees on every case but six, each explained in the suite: two
@@ -270,7 +270,18 @@ each turn the suite red when removed, and so do the network's twenty (deny befor
 loopback, listed-address, own-address, carried-address and digit rules, case-blind wildcards, mapped entries, both rewritten
 heads, credentials in a URL, the profile's single TCP port held on both loopbacks, the proxy variables, and the group kill).
 Nine of those came from an adversarial review (21.38). Release binary 857 KB; `sh -c true` costs 7 to 9 ms more under sandhold,
-proxy or not, and 106 ms more under srt. Not yet: Linux, limits, the `confine` backend, CI and the release matrix. On Linux the binary refuses with exit 125.
+proxy or not, and 106 ms more under srt.
+
+Linux (21.39): Landlock everywhere, a mount layer where user namespaces work, a seccomp filter, and a
+connect supervisor for domain lists; the README's Linux section has the rules and ceilings. The
+suite runs in two containers, Docker's default seccomp (Landlock alone, where the denies inside the
+workspace are left out and a test proves they are refused) and seccomp unconfined (the mount layer,
+with srt 0.0.83 as the oracle). It has 82 cases now, 78 on Linux; srt agrees on all but thirteen there,
+each explained, and `FLOOR` lists the 21 expected to get through without the mount layer. Each of 30
+mechanisms, removed in turn, turns a test red. An adversarial review confirmed about 40 issues, all
+fixed or documented (21.39). Release binary 1.09 MB; `sh -c true` costs about 1 ms more, plus 170 ms
+with the mount layer in a 131,000-entry checkout (`evals/sandhold/`, Linux only). Not yet: limits,
+the `confine` backend, CI and the release matrix.
 
 **Acceptance.**
 - The escape suite agrees with the oracle on each platform.
