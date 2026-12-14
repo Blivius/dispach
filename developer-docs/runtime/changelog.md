@@ -19,6 +19,7 @@
 - The console's new-agent form follows the provider you pick: its endpoint, key and model defaults come from the same walk `init` uses, the model field lists what the provider serves, and both models are checked with a short turn before the agent is written. A fallback can be added there too. New routes: `POST /v1/provision/steps`, `/v1/provision/models`, `/v1/provision/verify`; the client gains `provisionSteps()`, `provisionModels()` and `provisionVerify()`.
 
 - `tools.providers.system.confine` runs commands under sandhold where it is installed, on macOS as well as Linux. New under `confine`: `network` (`none`, or `allow`/`deny` lists of domains) and `limits` (`memoryMb`, `processes`, `cpuSeconds`, `wallSeconds`, `fileSizeMb`). `DISPACH_SANDHOLD` names the binary.
+- sandhold ships with every install: `npm i -g dispach` installs the build for its platform (`sandhold-darwin-arm64`, `-darwin-x64`, `-linux-x64`, `-linux-arm64`), and the standalone archives, the brew formula and the image carry it. Linux builds are static and run on glibc and Alpine alike. The binaries are also attached to the GitHub Release, and the crate is on crates.io (`cargo install sandhold`).
 
 ### Changed
 

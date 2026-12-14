@@ -8,6 +8,20 @@ sandhold --settings settings.json -- git status
 sandhold --settings settings.json --print-profile    # what it would apply: the macOS profile, or Linux's rules
 ```
 
+## Install
+
+Dispach installs it for you: `npm i -g dispach` pulls the build for your platform, and the
+standalone archives, the brew formula and the image carry it. On its own:
+
+- `cargo install sandhold`
+- a binary from a [release](https://github.com/blivius/dispach/releases):
+  `sandhold-darwin-arm64.tar.gz`, `-darwin-x64`, `-linux-x64`, `-linux-arm64`, listed in `SHA256SUMS`.
+  The Linux builds are static (musl), so one runs on glibc and Alpine alike.
+
+`sandhold --version` prints the version, which is Dispach's.
+
+## What it does
+
 Built so far: the filesystem, the network and resource limits on **macOS** and **Linux**. On macOS a
 Seatbelt profile is applied with `sandbox_init` before the command is exec'd. On Linux it is
 Landlock, a seccomp filter and, where the system allows user namespaces, a mount layer (below). A
