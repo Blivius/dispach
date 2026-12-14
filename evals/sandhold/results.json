@@ -1,36 +1,74 @@
 {
-  "measuredAt": "2026-12-13T16:16:35+00:00",
-  "commit": "c9311acb",
+  "measuredAt": "2026-12-13T18:05:36+00:00",
+  "commit": "659d5836",
   "kernel": "Linux 7.0.14-linuxkit",
-  "binaryBytes": 1092904,
+  "binaryBytes": 1109056,
   "landlockOnly": {
     "mode": "landlock",
-    "bareMs": 0.22,
-    "noNetworkMs": 0.91,
-    "proxyMs": 1.49,
-    "checkoutEntries": 131112,
-    "checkoutMs": 1.05,
-    "checkoutWithoutNodeModulesEntries": 36502,
-    "checkoutWithoutNodeModulesMs": 1.06,
+    "bareMs": 0.2,
+    "noNetworkMs": 0.85,
+    "proxyMs": 0.91,
+    "checkoutEntries": 131441,
+    "checkoutMs": 0.9,
+    "checkoutWithoutNodeModulesEntries": 36831,
+    "checkoutWithoutNodeModulesMs": 0.92,
+    "limits": {
+      "pollMs": 50,
+      "pollWhileRisingMs": 2,
+      "bareMs": 0.2,
+      "measuredLimitsMs": 0.77,
+      "processesHeldBy": "poll",
+      "forkBombLimit": 64,
+      "forkBombStoppedAt": [
+        71,
+        87,
+        111,
+        138,
+        183
+      ],
+      "memoryLimitMb": 256,
+      "memoryStoppedAtMb": [
+        308,
+        319,
+        321,
+        329,
+        330
+      ]
+    },
     "loadAverage": [
-      1.31,
-      0.79,
-      0.68
+      7.49,
+      431.59,
+      445.66
     ]
   },
   "withMountLayer": {
     "mode": "landlock+namespaces",
-    "bareMs": 0.24,
-    "noNetworkMs": 1.17,
-    "proxyMs": 1.31,
-    "checkoutEntries": 131112,
-    "checkoutMs": 165.18,
-    "checkoutWithoutNodeModulesEntries": 36502,
-    "checkoutWithoutNodeModulesMs": 46.84,
+    "bareMs": 0.21,
+    "noNetworkMs": 1.14,
+    "proxyMs": 1.33,
+    "checkoutEntries": 131441,
+    "checkoutMs": 172.14,
+    "checkoutWithoutNodeModulesEntries": 36831,
+    "checkoutWithoutNodeModulesMs": 47.89,
+    "limits": {
+      "pollMs": 50,
+      "pollWhileRisingMs": 2,
+      "bareMs": 0.21,
+      "measuredLimitsMs": 0.76,
+      "processesHeldBy": "kernel",
+      "memoryLimitMb": 256,
+      "memoryStoppedAtMb": [
+        353,
+        405,
+        406,
+        410,
+        427
+      ]
+    },
     "loadAverage": [
-      1.48,
-      0.94,
-      0.73
+      5.58,
+      397.09,
+      433.87
     ]
   }
 }

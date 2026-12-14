@@ -389,6 +389,17 @@
         },
         {
             "section": "Sandbox (sandhold)",
+            "claim": "sandhold's measured limits stop a command a little past the limit: a fork bomb against 64 processes at 71 to 183, Python allocating as fast as it can against 256 MB at 308 to 427 MB; a command with measured limits still costs under 1 ms more than unconfined (0.75 ms against 0.2)",
+            "evidence": "`evals/sandhold/results.json` (2026-12-14)",
+            "scope": "Linux, Docker's default seccomp profile (the bomb) and both modes (memory), five runs each",
+            "limitation": "One machine; the overshoot grows with how fast the command forks or allocates. With a user namespace the kernel holds the process count exactly",
+            "status": "verified",
+            "files": [
+                "evals/sandhold/results.json"
+            ]
+        },
+        {
+            "section": "Sandbox (sandhold)",
             "claim": "The escape suite's attacks fail under sandhold on macOS and Linux, and srt agrees except where `EXPLAINED` says why",
             "evidence": "`crates/sandhold/README.md` (Tests), `crates/sandhold/tests/escape.rs`, `crates/sandhold/tests/linux/run.sh`",
             "scope": "82 cases; srt 0.0.83 as the oracle",
@@ -513,7 +524,7 @@
             "results": [
                 "results.json"
             ],
-            "measuredAt": "2026-12-13T16:16:35+00:00"
+            "measuredAt": "2026-12-13T18:05:36+00:00"
         },
         {
             "name": "scenarios",
