@@ -5,6 +5,9 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# sandhold's npm wrappers get their binary at release (.github/workflows/sandhold.yml)
+crates/sandhold/npm/*/bin/
+
 # compiled standalone binaries — `bun build --compile` output, 61-103 MB each
 
 # secrets — manifests reference env var names; values live here and never in git

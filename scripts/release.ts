@@ -28,6 +28,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { stampSandhold } from "./lib/sandhold-version.ts"
 import { compareVersions, isPrerelease, parseVersion, type Version } from "./semver.ts"
 
 const ROOT = resolve(import.meta.dirname, "..")
@@ -126,6 +127,16 @@ if (!versionTs.includes(`VERSION = "${pkg.version}"`)) {
 }
 writeFileSync(VERSION_TS, versionTs.replace(`VERSION = "${pkg.version}"`, `VERSION = "${version}"`))
 
+// sandhold carries the same number: its four npm packages, the CLI's pins on them, and the crate.
+try {
+    stampSandhold(ROOT, pkg.version, version)
+} catch (error) {
+    fail(
+        (error as Error).message,
+        "Every sandhold copy must say the CLI's current version first (scripts/lib/sandhold-version.ts lists them).",
+    )
+}
+
 // The lockfile records workspace versions.
 run("bun", ["install"])
 
@@ -137,7 +148,7 @@ run("bun", ["scripts/changelog-page.ts"])
 
 process.stdout.write(`\n  ${pkg.version} → ${version}\n`)
 process.stdout.write(
-    "    packages/cli/package.json\n    packages/core/src/version.ts\n    CHANGELOG.md\n    bun.lock\n    developer-docs/reference/openapi.json\n    every fact copy (scripts/facts.ts)\n    developer-docs/runtime/changelog.md\n",
+    "    packages/cli/package.json\n    packages/core/src/version.ts\n    crates/sandhold (Cargo.toml, npm/*/package.json) and Cargo.lock\n    CHANGELOG.md\n    bun.lock\n    developer-docs/reference/openapi.json\n    every fact copy (scripts/facts.ts)\n    developer-docs/runtime/changelog.md\n",
 )
 
 if (!argv.includes("--no-gate")) {
@@ -179,8 +190,8 @@ process.stdout.write(`
   ${
       prerelease
           ? "A pre-release tag publishes npm under the `next` dist-tag, a GitHub pre-release and the image at this version only — never `latest`, and never the Homebrew tap."
-          : "The tag publishes: npm, the GitHub Release (notes from CHANGELOG.md), the Homebrew tap, the image."
+          : "The tag publishes: npm (with sandhold's four platform packages), the GitHub Release (notes from CHANGELOG.md), the Homebrew tap, the image, and the sandhold crate."
 }
-  Watch it at https://github.com/blivius/dispach/actions — it needs NPM_TOKEN, TAP_TOKEN and DOCKERHUB_TOKEN set.
+  Watch it at https://github.com/blivius/dispach/actions — it needs NPM_TOKEN, TAP_TOKEN, DOCKERHUB_TOKEN, PLUGINS_TOKEN and CARGO_REGISTRY_TOKEN set.
 
 `)

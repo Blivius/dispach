@@ -49,7 +49,11 @@
     },
     "optionalDependencies": {
         "ink": "8.0.0",
-        "react": "19.3.1"
+        "react": "19.3.1",
+        "sandhold-darwin-arm64": "0.4.3",
+        "sandhold-darwin-x64": "0.4.3",
+        "sandhold-linux-arm64": "0.4.3",
+        "sandhold-linux-x64": "0.4.3"
     },
     "publishConfig": {
         "access": "public"

@@ -1,12 +1,17 @@
 [package]
 name = "sandhold"
-version = "0.0.0"
+# Dispach's version: `bun run release` writes it here, in Cargo.lock and in npm/*/package.json.
+version = "0.4.3"
 edition = "2021"
 rust-version = "1.80"
 license = "Apache-2.0"
-description = "Run a command inside a filesystem sandbox described by a settings file"
+description = "Run a command inside a sandbox (filesystem, network, resource limits) described by a settings file"
 repository = "https://github.com/blivius/dispach"
-publish = false
+readme = "README.md"
+keywords = ["sandbox", "landlock", "seatbelt", "seccomp", "agent"]
+categories = ["command-line-utilities", "os"]
+# The npm wrappers carry a binary at release; the crate is the source alone.
+exclude = ["npm"]
 
 [dependencies]
 libc = "0.2"
