@@ -413,6 +413,44 @@ path and nested in a `tools.providers` value. It cannot stop a command reading t
 reads into `X` at start without putting the value in the process's environment block) or mount `/proc`
 with `hidepid=2`.
 
+`tools.providers.system.confine` (since 0.2.6) runs every `exec` and skill script inside a sandbox:
+`agent` gives a command the agent's directory and its `writeRoots`, `workspace` (since 0.2.7) only the
+workspace, the agent's private `.tmp` and its writeRoots, with `skills/` readable, so the agent's
+`.env` and `agent.yaml` are out of reach. It also confines reads as `confineReads` does and scrubs the
+environment unless `env` lists names. On Linux a command reads nothing else but the system's folders
+(`/usr`, `/etc`, `/proc` and the like); on macOS the home folder and the folder holding the agents are
+closed, the agent's own roots excepted. `.git/config` stays writable; `.git/hooks` and the shell's
+startup files do not where sandhold runs. Where nothing can confine, a confined command is refused
+(`exec_confine_unavailable`), never run unconfined.
+
+The sandbox is **sandhold** (`crates/sandhold`) wherever it is found, at the first command and never
+at boot: `DISPACH_SANDHOLD` naming the binary (empty turns it off), then the `sandhold-<os>-<arch>`
+package, then `PATH`. Without it Linux falls back to a Landlock launcher in `python3`, which holds the
+filesystem and nothing else; macOS has no fallback. Two settings need sandhold and `confine`, and
+`validate` refuses either without `confine`:
+
+```yaml
+tools:
+  providers:
+    system:
+      confine: workspace
+      network:                       # left out: every connection, as before. Or: network: none
+        allow: [github.com, "*.npmjs.org"]
+        deny: [gist.github.com]
+      limits:                        # each optional, a whole number above 0
+        memoryMb: 1024               # the command and everything it starts, together
+        processes: 256               # threads included
+        cpuSeconds: 600
+        wallSeconds: 900
+        fileSizeMb: 512
+```
+
+`network.allow` and `deny` take names, `*.name`, `localhost` and addresses, each with an optional
+`:port`, as sandhold's `allowedDomains` and `deniedDomains` do. A refused connection prints
+`sandhold: blocked <host>:<port>`, and a command past a limit is stopped with exit 137 and a line
+naming the limit; `exec`'s result then names the setting, which a person changes. The rules and
+ceilings are in `crates/sandhold/README.md`. `config_set` refuses `confine`, `network` and `limits`.
+
 `exec` takes `command`, `workdir`, `timeoutMs`, `pty`, and `background`. It takes **no `env`
 argument**, deliberately: a per-call environment map is invisible to the policy engine, which matches
 the command string, so `{PATH: "/tmp/evil"}` beside `git status` would pass a rule that never saw the
@@ -498,6 +536,7 @@ put the security fields out of reach; and these edits are refused whatever the p
 | any provider's `baseUrl` (Composio's, the web search backend's, Firecrawl's; Firecrawl is a web backend that is **experimental since 0.2.0** and may change in a minor release), by path or nested inside a `tools.providers` value | where a provider sends its requests is where its credential goes; an agent that could set it could send its token and every query anywhere |
 | the system provider's `confineReads`, by path or nested inside a `tools.providers` value | which files the agent may read is the person's; an agent that could turn it off could read the other agents' notes it keeps out of reach |
 | any provider's `personal` flag (Composio's, an MCP server's), by path or nested inside a `tools.providers` value | whose turns may use the owner's connected accounts is the person's; an agent in a room that could set it to `false` would hand those accounts to everyone there |
+| the system provider's `confine`, `network` and `limits`, by path or nested inside a `tools.providers` value | where a command may reach and what it may use is the person's; an agent that could edit them could open the network its commands were kept off or lift a limit |
 | the system provider's `env`, by path or nested inside a `tools.providers` value | what a command can see of the environment is containment; an agent that could set `inherit` back could hand its shell every secret the scrub keeps out |
 | `skills.trusted`, by path or nested inside a `skills` value | which skills may run code is the person's; an agent that could add a name could make any skill it was handed run its scripts |
 | any `allowFrom`, by path or nested inside a `channels` value | it is the inbound gate; an agent that could widen it could be talked into widening it by the message it is reading |

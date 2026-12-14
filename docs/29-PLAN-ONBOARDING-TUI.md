@@ -10,7 +10,7 @@ reasoning, and 21.17–21.35 what changed while building. This file sets the ord
 | 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) and 42b (web) built 2026-12-11; container runs and the Telegram turn pending |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | built, 2026-12-12; live embedded, attached and in the image |
 | 44 | Input on Ink 8: one key per keypress in every terminal (21.30) | built, 2026-12-13; `keys` in Warp still to confirm by hand |
-| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem and network, Linux, and limits, built 2026-12-13/14 (21.37 to 21.40); `confine` and the release to come |
+| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem and network, Linux, limits and `confine`, built 2026-12-13/14 (21.37 to 21.41); the release to come |
 | 46 | Lean `init`: the approval card asks, so `init` stops asking about access, the web, apps, channels, skills, the service and the location (21.34) | built, 2026-12-13 |
 
 40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44, then 46. 45 touches none of the others' files.
@@ -286,7 +286,14 @@ Limits (21.40): `memoryMb`, `processes`, `cpuSeconds`, `wallSeconds` and `fileSi
 processes are measured over the whole tree (processes by the kernel inside a user namespace), and a
 breach exits 137 with the limit named. `tests/limits.rs` has 13 bounded cases; each of 12 mechanisms,
 removed in turn, turns one red in the mode that uses it. A fork bomb against 64 stops at 71 to 183
-where the count is measured. Not yet: the `confine` backend, CI and the release matrix.
+where the count is measured.
+
+`confine` (21.41): sandhold is the backend wherever it is found, with the launcher as Linux's
+fallback, and `tools.providers.system.network` and `.limits` are read. In Docker, through the CLI and
+a scripted model, `git ls-remote` to github.com is refused with a hint naming the setting while the
+model endpoint and the allowed `registry.npmjs.org` answer. The confine suite passes through sandhold
+in both Linux modes, through the launcher, and through Seatbelt on macOS; each of 9 mechanisms,
+removed in turn, turns a test red. Not yet: CI and the release matrix.
 
 **Acceptance.**
 - The escape suite agrees with the oracle on each platform.

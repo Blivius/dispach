@@ -18,6 +18,8 @@
 - `POST /v1/agents/:id/approvals/:approvalId` takes an optional `note`, and `POST …/messages` an optional `unattended`. The client's `approve()` takes the note and `send()` the flag.
 - The console's new-agent form follows the provider you pick: its endpoint, key and model defaults come from the same walk `init` uses, the model field lists what the provider serves, and both models are checked with a short turn before the agent is written. A fallback can be added there too. New routes: `POST /v1/provision/steps`, `/v1/provision/models`, `/v1/provision/verify`; the client gains `provisionSteps()`, `provisionModels()` and `provisionVerify()`.
 
+- `tools.providers.system.confine` runs commands under sandhold where it is installed, on macOS as well as Linux. New under `confine`: `network` (`none`, or `allow`/`deny` lists of domains) and `limits` (`memoryMb`, `processes`, `cpuSeconds`, `wallSeconds`, `fileSizeMb`). `DISPACH_SANDHOLD` names the binary.
+
 ### Changed
 
 - Turns from a channel, a schedule or a stand-in never wait for an approval: nobody there could answer, so an `ask` is settled by `tools.policy.onNoApprover` at once instead of holding the turn until it times out. Subagents and handoffs inherit their parent's.
