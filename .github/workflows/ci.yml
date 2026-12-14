@@ -489,3 +489,9 @@ jobs:
       - name: test under node
         timeout-minutes: 5
         run: bun run test:node
+
+  # sandhold's own suites on all four platforms it ships for, musl Linux included. The same workflow
+  # builds the binaries a release publishes, so a target that stops building fails here first.
+  sandhold:
+    if: ${{ !github.event.pull_request.draft }}
+    uses: ./.github/workflows/sandhold.yml
