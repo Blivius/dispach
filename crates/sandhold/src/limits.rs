@@ -74,9 +74,10 @@ pub unsafe fn apply(limits: &Limits, kernel_processes: bool) -> Result<(), &'sta
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+// glibc types the resource as its own enum; musl (the released Linux build) and macOS as an int.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 type Resource = libc::__rlimit_resource_t;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 type Resource = libc::c_int;
 
 unsafe fn lower(resource: Resource, value: u64) -> bool {

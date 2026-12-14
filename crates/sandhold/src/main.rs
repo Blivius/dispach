@@ -1,4 +1,4 @@
-//! `sandhold --settings <file> [--print-profile] -- <command> [args...]`
+//! `sandhold --settings <file> [--print-profile] -- <command> [args...]`, or `sandhold --version`
 //!
 //! Confines itself to the settings, then execs the command, which inherits the confinement and
 //! cannot loosen it. With domain lists or limits to measure, and always on Linux, sandhold stays as
@@ -70,6 +70,11 @@ fn parse_args(args: Vec<OsString>) -> Result<Invocation, String> {
 }
 
 fn run(args: Vec<OsString>) -> Result<ExitCode, String> {
+    // What a release checks it shipped: the version is Dispach's, stamped by its release script.
+    if args.len() == 1 && args[0] == "--version" {
+        println!("sandhold {}", env!("CARGO_PKG_VERSION"));
+        return Ok(ExitCode::SUCCESS);
+    }
     let call = parse_args(args)?;
     let text = std::fs::read_to_string(&call.settings)
         .map_err(|e| format!("cannot read the settings {}: {e}", call.settings.display()))?;
