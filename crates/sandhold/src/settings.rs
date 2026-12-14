@@ -29,6 +29,43 @@ pub struct Settings {
     /// `"none"` (the default), `"any"`, or `{allowedDomains, deniedDomains}` for the proxy.
     #[serde(default)]
     pub network: serde_json::Value,
+    #[serde(default)]
+    pub limits: Limits,
+}
+
+/// What the command and everything it starts may use, together. Each is optional, and none is
+/// zero: a limit of nothing would refuse to run the command at all.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Limits {
+    /// Private memory held at once, in MB (2^20 bytes).
+    pub memory_mb: Option<u64>,
+    /// Processes and threads alive at once, the command included, as Linux counts them.
+    pub processes: Option<u64>,
+    /// CPU time used in all, by every process, those that have ended included.
+    pub cpu_seconds: Option<u64>,
+    /// Time since the command started.
+    pub wall_seconds: Option<u64>,
+    /// The largest file a write may make, in MB.
+    pub file_size_mb: Option<u64>,
+}
+
+impl Limits {
+    fn check(&self) -> Result<(), String> {
+        let named = [
+            ("memoryMb", self.memory_mb),
+            ("processes", self.processes),
+            ("cpuSeconds", self.cpu_seconds),
+            ("wallSeconds", self.wall_seconds),
+            ("fileSizeMb", self.file_size_mb),
+        ];
+        for (name, value) in named {
+            if value == Some(0) {
+                return Err(format!("limits.{name} is 0; leave it out for no limit"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What the command may reach: nothing, anything, or what the domain lists let the proxy dial.
@@ -169,6 +206,7 @@ pub struct Rules {
     /// Paths that may be written inside but never renamed, deleted or created: `.git` itself.
     pub pinned_globs: Vec<Glob>,
     pub network: Network,
+    pub limits: Limits,
 }
 
 /// Files a command must never write inside a writable root, because something outside the
@@ -250,6 +288,10 @@ impl Settings {
             user_write_globs,
             pinned_globs,
             network: network(&self.network)?,
+            limits: {
+                self.limits.check()?;
+                self.limits
+            },
         })
     }
 }
@@ -560,6 +602,36 @@ mod tests {
             net(r#"{"network":{"allowedDomains":["*.github.com"]}}"#).unwrap(),
             Network::Domains(_)
         ));
+    }
+
+    #[test]
+    fn limits_are_optional_whole_numbers_and_none_is_zero() {
+        let limits = |json: &str| {
+            parse(json).and_then(|s| {
+                s.resolve(Path::new("/h"), Path::new("/w"))
+                    .map(|r| r.limits)
+            })
+        };
+        assert_eq!(limits("{}").unwrap(), Limits::default());
+        let got = limits(r#"{"limits":{"memoryMb":512,"processes":64,"cpuSeconds":30,"wallSeconds":60,"fileSizeMb":100}}"#).unwrap();
+        assert_eq!(
+            (
+                got.memory_mb,
+                got.processes,
+                got.cpu_seconds,
+                got.wall_seconds,
+                got.file_size_mb
+            ),
+            (Some(512), Some(64), Some(30), Some(60), Some(100))
+        );
+        assert!(limits(r#"{"limits":{"memory":512}}"#)
+            .unwrap_err()
+            .contains("unknown field"));
+        assert!(limits(r#"{"limits":{"processes":0}}"#)
+            .unwrap_err()
+            .contains("limits.processes is 0"));
+        assert!(limits(r#"{"limits":{"memoryMb":-1}}"#).is_err());
+        assert!(limits(r#"{"limits":{"memoryMb":0.5}}"#).is_err());
     }
 
     #[test]

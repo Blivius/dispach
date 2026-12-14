@@ -52,10 +52,27 @@ pub fn lead(pid: u32) -> bool {
     terminal
 }
 
+/// Kills the group until nothing is left in it. One kill is not enough: a command forking as fast
+/// as it can adds members while the kill goes round, and on macOS those go to launchd with nothing
+/// left to end them (a fork bomb left this way filled a Mac's process table).
 pub fn end(pid: u32, terminal: bool) {
-    // SAFETY: killing the command's own group, then taking the terminal back.
+    let start = std::time::Instant::now();
+    // SAFETY: killing the command's own group, collecting sandhold's own children, then taking
+    // the terminal back.
     unsafe {
-        libc::killpg(pid as i32, libc::SIGKILL);
+        while libc::killpg(pid as i32, libc::SIGKILL) == 0 {
+            // On Linux the dead may be sandhold's, as their subreaper, and stay in the group as
+            // zombies until collected; elsewhere launchd or the command's own processes collect them.
+            while libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) > 0 {}
+            if start.elapsed() > Duration::from_secs(10) {
+                eprintln!(
+                    "sandhold: what the command left running starts new processes faster than \
+                     they can be ended; some may outlive it"
+                );
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         if terminal {
             libc::tcsetpgrp(0, libc::getpgrp());
         }

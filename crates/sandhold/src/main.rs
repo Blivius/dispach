@@ -1,13 +1,16 @@
 //! `sandhold --settings <file> [--print-profile] -- <command> [args...]`
 //!
 //! Confines itself to the settings, then execs the command, which inherits the confinement and
-//! cannot loosen it. With domain lists, sandhold stays as the command's parent instead, serving the
-//! proxy the command's only connection goes to, and exits with the command's status. When it
-//! cannot confine, it exits 125 with a `sandhold:` line on stderr before anything runs; every other
-//! exit status is the command's own.
+//! cannot loosen it. With domain lists or limits to measure, and always on Linux, sandhold stays as
+//! the command's parent instead, serving the proxy the command's only connection goes to and
+//! measuring what it uses, and exits with the command's status. When it cannot confine, it exits
+//! 125 with a `sandhold:` line on stderr before anything runs; when a limit stops the command, 137
+//! with a `sandhold:` line naming the limit. Every other exit status is the command's own.
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod group;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod limits;
 #[cfg(target_os = "linux")]
 mod linux;
 mod network;
@@ -96,15 +99,46 @@ pub(crate) fn cannot_run(command: &OsString, error: &std::io::Error) -> ExitCode
     })
 }
 
+/// The status sandhold leaves with once the command has ended: 137 and the limit's name when a
+/// limit stopped it, otherwise the command's own, as a shell reports it.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn exit_status(
+    status: std::process::ExitStatus,
+    limits: &settings::Limits,
+    stopped: Option<String>,
+) -> ExitCode {
+    use std::os::unix::process::ExitStatusExt;
+    if let Some(limit) = stopped {
+        eprintln!("sandhold: the command passed {limit}, and it was stopped");
+        return ExitCode::from(128 + libc::SIGKILL as u8);
+    }
+    if let (Some(mb), Some(libc::SIGXFSZ)) = (limits.file_size_mb, status.signal()) {
+        eprintln!(
+            "sandhold: the command wrote a file past its size limit of {mb} MB, and was stopped"
+        );
+    }
+    ExitCode::from(match (status.code(), status.signal()) {
+        (Some(code), _) => code as u8,
+        (None, Some(signal)) => 128u8.wrapping_add(signal as u8),
+        _ => 1,
+    })
+}
+
 #[cfg(target_os = "macos")]
 fn confine_and_exec(rules: &settings::Rules, call: &Invocation) -> Result<ExitCode, String> {
     use std::os::unix::process::CommandExt;
-    if let settings::Network::Domains(domains) = &rules.network {
-        return confine_behind_proxy(rules, domains.clone(), call);
+    let domains = match &rules.network {
+        settings::Network::Domains(domains) => Some(domains.clone()),
+        _ => None,
+    };
+    // Any limit keeps sandhold as the parent, which is what reports the one that stopped it.
+    if domains.is_some() || rules.limits != settings::Limits::default() {
+        return confine_as_parent(rules, domains, call);
     }
     let profile = seatbelt::profile(rules, None);
     if call.print_profile {
         print!("{profile}");
+        print_limits(&rules.limits);
         return Ok(ExitCode::SUCCESS);
     }
     seatbelt::apply(&profile)?;
@@ -115,39 +149,65 @@ fn confine_and_exec(rules: &settings::Rules, call: &Invocation) -> Result<ExitCo
     Ok(cannot_run(&call.command[0], &error))
 }
 
-/// Binds the proxy, starts the command confined to reaching it alone, serves it, and waits.
+/// `--print-profile`'s limits, as comments a Seatbelt profile allows.
 #[cfg(target_os = "macos")]
-fn confine_behind_proxy(
+fn print_limits(limits: &settings::Limits) {
+    for line in limits::describe(limits, false) {
+        println!("; {line}");
+    }
+}
+
+/// Starts the command confined and stays as its parent: binds and serves the proxy when there are
+/// domain lists, measures the limits that need it, and waits.
+#[cfg(target_os = "macos")]
+fn confine_as_parent(
     rules: &settings::Rules,
-    domains: network::Domains,
+    domains: Option<network::Domains>,
     call: &Invocation,
 ) -> Result<ExitCode, String> {
-    use std::os::unix::process::{CommandExt, ExitStatusExt};
-    let listeners = proxy::bind().map_err(|e| format!("cannot start the network proxy: {e}"))?;
-    let port = listeners[0]
-        .local_addr()
-        .map_err(|e| format!("cannot start the network proxy: {e}"))?
-        .port();
-    let profile = seatbelt::profile(rules, Some(port));
+    use std::os::unix::process::CommandExt;
+    let listeners = match domains {
+        Some(_) => Some(proxy::bind().map_err(|e| format!("cannot start the network proxy: {e}"))?),
+        None => None,
+    };
+    let port = match &listeners {
+        Some(l) => Some(
+            l[0].local_addr()
+                .map_err(|e| format!("cannot start the network proxy: {e}"))?
+                .port(),
+        ),
+        None => None,
+    };
+    let profile = seatbelt::profile(rules, port);
     if call.print_profile {
         print!("{profile}");
+        print_limits(&rules.limits);
         return Ok(ExitCode::SUCCESS);
     }
     let mut command = std::process::Command::new(&call.command[0]);
     command
         .args(&call.command[1..])
-        .envs(proxy::environment(
-            port,
-            std::env::var("JAVA_TOOL_OPTIONS").ok().as_deref(),
-        ))
-        .env_remove("NO_PROXY")
-        .env_remove("no_proxy")
         // A group of its own, so that everything it leaves behind can be killed with it.
         .process_group(0);
+    if let Some(port) = port {
+        command
+            .envs(proxy::environment(
+                port,
+                std::env::var("JAVA_TOOL_OPTIONS").ok().as_deref(),
+            ))
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy");
+    }
+    let limits = rules.limits;
     // SAFETY: runs in the child between fork and exec. sandhold has started no thread yet, so
     // allocating here is safe; on failure the child reports and leaves without running anything.
     unsafe {
         command.pre_exec(move || {
+            if let Err(why) = limits::apply(&limits, false) {
+                let line = format!("sandhold: {why}\n");
+                libc::write(2, line.as_ptr().cast(), line.len());
+                libc::_exit(i32::from(CANNOT_CONFINE));
+            }
             if let Err(why) = seatbelt::apply(&profile) {
                 let line = format!("sandhold: {why}\n");
                 libc::write(2, line.as_ptr().cast(), line.len());
@@ -161,7 +221,10 @@ fn confine_behind_proxy(
         Err(error) => return Ok(cannot_run(&call.command[0], &error)),
     };
     let terminal = group::lead(child.id());
-    proxy::serve(listeners, domains);
+    let watch = limits::watch(&rules.limits, false, child.id());
+    if let (Some(listeners), Some(domains)) = (listeners, domains) {
+        proxy::serve(listeners, domains);
+    }
     let status = group::wait(child.id());
     // Whatever the command left running keeps its grant to the proxy's port, and would reach
     // whatever binds that port next: it ends with the command.
@@ -169,12 +232,9 @@ fn confine_behind_proxy(
     // group when sandhold itself is SIGKILLed; Dispach sends SIGTERM first, which sandhold
     // passes on and enforces within a second.
     group::end(child.id(), terminal);
+    let stopped = watch.and_then(limits::Watch::finish);
     let status = status.map_err(|e| format!("lost track of the command: {e}"))?;
-    Ok(ExitCode::from(match (status.code(), status.signal()) {
-        (Some(code), _) => code as u8,
-        (None, Some(signal)) => 128u8.wrapping_add(signal as u8),
-        _ => 1,
-    }))
+    Ok(exit_status(status, &rules.limits, stopped))
 }
 
 #[cfg(target_os = "linux")]

@@ -2,19 +2,19 @@
 //! the system calls that could undo either, and a mount layer where namespaces are allowed.
 //!
 //! sandhold stays as the command's parent on Linux, always: it holds the proxy and the connect
-//! supervisor when there are domain lists, removes the mount layer's placeholders afterwards, and
-//! kills whatever the command leaves running.
+//! supervisor when there are domain lists, measures the limits that need it, removes the mount
+//! layer's placeholders afterwards, and kills whatever the command leaves running.
 
 mod landlock;
 mod namespace;
 mod seccomp;
 
-use crate::settings::{Network, Rules};
-use crate::{group, proxy, Invocation, CANNOT_CONFINE};
+use crate::settings::{Limits, Network, Rules};
+use crate::{group, limits, proxy, Invocation, CANNOT_CONFINE};
 use std::ffi::CString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -40,7 +40,14 @@ pub fn confine_and_exec(rules: &Rules, call: &Invocation) -> Result<ExitCode, St
         Network::Domains(d) => Some(d.clone()),
         _ => None,
     };
-    let layered = !rules.write.is_empty() && namespace::available();
+    // A user namespace is also what lets the kernel count the command's processes alone, so a
+    // process limit enters one even with nothing to write.
+    let layered =
+        (!rules.write.is_empty() || rules.limits.processes.is_some()) && namespace::available();
+    // Root's processes are never counted against RLIMIT_NPROC, in a namespace or not.
+    // SAFETY: a plain getter.
+    let kernel_processes =
+        layered && rules.limits.processes.is_some() && unsafe { libc::geteuid() } != 0;
     let found = namespace::scan(rules, layered)?;
     if !layered {
         if let Some(path) = found.user_denies.first() {
@@ -77,6 +84,9 @@ pub fn confine_and_exec(rules: &Rules, call: &Invocation) -> Result<ExitCode, St
 
     if call.print_profile {
         print_plan(abi, layered, rules, &compiled, &found, port);
+        for line in limits::describe(&rules.limits, kernel_processes) {
+            println!("{line}");
+        }
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -95,6 +105,7 @@ pub fn confine_and_exec(rules: &Rules, call: &Invocation) -> Result<ExitCode, St
         listeners,
         domains,
         port,
+        (&rules.limits, kernel_processes),
     );
     if let Some(layer) = &mut layer {
         layer.cleanup();
@@ -259,7 +270,9 @@ fn run(
     listeners: Option<Vec<std::net::TcpListener>>,
     domains: Option<crate::network::Domains>,
     port: Option<u16>,
+    (limits, kernel_processes): (&Limits, bool),
 ) -> Result<ExitCode, String> {
+    let limits = *limits;
     let mut command = std::process::Command::new(&call.command[0]);
     command.args(&call.command[1..]).process_group(0);
     if let Some(port) = port {
@@ -306,6 +319,10 @@ fn run(
             }
             // Shared memory: the private tmpfs the mount layer made, or the system's.
             landlock::allow_now(ruleset_fd, c"/dev/shm", shm_rights);
+            // In the user namespace, where RLIMIT_NPROC counts the command's processes alone.
+            if let Err(why) = limits::apply(&limits, kernel_processes) {
+                fail(why);
+            }
             drop_capabilities(last_cap);
             if let Err(why) = landlock::restrict(ruleset_fd) {
                 fail(why);
@@ -338,6 +355,7 @@ fn run(
         Err(error) => return Ok(crate::cannot_run(&call.command[0], &error)),
     };
     let terminal = group::lead(child.id());
+    let watch = limits::watch(&limits, kernel_processes, child.id());
     if let (Some((mine, theirs)), Some(port)) = (pair, port) {
         drop(theirs);
         if let Some(listener) = seccomp::receive_fd(&mine) {
@@ -350,12 +368,9 @@ fn run(
     let status = group::wait(child.id());
     group::end(child.id(), terminal);
     group::reap_orphans();
+    let stopped = watch.and_then(limits::Watch::finish);
     let status = status.map_err(|e| format!("lost track of the command: {e}"))?;
-    Ok(ExitCode::from(match (status.code(), status.signal()) {
-        (Some(code), _) => code as u8,
-        (None, Some(signal)) => 128u8.wrapping_add(signal as u8),
-        _ => 1,
-    }))
+    Ok(crate::exit_status(status, &limits, stopped))
 }
 
 /// Between fork and exec: says why on stderr and leaves, before anything ran.
