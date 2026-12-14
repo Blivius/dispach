@@ -8,11 +8,11 @@ sandhold --settings settings.json -- git status
 sandhold --settings settings.json --print-profile    # what it would apply: the macOS profile, or Linux's rules
 ```
 
-Built so far: the filesystem and the network on **macOS** and **Linux**. On macOS a Seatbelt
-profile is applied with `sandbox_init` before the command is exec'd. On Linux it is Landlock, a
-seccomp filter and, where the system allows user namespaces, a mount layer (below). A domain
-allowlist is enforced by a proxy sandhold serves on both. Resource limits come next. On other
-platforms it refuses rather than runs unconfined.
+Built so far: the filesystem, the network and resource limits on **macOS** and **Linux**. On macOS a
+Seatbelt profile is applied with `sandbox_init` before the command is exec'd. On Linux it is
+Landlock, a seccomp filter and, where the system allows user namespaces, a mount layer (below). A
+domain allowlist is enforced by a proxy sandhold serves on both. On other platforms it refuses
+rather than runs unconfined.
 
 ## Exit status
 
@@ -20,10 +20,12 @@ platforms it refuses rather than runs unconfined.
   invalid settings file, a profile Seatbelt rejects, a Linux kernel without what the settings
   need). Nothing ran.
 - **126 / 127**: the sandbox was on but the command could not be started, or was not found.
-- Anything else is the command's own. With domain lists sandhold stays as the command's parent and
-  exits with its status, or 128 plus the signal that ended it.
+- **137**, with a line naming the limit (`sandhold: the command passed its memory limit of 512 MB
+  (it held 530 MB), and it was stopped`): a limit stopped it (below).
+- Anything else is the command's own. With domain lists or limits sandhold stays as the command's
+  parent and exits with its status, or 128 plus the signal that ended it.
 
-With domain lists, and always on Linux, the command runs in a process group of its own, which gets the terminal when
+With domain lists or limits, and always on Linux, the command runs in a process group of its own, which gets the terminal when
 sandhold has it, so Ctrl-C and terminal input reach the command as usual. sandhold passes `SIGTERM`,
 `SIGHUP`, `SIGINT` and `SIGQUIT` on to the group. After `SIGTERM` or `SIGHUP` it kills the group a
 second later, inside the two seconds Dispach waits before its own `SIGKILL`. When the command exits,
@@ -43,7 +45,8 @@ as neither sandhold nor its terminal could follow it into the background.
   "write": ["/srv/agents/me/workspace", "/srv/agents/me/.tmp"],
   "denyWrite": ["/srv/agents/me/workspace/package.json"],
   "allowGitConfig": false,
-  "network": "none"
+  "network": "none",
+  "limits": { "memoryMb": 1024, "processes": 256, "cpuSeconds": 600, "wallSeconds": 900, "fileSizeMb": 512 }
 }
 ```
 
@@ -55,6 +58,7 @@ as neither sandhold nor its terminal could follow it into the background.
 | `denyWrite` | Places inside a `write` root that cannot be written, renamed or deleted. |
 | `allowGitConfig` | Lets `.git/config` be written inside the write roots (default `false`). |
 | `network` | `"none"` (default), `"any"`, or `{"allowedDomains": [...], "deniedDomains": [...]}`. |
+| `limits` | What the command and everything it starts may use together (below). Each is optional. |
 
 Unknown fields are refused, so a misspelt rule cannot be silently ignored.
 
@@ -121,9 +125,42 @@ decides:
 and git ask `TrustEvaluationAgent`), and trustd fetches the revocation and issuer URLs a certificate
 names outside the proxy. A command could make it fetch a URL that carries data. srt keeps them closed
 unless told otherwise, which breaks HTTPS for Apple's curl, git and every Go program, so sandhold opens
-them. The proxy starts a thread per connection, with no cap until resource limits land. A connection
+them. The proxy starts a thread per connection, with no cap: the limits hold the command, not
+sandhold. A connection
 that goes around the proxy (`curl --noproxy '*'`) fails with the client's own error, and no
 `sandhold:` line, as Seatbelt refuses it before the proxy sees it.
+
+## Limits
+
+| Field | Holds | How |
+| --- | --- | --- |
+| `memoryMb` | Private memory of the whole tree at once (Linux `RssAnon`, macOS `phys_footprint`) | measured |
+| `processes` | Processes **and threads** alive at once, the command included, as Linux counts them | the kernel in a user namespace (Linux), measured elsewhere |
+| `cpuSeconds` | CPU time of the whole tree, processes that have ended included | measured |
+| `wallSeconds` | Time since the command started | timer |
+| `fileSizeMb` | The largest file a write may make | `RLIMIT_FSIZE`, both platforms |
+
+None may be 0. A per-process limit cannot hold a command that starts others, so sandhold measures
+the tree itself: every 50 ms, and every 2 ms while the number of processes is rising. Past a limit
+it kills the whole tree and exits 137 with a line naming the limit. The wall clock sends `SIGTERM`
+first and kills a second later, as a stop does. A write past `fileSizeMb` fails in the kernel: the
+process gets `SIGXFSZ` (sandhold says so when that ends the command) or, if it ignores it, `EFBIG`.
+
+Where Linux gives the command a user namespace (the mount layer's), `RLIMIT_NPROC` counts the
+command's processes alone, so the kernel refuses the fork past the limit
+and the command decides what to do; a process limit enters the namespace even with no write roots.
+Root's processes are never counted, so as root, and wherever user namespaces are refused, it is
+measured. `--print-profile` says which.
+
+**Ceilings** (`evals/sandhold/`, Linux, Docker's default seccomp profile):
+- What a command does between two measurements gets through: a fork bomb against a limit of 64 was
+  stopped at 71 to 183, and Python allocating as fast as it can against 256 MB at 308 to 330 MB
+  (353 to 427 MB in another mode and run). A cgroup would be exact, and none is writable in a container.
+- Memory a forked process shares with its parent until either writes is counted in both.
+  Files in a tmpfs (the private `/dev/shm`) are not counted.
+- On macOS a process that leaves the group and loses its parent goes to launchd: it is no longer
+  measured, and its CPU time is lost. On Linux sandhold is the subreaper and keeps both.
+- CPU time of a process whose parent ignores `SIGCHLD` is not handed to anyone, so it is lost.
 
 ## Linux
 
@@ -203,7 +240,7 @@ reason. Before ABI 6 (Linux 6.12) the command can signal processes outside the s
 runtime included: it can stop them, not read them.
 
 **Cost** (`evals/sandhold/`). A command costs about 1 ms more than unconfined, with or without a
-domain list. The mount layer also walks every write root at each start, skipping only
+domain list or measured limits. The mount layer also walks every write root at each start, skipping only
 `.git/objects`: about 170 ms for a checkout of this repository (131,000 entries, 95,000 of them in
 `node_modules`), 47 ms without `node_modules`. Without the mount layer nothing is walked.
 
@@ -240,7 +277,7 @@ domain list. The mount layer also walks every write root at each start, skipping
 ## Tests
 
 ```sh
-cargo test -p sandhold                                          # unit tests and the escape suite
+cargo test -p sandhold                                          # unit tests, the escape suite and the limits
 SANDHOLD_SRT=/path/to/srt cargo test -p sandhold --test escape -- --nocapture   # with srt as the oracle
 SANDHOLD_NET=1 cargo test -p sandhold --test escape                             # adds the cases that need the internet
 ```
@@ -249,7 +286,9 @@ On Linux the suite runs in whichever mode the system gives. `tests/linux/run.sh 
 in Docker twice: with the default seccomp profile (Landlock alone), and with seccomp unconfined (the
 mount layer, where srt can run too, in its `enableWeakerNestedSandbox` mode). The build stays in a
 named volume, off the macOS bind mount, where Landlock's rules do not match.
-`evals/sandhold/bench.sh` measures what a command costs under each.
+`evals/sandhold/bench.sh` measures what a command costs under each, and how far past a limit a
+fork bomb and a fast allocator get; it runs them only in a container. The limits tests
+(`tests/limits.rs`) are bounded, and their fork bomb runs only on Linux inside a container.
 
 The escape suite (`tests/escape.rs`) builds a fake machine (a home with keys in it, a runtime with its
 store, two agents, a git workspace) and runs each case three ways:
