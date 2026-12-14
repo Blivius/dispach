@@ -130,7 +130,7 @@ export interface RunRequest {
     /** Exit code on the first line, final working directory on the second. */
     readonly statusPath: string
     /**
-     * Run inside the agent's own directory under Landlock (`confine.ts`). `TMPDIR` and `HOME` move
+     * Run inside the agent's own directory under sandhold or Landlock (`confine.ts`). `TMPDIR` and `HOME` move
      * to its private temp, and the caller puts `statusPath` there too, since the command writes it.
      */
     readonly confine?: Confinement
@@ -281,7 +281,7 @@ export async function runCommand(request: RunRequest): Promise<RunResult> {
     const { file, args } =
         request.confine === undefined
             ? line
-            : confinedCommand(request.confine, line.file, line.args)
+            : await confinedCommand(request.confine, line.file, line.args)
     const temp = request.confine === undefined ? undefined : confinedTemp(request.confine.agentDir)
     if (temp !== undefined) await mkdir(temp, { recursive: true })
     const env = temp === undefined ? line.env : { ...line.env, TMPDIR: temp, HOME: temp }

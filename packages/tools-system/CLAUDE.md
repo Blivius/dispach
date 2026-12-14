@@ -62,3 +62,8 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   runtime leak was the same bug: `unref()` is not reaping. There is now a registry, a cap of 8, and
   `ToolProvider.stop()`, which `Runtime.stop` calls. Kill by process *group* — `sh -c "a | b | c"`
   killed by pid orphans two of three.
+- **sandhold's settings file must live where a confined command cannot write.** It decides the next
+  command's reach, so one written into the agent's `.tmp` (a write root) could be rewritten by the
+  command it confines and widen every later one. It goes in the runtime's spill directory, named by its
+  content. And read `HOME` before `homedir()`: Bun's keeps the value it started with, so a test that
+  moves `HOME` saw macOS's deny list built from the real one.

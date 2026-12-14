@@ -81,7 +81,7 @@ export class SystemScriptRunner implements ScriptRunner {
     async run(request: ScriptRunRequest): Promise<ScriptRunResult> {
         const confine = this.#confine()
         if (confine !== undefined) {
-            const why = confineUnsupported()
+            const why = confineUnsupported(confine)
             if (why !== undefined) throw execConfineUnavailable(why)
         }
         const dir =

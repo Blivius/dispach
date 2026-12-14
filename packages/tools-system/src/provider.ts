@@ -40,7 +40,7 @@ import {
     type ToolProviderFactory,
 } from "@dispach/core"
 import { configTools } from "./config.ts"
-import { type Confinement, confinedTemp } from "./confine.ts"
+import { type Confinement, confinedTemp, LIMIT_KEYS, type Limits, type Network } from "./confine.ts"
 import { childEnv, type EnvPolicy, envPolicy } from "./env.ts"
 import { execTool } from "./exec.ts"
 import { fileTools } from "./files.ts"
@@ -80,6 +80,10 @@ export interface SystemProviderOptions {
      * `true` is `agent`. Off by default.
      */
     readonly confine?: boolean | "agent" | "workspace"
+    /** Under `confine`: the domains a command may reach (sandhold). Absent: any. */
+    readonly network?: Network
+    /** Under `confine`: what a command and everything it starts may use (sandhold). */
+    readonly limits?: Limits
 }
 
 function normalise(slug: string): string {
@@ -110,6 +114,8 @@ export class SystemProvider implements ToolProvider {
                   options.dir,
                   roots,
                   options.confine === "workspace" ? "workspace" : "agent",
+                  options.network,
+                  options.limits,
               )
             : undefined
         const shared = {
@@ -200,7 +206,15 @@ export const SYSTEM_TOOL_SLUGS: readonly string[] = [
  */
 export const SYSTEM_READONLY_SLUGS: readonly string[] = ["file_read", "glob", "grep"]
 
-const CONFIG_KEYS = ["protect", "writeRoots", "env", "confineReads", "confine"] as const
+const CONFIG_KEYS = [
+    "protect",
+    "writeRoots",
+    "env",
+    "confineReads",
+    "confine",
+    "network",
+    "limits",
+] as const
 
 /**
  * Everything a confined command may change. `agent`: the agent's directory and the operator's
@@ -211,16 +225,78 @@ export function confinementFor(
     dir: string,
     roots: Roots,
     scope: "agent" | "workspace" = "agent",
+    network?: Network,
+    limits?: Limits,
 ): Confinement {
     const agentDir = resolve(dir)
-    if (scope === "agent") return { agentDir, writable: [agentDir, ...roots.extra] }
+    const held = {
+        ...(network === undefined ? {} : { network }),
+        ...(limits === undefined ? {} : { limits }),
+    }
+    if (scope === "agent") return { agentDir, writable: [agentDir, ...roots.extra], ...held }
     const temp = confinedTemp(agentDir)
     mkdirSync(temp, { recursive: true })
     return {
         agentDir,
         writable: [join(agentDir, "workspace"), temp, ...roots.extra],
         readable: [join(agentDir, "skills")],
+        ...held,
     }
+}
+
+/** `network: none`, or `{allow, deny}` lists of domains in sandhold's syntax. Absent: any. */
+function networkOf(value: unknown): Network | undefined {
+    if (value === undefined || value === "none") return value
+    const invalid = (why: string) =>
+        new ConfigError({
+            code: "system_config_invalid",
+            message: `tools.providers.system.network ${why}.`,
+            hint: 'Write network: none, or network: { allow: ["github.com", "*.npmjs.org"], deny: [...] }. Leave it out to allow every connection. Entries are names, *.name, localhost or addresses, each with an optional :port.',
+            field: "tools.providers.system.network",
+        })
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw invalid(`is ${JSON.stringify(value)}`)
+    }
+    const extra = Object.keys(value).filter((key) => key !== "allow" && key !== "deny")
+    if (extra.length > 0) throw invalid(`has ${extra.join(", ")}, and takes only allow and deny`)
+    const list = (key: "allow" | "deny"): string[] | undefined => {
+        const entries = (value as Record<string, unknown>)[key]
+        if (entries === undefined) return undefined
+        if (!Array.isArray(entries) || entries.some((e) => typeof e !== "string" || e === "")) {
+            throw invalid(`.${key} must be a list of domains`)
+        }
+        return entries as string[]
+    }
+    const allow = list("allow")
+    if (allow === undefined) throw invalid("has no allow list")
+    const deny = list("deny")
+    return deny === undefined ? { allow } : { allow, deny }
+}
+
+/** Whole numbers above 0, each optional. sandhold refuses 0 the same way. */
+function limitsOf(value: unknown): Limits | undefined {
+    if (value === undefined) return undefined
+    const invalid = (why: string) =>
+        new ConfigError({
+            code: "system_config_invalid",
+            message: `tools.providers.system.limits ${why}.`,
+            hint: `Each of ${LIMIT_KEYS.join(", ")} is optional and a whole number above 0; leave one out for no limit. They hold the command and everything it starts, together.`,
+            field: "tools.providers.system.limits",
+        })
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw invalid(`is ${JSON.stringify(value)}`)
+    }
+    const limits: Record<string, number> = {}
+    for (const [key, entry] of Object.entries(value)) {
+        if (!LIMIT_KEYS.includes(key as (typeof LIMIT_KEYS)[number])) {
+            throw invalid(`has ${key}, which is not a limit`)
+        }
+        if (typeof entry !== "number" || !Number.isInteger(entry) || entry < 1) {
+            throw invalid(`.${key} is ${JSON.stringify(entry)}`)
+        }
+        limits[key] = entry
+    }
+    return limits
 }
 
 export function systemFromConfig(
@@ -255,8 +331,19 @@ export function systemFromConfig(
         throw new ConfigError({
             code: "system_config_invalid",
             message: `tools.providers.system.confine is ${JSON.stringify(confine)}; the values are agent and workspace.`,
-            hint: "confine: agent runs every command inside the agent's own directory (Linux with Landlock), confines reads, and scrubs the environment; confine: workspace narrows that to the agent's workspace, so its .env and channel sessions are out of reach. Leave it out for an agent that may use the whole machine.",
+            hint: "confine: agent runs every command inside the agent's own directory (under sandhold, or Landlock on Linux), confines reads, and scrubs the environment; confine: workspace narrows that to the agent's workspace, so its .env and channel sessions are out of reach. Leave it out for an agent that may use the whole machine.",
             field: "tools.providers.system.confine",
+        })
+    }
+    const network = networkOf(context.config.network)
+    const limits = limitsOf(context.config.limits)
+    if ((network !== undefined || limits !== undefined) && confine === undefined) {
+        const field = network !== undefined ? "network" : "limits"
+        throw new ConfigError({
+            code: "system_config_invalid",
+            message: `tools.providers.system.${field} is set without confine, and only a confined command can be held to it.`,
+            hint: "Add tools.providers.system.confine: agent (or workspace). network and limits are enforced by sandhold, which runs only confined commands.",
+            field: `tools.providers.system.${field}`,
         })
     }
     // Confined, the environment is scrubbed unless it lists what to pass: the runtime's credentials
@@ -274,6 +361,8 @@ export function systemFromConfig(
                       true,
                   ),
                   confine,
+                  network,
+                  limits,
               )
             : undefined
     // The same policy, and the same confinement, reach the skill-script runner this agent's plugin
@@ -290,5 +379,7 @@ export function systemFromConfig(
             : {}),
         ...(confineReads === true ? { confineReads: true } : {}),
         ...(confine !== undefined ? { confine } : {}),
+        ...(network === undefined ? {} : { network }),
+        ...(limits === undefined ? {} : { limits }),
     })
 }

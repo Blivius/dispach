@@ -161,7 +161,7 @@ export function execHandler(options: ExecOptions): ToolHandler {
     return async (args, context) => {
         const command = typeof args.command === "string" ? args.command.trim() : ""
         if (options.confine !== undefined) {
-            const why = confineUnsupported()
+            const why = confineUnsupported(options.confine)
             if (why !== undefined) throw execConfineUnavailable(why)
         }
         if (command === "") throw execCommandEmpty()
@@ -229,7 +229,16 @@ export function execHandler(options: ExecOptions): ToolHandler {
             await rm(files.out, { force: true })
         }
 
-        return render({ command, cwd, run, observation, clamped, timeoutMs, path: files.out })
+        return render({
+            command,
+            cwd,
+            run,
+            observation,
+            clamped,
+            timeoutMs,
+            path: files.out,
+            confined: options.confine !== undefined,
+        })
     }
 }
 
@@ -253,6 +262,8 @@ interface RenderInput {
     readonly clamped: boolean
     readonly timeoutMs: number
     readonly path: string
+    /** Under `confine`, where sandhold's own refusals carry the setting that decides them. */
+    readonly confined?: boolean
 }
 
 /**
@@ -287,6 +298,20 @@ export function render(input: RenderInput): string {
         notes.push(`Failed with exit code ${input.run.code}.`)
     } else if (input.run.killedBy !== undefined) {
         notes.push(`Ended on signal ${input.run.killedBy}.`)
+    }
+
+    if (input.confined === true) {
+        const said = `${input.observation.head}\n${input.observation.tail}`
+        if (/^sandhold: blocked /m.test(said)) {
+            notes.push(
+                "The sandbox refused a connection: only the domains in tools.providers.system.network are reachable. A person sets that list; you cannot.",
+            )
+        }
+        if (/^sandhold: the command (passed|wrote a file past)/m.test(said)) {
+            notes.push(
+                "A resource limit stopped it (tools.providers.system.limits), which a person sets. Do less at once, or ask them for more.",
+            )
+        }
     }
 
     if (input.run.cwdAfter !== undefined && input.run.cwdAfter !== input.cwd) {
