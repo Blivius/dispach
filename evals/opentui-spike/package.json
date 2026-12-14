@@ -1,0 +1,20 @@
+{
+    "name": "opentui-spike",
+    "private": true,
+    "type": "module",
+    "description": "Decision 21.31: the chat ported to OpenTUI, run on the shipped Node build. Not a workspace; nothing here ships.",
+    "license": "Apache-2.0",
+    "dependencies": {
+        "@opentui/core": "0.9.17",
+        "@opentui/react": "0.9.17",
+        "react": "19.3.1"
+    },
+    "scripts": {
+        "build": "rm -rf dist && bun build ./src/main.tsx --outdir dist --target node --format esm --splitting --production --sourcemap=linked --external '@opentui/*' --external react --external 'react/*' --banner '#!/usr/bin/env node'",
+        "typecheck": "tsc -p tsconfig.json"
+    },
+    "devDependencies": {
+        "@types/bun": "1.4.5",
+        "@types/react": "19.3.3"
+    }
+}
