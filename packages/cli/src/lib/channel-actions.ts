@@ -216,7 +216,7 @@ export function setChannelCredential(
     }
 }
 
-/** A channel `channels pair` can add to an agent that has none of its type (decision 21.34). */
+/** A channel `channels pair` can add to an agent that has none of its type (decision 21.35). */
 export type AddableChannel = "telegram" | "whatsapp"
 
 /** `telegram`, `whatsapp` and the ids `init` gives them name a type `pair` can add. Anything else is an id. */

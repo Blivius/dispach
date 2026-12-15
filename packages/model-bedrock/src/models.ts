@@ -7,8 +7,9 @@
  * is **never rewritten to a profile**: a profile routes across regions, which changes where the data is processed, and
  * that is the person's decision rather than a convenience the picker makes for them.
  *
- * The control-plane SDK is imported on call, like the runtime SDK in `transport.ts`. `init` is its only caller; a
- * command that never lists Bedrock models never parses it.
+ * The control-plane SDK is imported on call, like the runtime SDK in `transport.ts`. Its callers are `init`, `auth add`
+ * and `auth bedrock` (`auth.ts`) and serve's provider routes (`serve-auth.ts`); a command that never lists Bedrock
+ * models never parses it.
  */
 
 import { bearerAuth, containerCredentials } from "./credentials.ts"

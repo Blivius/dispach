@@ -222,7 +222,7 @@ export function complete(
         server?: string
         /** Undefined unless the skills answer was `find`; its question is skipped otherwise. */
         skillsSearch?: string
-        /** Undefined unless the wizard's catalogue step ran and something was ticked. */
+        /** Nothing in `init` sets it since 21.34; refs a caller passes are still installed. */
         skillsPick?: string
         apiKeyEnv?: string
         apiKey?: string
@@ -238,9 +238,9 @@ export function complete(
         /** Asked only for the `bedrock` preset; every other transport asks for `baseUrl`. */
         region?: string
         baseUrl?: string
-        /** Undefined unless `dirChoice` was `custom`; derived below otherwise. */
+        /** From `--dir`; derived below otherwise. */
         dir?: string
-        /** Undefined when `--dir` answered the question, which is what skips it. */
+        /** Not asked since 21.34; `INIT_DEFAULTS.dirChoice` when absent. */
         dirChoice?: string
     }
     // Which variable holds the key is no longer asked — it comes from `--api-key-env`, or from the
@@ -269,7 +269,7 @@ export function complete(
      */
     const server = answers.server ?? "local"
 
-    // `dir` stops being asked the moment the answer is `sandbox` or `here`, so its value has to be
+    // `dir` is not asked (21.34), so unless `--dir` names one its value has to be
     // derived at this funnel — the same rule `apiKeyEnv` above is a monument to. `dirFor` is the one
     // derivation, shared with the confirm screen, so the summary cannot describe a directory other
     // than the one written. An explicit answer still wins: `--dir` sets both fields.
@@ -279,7 +279,7 @@ export function complete(
         throw new HarnessError({
             code: "cli_init_no_directory",
             message: `The directory answer was ${JSON.stringify(answers.dirChoice)}, which resolves to no path.`,
-            hint: "This is a bug in the CLI: every dirChoice except `custom` must derive a path in `dirFor`, and `custom` must have asked the dir question. Pass --dir <path> to get past it.",
+            hint: "This is a bug in the CLI: every dirChoice except `custom` must derive a path in `dirFor`, and `custom` needs `--dir`. Pass --dir <path> to get past it.",
         })
     }
 

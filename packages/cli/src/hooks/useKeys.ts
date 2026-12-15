@@ -6,7 +6,7 @@
  * settings editor and the approval card moved two rows per arrow and typed each letter twice. We no longer
  * ask for releases (`lib/keyboard.ts`, decision 21.32); this drop stays for a terminal that sends them
  * anyway. Mouse reports need no guard here: Ink 8 drops them before any `useInput` (the chat reads them off
- * stdin itself). A boundaries test holds every component to this hook, except the `keys` probe, which shows
+ * stdin itself). `use-keys.test.tsx` holds every component to this hook, except the `keys` probe, which shows
  * releases on purpose.
  */
 

@@ -13,7 +13,7 @@ import { sandboxRoot } from "#lib/sandbox"
 /**
  * Where the sign-in lives. One file per sandbox, so a test's sandbox override reaches it too.
  *
- * `openai.json` since 21.7, but a `chatgpt.json` already on disk is used where it is and never
+ * `openai.json` since 21.7, revised by 21.18: but a `chatgpt.json` already on disk is used where it is and never
  * renamed, so an older binary still finds its sign-in after a downgrade.
  */
 export function planCredentialsPath(

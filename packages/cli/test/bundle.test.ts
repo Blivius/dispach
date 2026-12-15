@@ -119,7 +119,7 @@ describe("the built bundle", () => {
         ["Transcribe", "TranscribeStreamingServiceException"],
         // The control plane `init` and `auth bedrock` list models with (21.4); never needed to run a turn.
         ["Bedrock control plane", "AmazonBedrockControlPlaneService"],
-        // The models.dev snapshot (21.2), read by `init` and the providers routes only. A provider id no
+        // The models.dev snapshot (21.2), read by `init`, `auth` and the providers routes only. A provider id no
         // command's own code names.
         ["catalogue snapshot", '"302ai"'],
     ])("the %s SDK is behind a dynamic import, and still loads", async (_name, MARKER) => {

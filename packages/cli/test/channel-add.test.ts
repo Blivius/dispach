@@ -1,5 +1,5 @@
 /**
- * `channels pair <agent> telegram|whatsapp` adds the channel an agent does not have (decision 21.34).
+ * `channels pair <agent> telegram|whatsapp` adds the channel an agent does not have (decision 21.35).
  *
  * `init` stopped asking about channels, so this is the way in for every agent made since, and the manifest it
  * edits is a generated one whose `channels:` block is commented. Everything here runs against a manifest `init`

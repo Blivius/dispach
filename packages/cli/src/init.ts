@@ -89,8 +89,6 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     })
     const interactive = decision.mode === "rich" && options.yes !== true
 
-    // The dir question defaults into the home sandbox, computed here because the flow module is
-    // pure and may not touch the filesystem or environment. An explicit [dir] still overrides.
     // The catalogue and what this machine has saved, before the first question: a flag naming a provider is checked
     // against the same list the wizard offers. Only at a terminal is models.dev asked for a newer copy and are the
     // local ports probed; `--yes` reads the vendored snapshot and reaches no network.
@@ -429,7 +427,7 @@ function fromFlags(
             throw new HarnessError({
                 code: "cli_init_flag_invalid",
                 message: `${FLAG_FOR[step]} is ${JSON.stringify(raw)}, which ${checked.reason}`,
-                hint: "The flags take the same values the interactive questions do; run the command at a terminal without flags to be walked through them.",
+                hint: "Each flag takes the values its question took; `init --help` lists them.",
             })
         }
         given[step] = checked.value

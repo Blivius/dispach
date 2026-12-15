@@ -473,7 +473,7 @@ export const ProvisionBody = z.object({
             .optional(),
         {
             code: "provision_answers_required",
-            hint: 'Send { "answers": { "name": "milo", … } }. Every step you leave out takes its default, as `init --yes` does with flags, except `system` and `web`, which are `none` here (send `system: full` and `web: fetch` for what `init` writes); GET /v1/provision lists the steps it asks.',
+            hint: 'Send { "answers": { "name": "milo", … } }. Every step you leave out takes its default, as `init --yes` does with flags, except `system`, which is `none` here (send `system: full` for what `init` writes); GET /v1/provision lists the steps it asks.',
             description:
                 "A subset of the wizard's steps, as strings. `GET /v1/provision` lists every step with its prompt, default and choices. Send this or `template`, not both.",
         },

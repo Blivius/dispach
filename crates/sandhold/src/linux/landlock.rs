@@ -32,7 +32,7 @@ const SCOPE_SIGNAL: u64 = 1 << 1;
 const RULE_PATH_BENEATH: libc::c_int = 1;
 const RULE_NET_PORT: libc::c_int = 2;
 
-/// Devices a command needs whatever the settings say, as the Python launcher grants them.
+/// Devices a command needs whatever the settings say: the Python launcher's, plus `/dev/full`.
 const DEVICES: &[&str] = &[
     "/dev/null",
     "/dev/zero",
@@ -118,7 +118,8 @@ pub struct Rule {
     pub rights: u64,
 }
 
-/// The rules for `rules`, with `skip_inside_roots` deny entries left to the mount layer.
+/// The rules for `rules`. `read_denied` holds only the read denies outside every write root, globs expanded
+/// (`linux/mod.rs`); the ones inside a root are left to the mount layer.
 pub fn compile(rules: &Rules, read_denied: &[PathBuf], abi: i32) -> Vec<Rule> {
     let all = handled_fs(abi);
     let view = View {

@@ -676,7 +676,7 @@ function scheduleChoice(value: string): { readonly value: string } | undefined {
 
 /**
  * Where a new agent's directory goes. No longer asked (decision 21.34): the sandbox, unless `--dir` names
- * a place. The table stays because `dirFor` reads it and the confirm screen names the path.
+ * a place. The table stays for `validateAnswer`; `dirFor` derives the path from the choice name.
  *
  * The labels carry the whole trade-off, because this is the only moment it is cheap to reconsider: an
  * agent inside the sandbox is reachable by bare name from anywhere, and one outside is reachable only
@@ -1653,7 +1653,7 @@ export function validateAnswer(
             // A catalogue this long does not fit in a sentence, so the refusal names where the list is.
             const named =
                 offered.length > SEARCHABLE
-                    ? `a provider id from \`${BRAND.slug} auth list\` or models.dev`
+                    ? `a provider id from models.dev (or GET /v1/providers)`
                     : `a name: ${offered.map((entry) => entry.id).join(", ")}`
             return { ok: false, reason: `is not a provider here; pick ${named}.` }
         }
@@ -1768,12 +1768,12 @@ export function validateAnswer(
         }
 
         case "skillsPick":
-            // Refs the wizard collected from its own checklist. Nothing to validate: they came from the
-            // catalogue this process just read, not from a person typing.
+            // Refs a caller passes; nothing in `init` collects them since 21.34. Trimmed, not validated:
+            // installing them is what fails on a bad ref.
             return { ok: true, value: value.trim() }
         case "skillsSearch":
-            // Flag-only, and never refused. `--skills "pdf tables"` is the scripted path where a picker
-            // cannot run; at a terminal this step is not asked at all, because `find` shows the catalogue.
+            // Flag-only, and never refused: `--skills "pdf tables"`. With no refs, `find` searches the
+            // catalogues for these words (`findAndInstallSkill` in `init.ts`).
             return { ok: true, value: value.trim() }
         case "skills": {
             const byNumber = SKILLS_CHOICES[Number(value) - 1]

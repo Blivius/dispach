@@ -1,7 +1,7 @@
 //! `sandhold --settings <file> [--print-profile] -- <command> [args...]`, or `sandhold --version`
 //!
 //! Confines itself to the settings, then execs the command, which inherits the confinement and
-//! cannot loosen it. With domain lists or limits to measure, and always on Linux, sandhold stays as
+//! cannot loosen it. With domain lists or any limit, and always on Linux, sandhold stays as
 //! the command's parent instead, serving the proxy the command's only connection goes to and
 //! measuring what it uses, and exits with the command's status. When it cannot confine, it exits
 //! 125 with a `sandhold:` line on stderr before anything runs; when a limit stops the command, 137

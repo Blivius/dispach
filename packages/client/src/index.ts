@@ -1290,7 +1290,7 @@ export interface DispachClient {
      * Create an agent and adopt it into this host.
      *
      * Send a subset: anything left out takes its default, as `init --yes` does with flags,
-     * except `system` and `web`, which are `none` here: send `system: "full"` and `web: "fetch"` for what `init` writes.
+     * except `system`, which is `none` here: send `system: "full"` for what `init` writes.
      * A bad answer comes back as a `400` whose `field` names the step to fix.
      */
     createAgent(answers: Readonly<Record<string, string>>): Promise<ProvisionedAgentLike>

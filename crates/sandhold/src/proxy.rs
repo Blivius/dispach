@@ -96,7 +96,7 @@ fn socks_command(port: u16) -> String {
 }
 
 /// Serves on a thread of its own, for as long as sandhold lives.
-// ponytail: a thread per connection, unbounded; a cap belongs with the process limits (F5).
+// ponytail: a thread per connection, unbounded; cap the accept loop if a command floods it.
 pub fn serve(listeners: Vec<TcpListener>, domains: Domains) {
     let domains = Arc::new(domains);
     for listener in listeners {
@@ -291,9 +291,6 @@ fn closing_head<'a>(first: &str, lines: impl Iterator<Item = &'a str>) -> String
     out
 }
 
-/// The request head up to its blank line, and whatever arrived after it; `None` past the limit.
-/// `Ok` with the head and what came after it, or `Err` with every byte read when the stream
-/// ended or passed the limit before a blank line.
 /// A head and what came after it, or every byte read when no head arrived.
 type Head = Result<(Vec<u8>, Vec<u8>), Vec<u8>>;
 

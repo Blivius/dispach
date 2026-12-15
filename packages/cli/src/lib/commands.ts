@@ -185,7 +185,7 @@ export const COMMANDS: readonly CommandSpec[] = [
                 kind: "string",
                 placeholder: "level",
                 help: "internet access: none | fetch | search",
-                defaultHelp: "fetch",
+                defaultHelp: "none",
             },
             {
                 name: "web-backend",

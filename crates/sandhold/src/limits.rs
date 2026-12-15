@@ -19,7 +19,7 @@ const FAST_POLL: Duration = Duration::from_millis(2);
 const GRACE: Duration = Duration::from_secs(1);
 const MB: u64 = 1 << 20;
 
-/// Whether anything needs sandhold to stay as the command's parent and measure it.
+/// Whether any limit needs the tree measured, which is what starts the measuring thread.
 pub fn polled(limits: &Limits, kernel_processes: bool) -> bool {
     limits.memory_mb.is_some()
         || limits.cpu_seconds.is_some()

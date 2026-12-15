@@ -158,8 +158,8 @@ function freshFor(state: WizardState): Pick<WizardState, "editor" | "select" | "
 
 /**
  * Prefill the cursor from the question's own fallback ("1" → 0). A fallback given by *name* leaves the cursor on the
- * first row on purpose: the order on screen and the scripted default are two decisions (the skills question lists
- * the catalogue search first and defaults to `starter`).
+ * first row on purpose: the order on screen and the scripted default are two decisions (OpenAI's auth question lists
+ * "Sign in with ChatGPT" first, and its scripted default is `key` or `saved`).
  */
 function cursorFor(question: Question | undefined): number {
     const options = question?.options

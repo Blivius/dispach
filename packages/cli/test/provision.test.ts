@@ -710,7 +710,7 @@ describe("every answer the wizard has is reachable at the terminal", () => {
 })
 
 /**
- * What `REFUSED_STEPS` holds: a provisioned agent's directory, and installing a service unit. None of
+ * What `REFUSED_STEPS` holds: a provisioned agent's directory, installing a service unit, and a saved credential. None of
  * them is in `STEP_ORDER` since 21.34, so the exemption is moot for the walk; kept so putting one back
  * reads as refused rather than missing.
  */

@@ -210,7 +210,7 @@ billing-helper [ 'agent.yaml', '.env' ] [ 'billing-helper' ]
 true true true 15
 ```
 
-That is `available`, `local`, `allowed` and the number of `steps` on a loopback server. Branch on `allowed`, which is about this request; `local` is about the bind. `createAgent(answers)` takes a subset of the step answers, defaults the rest as `init --yes` would, except `system` and `web`, which are `none` here (send `system: full` and `web: fetch` for what `init` writes), and reports a bad answer as `400` with `field` naming the step. Without a provisioner the server answers `available: false`, and `createAgent` answers `501`.
+That is `available`, `local`, `allowed` and the number of `steps` on a loopback server. Branch on `allowed`, which is about this request; `local` is about the bind. `createAgent(answers)` takes a subset of the step answers, defaults the rest as `init --yes` would, except `system`, which is `none` here (send `system: full` for what `init` writes), and reports a bad answer as `400` with `field` naming the step. Without a provisioner the server answers `available: false`, and `createAgent` answers `501`.
 
 `openaiPlan()`, `openaiSignIn()` and `openaiSignOut()` manage a ChatGPT plan sign-in, which only a loopback server started by the CLI offers (`available: false` elsewhere). `openaiSignIn()` returns a URL for a person to open. The `chatgpt*` methods are the same calls under their older names. `openrouterSignIn()` does the same for OpenRouter, which creates a key on the person's account and saves it on the server's machine.
 

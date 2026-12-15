@@ -281,7 +281,7 @@ async function pair(given: ChannelsOptions): Promise<number> {
 }
 
 /**
- * Which channel type to add, when `pair` names one the agent does not have (decision 21.34).
+ * Which channel type to add, when `pair` names one the agent does not have (decision 21.35).
  *
  * `init` no longer asks about channels, so `channels pair <agent> telegram` is the way in, and the agent usually
  * has no channel at all. A type name (`telegram`, `whatsapp`) or the id `init` would give it (`tg`, `wa`) that

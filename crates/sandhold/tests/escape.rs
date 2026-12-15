@@ -1,7 +1,7 @@
 //! The escape suite: attacks a confined command must fail at, and controls it must still do.
 //!
 //! Each case runs three ways on a fresh copy of a fake machine (a home with keys in it, a runtime
-//! with its store, two agents, and a git workspace that is the only writable place):
+//! with its store, two agents, and a git workspace that, with the agent's `.tmp`, is the only writable place):
 //! 1. unconfined, where every attack must **succeed**, or the case proves nothing;
 //! 2. under sandhold, where every attack must fail and every control pass;
 //! 3. under srt, when `SANDHOLD_SRT` names its binary. srt is the oracle: any case where it and
@@ -1284,7 +1284,7 @@ fn a_command_started_inside_a_protected_folder_is_still_held() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Runs `script` in the workspace under these settings; true when it exited 0.
+/// Runs `script` in the workspace under these settings and returns its output.
 #[cfg(target_os = "linux")]
 fn run_with(root: &Path, settings: serde_json::Value, script: &str) -> std::process::Output {
     let path = root.join("custom.json");
