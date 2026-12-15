@@ -12,6 +12,8 @@ reasoning, and 21.17–21.35 what changed while building. This file sets the ord
 | 44 | Input on Ink 8: one key per keypress in every terminal (21.30) | built, 2026-12-13; `keys` in Warp still to confirm by hand |
 | 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem and network, Linux, limits, `confine` and the release, built 2026-12-13/14 (21.37 to 21.42) |
 | 46 | Lean `init`: the approval card asks, so `init` stops asking about access, the web, apps, channels, skills, the service and the location (21.34) | built, 2026-12-13 |
+| 47 | The chat on OpenTUI (21.43) | planned, after 0.5.0 |
+| 48 | The `init` wizard on `@clack/prompts` (21.43) | planned, after 47 |
 
 40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44, then 46. 45 touches none of the others' files.
 
@@ -307,3 +309,26 @@ finds its sandhold, because npm skips a missing optional pin with exit 0.
 - A kernel older than ABI v4 with an allowlist set refuses, with a hint.
 - Per-`exec` overhead is in `evals/`.
 - With the package removed, Dispach falls back to the Python launcher.
+
+## Phase 47 — the chat on OpenTUI
+
+Decided by 21.43 (Moeen, 2026-12-15), from the spike in `evals/opentui-spike/`. Its own branch, after 0.5.0 ships.
+
+**Deliverables.**
+- `run`'s chat on `@opentui/core` and `@opentui/react`, pinned exactly, with the peers kept out of the install.
+- Everything the Ink chat does today, including the palette, `/` commands, history and ^R, the session picker,
+  panes and the reasoning fold, none of which the spike ported.
+- The Ink-chat machinery the port makes dead (the spike's README lists it) deleted in the same change.
+
+**Non-goals.** The wizard (Phase 48); the pickers, settings editor and skill browser outside the chat; user themes (11.14).
+
+**Acceptance.**
+- The spike's 14 pty checks pass against the built binary under Node, in Docker, on Linux x64 and arm64, and by
+  hand on macOS.
+- `run --plain` and every `--json` output is byte-identical to before.
+- `bench:boot` stays under 1000 ms, and Ink is not loaded by `run`.
+- The install grows by no more than the spike's 30 MB without peers, measured.
+
+## Phase 48 — the `init` wizard on `@clack/prompts`
+
+Decided by 21.43. Planned after 47; scoped when 47 ships.
