@@ -14,8 +14,7 @@
  */
 
 import { randomBytes, randomUUID } from "node:crypto"
-import { mkdirSync, statSync, writeFileSync } from "node:fs"
-import { readFile, writeFile } from "node:fs/promises"
+import { statSync } from "node:fs"
 import { basename, isAbsolute, join, resolve } from "node:path"
 import type { InboundAudio } from "../channels/channel.ts"
 import { assembleContext, historyReport, slotReport } from "../context/assemble.ts"
@@ -37,6 +36,7 @@ import {
     type GovernorError,
     type HarnessError,
     isHarnessError,
+    isLinkRefusal,
     memoryForgetRefused,
     memoryNotConfigured,
     modelNoVision,
@@ -55,6 +55,7 @@ import {
     workspaceReloadRefused,
 } from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import { newCallId, newRunId, newTurnId } from "../loop/ids.ts"
 import { entryPhase, isPhased, unmatchedAllows, unmatchedEntries } from "../loop/phases.ts"
 import {
@@ -73,7 +74,7 @@ import {
     turnCatalogue,
 } from "../loop/turn.ts"
 import type { EnvSource } from "../manifest/env.ts"
-import type { LoadedManifest } from "../manifest/load.ts"
+import { filesOf, type Loaded, type LoadedManifest } from "../manifest/load.ts"
 import { resolveProviders } from "../manifest/providers.ts"
 import type {
     AgentManifest,
@@ -113,6 +114,7 @@ import {
     enumerateFiles,
     enumerateSessions,
     fts5Retriever,
+    type IndexableFile,
     type IndexReport,
     type MemoryRetriever,
     noteSource,
@@ -547,6 +549,8 @@ export class Agent {
     readonly id: string
     readonly manifest: AgentManifest
     readonly dir: string
+    /** How anything under `dir` is opened. See `LoadedManifest.files`. */
+    readonly files: AgentFiles
     readonly window: number
     readonly roles: ResolvedRoles
     /** The workspace's `static` tier. Byte-stable for the lifetime of the agent. */
@@ -573,6 +577,8 @@ export class Agent {
         return this.#warnings
     }
     #warnings: readonly ErrorDetail[]
+    /** Memory files refused at the last look, so one planted link is one warning rather than one a turn. */
+    #memoryRefused: ReadonlySet<string> = new Set()
     readonly store: Store
     /**
      * Resolved memory wiring, or `undefined` when the manifest configures none.
@@ -712,7 +718,7 @@ export class Agent {
     #manifestChangeReported = false
 
     private constructor(init: {
-        loaded: LoadedManifest
+        loaded: Loaded
         roles: ResolvedRoles
         workspace: Workspace
         warnings: readonly ErrorDetail[]
@@ -734,6 +740,7 @@ export class Agent {
         this.id = init.loaded.manifest.id
         this.manifest = init.loaded.manifest
         this.dir = init.loaded.dir
+        this.files = init.loaded.files
         // The **live** view, not a snapshot: a `.env` written a second ago is visible without a
         // reload, which is what lets "set the credential, then connect it" report the truth in one
         // request. Private, and read only through `hasEnv` — see there.
@@ -817,6 +824,10 @@ export class Agent {
                         ? undefined
                         : { target: captured, maxFacts: memory.capture.maxFacts },
             }
+            // Without `confine` nothing is ever refused, and boot does not look.
+            if (this.files.reach !== undefined) {
+                this.#warnings = [...this.#warnings, ...this.#indexable(this.#memory.dir).refused]
+            }
         }
 
         this.#manifestPath = init.loaded.path
@@ -880,6 +891,7 @@ export class Agent {
                 registry: this.tools,
                 dialect,
                 dir: init.loaded.dir,
+                files: init.loaded.files,
                 blocks: [],
                 wireTokens: 0,
                 observationMaxTokens: observationBudget(
@@ -903,6 +915,7 @@ export class Agent {
                 registry: this.tools,
                 dialect,
                 dir: init.loaded.dir,
+                files: init.loaded.files,
                 // The catalogue *and* what was left out of it. Both are settled at load, so both
                 // belong to the cache-stable prefix; passing `notEnabled` per turn would be the one
                 // way to make slot 1 vary and quietly stop prompt caching.
@@ -958,16 +971,22 @@ export class Agent {
     }
 
     static create(
-        loaded: LoadedManifest,
+        given: LoadedManifest,
         bus: EventBus,
         store: Store,
         options: AgentCreateOptions = {},
     ): Agent {
+        const loaded = { ...given, files: filesOf(given) }
         // Roles first: the workspace is rendered for the model in front of it, so the resolved
         // `promptStyle` has to exist before the files are read.
         const roles = resolveRoles(loaded.manifest, options)
         const style = roles.main.capabilities.promptStyle
         const { workspace, warnings } = readWorkspace(loaded, style)
+        // A knowledge or skill file behind a planted link is left out, and the agent says so.
+        const refused: ErrorDetail[] = []
+        const onRefused = (refusal: HarnessError) => {
+            refused.push(refusal.toDetail())
+        }
 
         // Tier 3, read here for the same reason the workspace is: disk at boot, never per turn.
         // Rendered with the same style so the two cannot drift.
@@ -976,6 +995,8 @@ export class Agent {
             knowledgeConfig === undefined
                 ? undefined
                 : loadKnowledge({
+                      files: loaded.files,
+                      onRefused,
                       dir: isAbsolute(knowledgeConfig.dir)
                           ? knowledgeConfig.dir
                           : resolve(loaded.dir, knowledgeConfig.dir),
@@ -992,6 +1013,8 @@ export class Agent {
             skillsConfig === undefined
                 ? undefined
                 : loadSkills({
+                      files: loaded.files,
+                      onRefused,
                       dir: isAbsolute(skillsConfig.dir)
                           ? skillsConfig.dir
                           : resolve(loaded.dir, skillsConfig.dir),
@@ -1083,6 +1106,7 @@ export class Agent {
             workspace,
             warnings: [
                 ...warnings,
+                ...refused,
                 ...(options.warnings ?? []),
                 ...providerWarnings,
                 ...overrides,
@@ -1390,15 +1414,17 @@ export class Agent {
         const synthesize = provider.synthesize as NonNullable<MediaProvider["synthesize"]>
         const files: { path: string; mimeType: string }[] = []
         const dir = join(this.dir, MEDIA_DIR)
+        // Throws when the folder is a link that leads outside: before the speech is paid for.
+        this.files.existsSync(dir)
         for (const piece of speechChunks(speakable(text), config.maxCharacters)) {
             const started = performance.now()
             const audio = await withDeadline(config.timeoutMs, "Speaking the reply", (signal) =>
                 synthesize.call(provider, { text: piece }, signal),
             )
-            mkdirSync(dir, { recursive: true })
+            this.files.mkdirSync(dir)
             const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)
             const path = join(dir, `${stamp}-${randomBytes(3).toString("hex")}.ogg`)
-            writeFileSync(path, audio.bytes)
+            this.files.writeFileSync(path, audio.bytes)
             this.#recordMedia({
                 kind: "speech",
                 provider: config.provider,
@@ -2451,8 +2477,11 @@ export class Agent {
         if (memory === undefined) return
         const role = this.roles.compactor
         const { target } = capture
+        let wrote = false
         try {
-            const recorded = recordedForPrompt(await readFile(target.path, "utf8"))
+            // Throws when the archive is a link that leads outside: before anything is asked or written.
+            this.files.existsSync(memory.dir)
+            const recorded = recordedForPrompt(await this.files.readFile(target.path, "utf8"))
             const window = role.capabilities.contextWindow
             const fitted = fitTurn(
                 turn,
@@ -2484,13 +2513,14 @@ export class Agent {
             const now = new Date()
             // Read again just before writing: the file is ours alone (`editable: none`), but a person
             // may have edited it by hand while the call ran, and their edit must not be written over.
-            const applied = applyFacts(await readFile(target.path, "utf8"), facts, now)
-            await writeFile(target.path, applied.text, "utf8")
+            const applied = applyFacts(await this.files.readFile(target.path, "utf8"), facts, now)
+            await this.files.writeFile(target.path, applied.text)
+            wrote = true
             // Before eviction, never after: at this point the archives hold only older facts, so every
             // match is a superseded copy. After it, they also hold what this run just moved out — facts
             // that share a subject with the new ones because they *are* the new ones — and pruning would
             // delete them (caught by the eviction test, which found its archive empty).
-            const pruned = await pruneArchives(memory.dir, applied.keys)
+            const pruned = await pruneArchives(memory.dir, applied.keys, this.files)
             const held = await evictToBudget({
                 path: target.path,
                 name: target.name,
@@ -2498,6 +2528,7 @@ export class Agent {
                 archiveDir: memory.dir,
                 now,
                 archivePrefix: FACTS_ARCHIVE_PREFIX,
+                files: this.files,
             })
             this.#bus.emit(
                 "memory.captured",
@@ -2527,8 +2558,10 @@ export class Agent {
                 "agent.warning",
                 {
                     code: "memory_capture_failed",
-                    message: `Capturing the facts from that turn failed, so nothing was written to ${target.name}: ${error instanceof Error ? error.message : String(error)}`,
-                    hint: "The reply was delivered; only the memory of this turn is affected. Check model.compactor (or model.main when no compactor is set): it is the model capture asks.",
+                    message: `Capturing the facts from that turn failed, so ${wrote ? `${target.name} was written and its archive was not brought up to date` : `nothing was written to ${target.name}`}: ${error instanceof Error ? error.message : String(error)}`,
+                    hint: isLinkRefusal(error)
+                        ? error.hint
+                        : "The reply was delivered; only the memory of this turn is affected. Check model.compactor (or model.main when no compactor is set): it is the model capture asks.",
                     field: "memory.capture",
                 },
                 { agentId: this.id, sessionKey },
@@ -2936,14 +2969,21 @@ export class Agent {
      * purpose: two sessions in one process cannot interleave inside it.
      */
     #refreshVolatile(): void {
-        const seen = volatileFingerprint(this.#workspace)
+        const seen = volatileFingerprint(this.#workspace, this.files)
         if (seen === this.#volatileSeen) return
         this.#volatileSeen = seen
+        const known = new Set(this.#workspace.files.map((file) => file.refused?.message))
         try {
             this.#workspace = reloadVolatile(this.#workspace, {
                 budgets: this.manifest.context.budgets,
                 style: this.roles.main.capabilities.promptStyle,
+                files: this.files,
             })
+            for (const { refused } of this.#workspace.files) {
+                if (refused !== undefined && !known.has(refused.message)) {
+                    this.#bus.emit("agent.warning", refused, { agentId: this.id })
+                }
+            }
         } catch (error) {
             const cause = error instanceof Error ? error.message : String(error)
             const causeHint = isHarnessError(error)
@@ -3208,6 +3248,7 @@ export class Agent {
                 ? {}
                 : { captured: { source: capture.target.name, path: capture.target.path } }),
             archiveDir: this.#memory?.dir ?? join(this.dir, MEMORY_DIR),
+            files: this.files,
         })
         const reach = context.reach ?? {}
         const pooled =
@@ -3219,7 +3260,7 @@ export class Agent {
                       text: note.text,
                   }))
         if ("query" in request) {
-            const notes = [...(await notesIn(files)), ...pooled].filter((note) =>
+            const notes = [...(await notesIn(files, this.files)), ...pooled].filter((note) =>
                 matchesQuery(note.text, request.query),
             )
             // Past conversations too: recall answers from them, so a forgotten note that was also said
@@ -3244,7 +3285,7 @@ export class Agent {
         const wanted = new Set(request.ids)
         const poolGone = pooled.filter((note) => wanted.has(note.id))
         for (const note of poolGone) await conversations.deleteNote(note.id)
-        const gone = [...(await forgetNotes(files, wanted)), ...poolGone]
+        const gone = [...(await forgetNotes(files, wanted, this.files)), ...poolGone]
         const redacted = await this.store.messages.redact(
             this.id,
             messageIds,
@@ -3429,18 +3470,38 @@ export class Agent {
      * which the model is never told the same thing twice and the person can still search everything.
      */
     async #syncMemory(dir: string): Promise<IndexReport> {
-        const target = writeTarget(this.workspace)
+        const { files, refused } = this.#indexable(dir)
+        for (const detail of refused) {
+            this.#bus.emit("agent.warning", detail, { agentId: this.id })
+        }
         return await syncFiles({
             store: this.store.memory,
             agentId: this.id,
-            files: enumerateFiles({
-                dir,
-                ...(target?.path === undefined || target.mode === "refused"
-                    ? {}
-                    : { extra: [{ source: target.name, path: target.path }] }),
-            }),
+            files,
             now: new Date(),
         })
+    }
+
+    /** The files to index, and what the link rule refused since the last look: those are left out. */
+    #indexable(dir: string): {
+        readonly files: readonly IndexableFile[]
+        readonly refused: readonly ErrorDetail[]
+    } {
+        const target = writeTarget(this.#workspace)
+        const found = new Map<string, ErrorDetail>()
+        const files = enumerateFiles({
+            dir,
+            ...(target?.path === undefined || target.mode === "refused"
+                ? {}
+                : { extra: [{ source: target.name, path: target.path }] }),
+            files: this.files,
+            onRefused: (refusal) => found.set(refusal.message, refusal.toDetail()),
+        })
+        // The carried file is the workspace's to report, and it has.
+        for (const { refused } of this.#workspace.files) found.delete(refused?.message ?? "")
+        const refused = [...found.values()].filter((d) => !this.#memoryRefused.has(d.message))
+        this.#memoryRefused = new Set(found.keys())
+        return { files, refused }
     }
 
     /**
@@ -3543,6 +3604,7 @@ export class Agent {
             input: previous === undefined ? input : `${input}\n${previous.content}`,
             catalogue,
             style: this.roles.main.capabilities.promptStyle,
+            files: this.files,
         })
 
         for (const note of notes) {
@@ -3898,7 +3960,13 @@ export function resolveWorkspace(
         if (soul.ref !== undefined) refs = [soul.ref, ...refs]
     }
 
-    const workspace = loadWorkspace({ refs, budgets: context.budgets, style })
+    const workspace = loadWorkspace({
+        refs,
+        budgets: context.budgets,
+        style,
+        files: filesOf(loaded),
+    })
+    for (const { refused } of workspace.files) if (refused !== undefined) warnings.push(refused)
     // A template placeholder that reached the model unrendered (pilot.14): a REMINDER.md
     // copied raw carried `{{vars.userName}}`, and the model told the person they had pasted its
     // instructions. A warning, never a refusal, since a file may quote template syntax on purpose.

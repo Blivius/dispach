@@ -15,9 +15,10 @@
  * message, which keeps a request under Nova's 25 MB payload.
  */
 
-import { readFile, realpath, stat } from "node:fs/promises"
+import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, resolve, sep } from "node:path"
 import { imageRefused } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import type { ImageInput } from "../model/provider.ts"
 
 export const MAX_IMAGE_BYTES = 3_932_160
@@ -55,6 +56,8 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 export async function readImages(
     agentDir: string,
     specs: readonly ImageSpec[],
+    /** `Agent.files`. Absent is `node:fs`. */
+    files: AgentFiles = plainFiles,
 ): Promise<ImageInput[]> {
     if (specs.length > MAX_IMAGES_PER_MESSAGE) {
         throw imageRefused(
@@ -65,12 +68,17 @@ export async function readImages(
     }
     const images: ImageInput[] = []
     for (const [index, spec] of specs.entries()) {
-        images.push(await readImage(agentDir, spec, `images[${index}]`))
+        images.push(await readImage(agentDir, spec, `images[${index}]`, files))
     }
     return images
 }
 
-async function readImage(agentDir: string, spec: ImageSpec, field: string): Promise<ImageInput> {
+async function readImage(
+    agentDir: string,
+    spec: ImageSpec,
+    field: string,
+    files: AgentFiles,
+): Promise<ImageInput> {
     if (spec.path !== undefined && spec.data !== undefined) {
         throw imageRefused(
             "image_source_ambiguous",
@@ -79,7 +87,7 @@ async function readImage(agentDir: string, spec: ImageSpec, field: string): Prom
             field,
         )
     }
-    if (spec.path !== undefined) return await fromPath(agentDir, spec.path, field)
+    if (spec.path !== undefined) return await fromPath(agentDir, spec.path, field, files)
     if (spec.data !== undefined) return fromData(spec.data, spec.mediaType, field)
     throw imageRefused(
         "image_source_missing",
@@ -89,7 +97,12 @@ async function readImage(agentDir: string, spec: ImageSpec, field: string): Prom
     )
 }
 
-async function fromPath(agentDir: string, path: string, field: string): Promise<ImageInput> {
+async function fromPath(
+    agentDir: string,
+    path: string,
+    field: string,
+    files: AgentFiles,
+): Promise<ImageInput> {
     if (path.trim() === "" || isAbsolute(path)) {
         throw imageRefused(
             "image_path_invalid",
@@ -129,7 +142,8 @@ async function fromPath(agentDir: string, path: string, field: string): Promise<
         )
     }
     if (info.size > MAX_IMAGE_BYTES) throw tooLarge(path, info.size, field)
-    const bytes = new Uint8Array(await readFile(real))
+    // By the path as given, so that `files` checks what it opens: a link could have been put there since.
+    const bytes = new Uint8Array(await files.readFile(lexical))
     const mediaType = sniffImage(bytes)
     if (mediaType === undefined) throw unsupported(path, field)
     return { mediaType, data: Buffer.from(bytes).toString("base64"), ref: path }

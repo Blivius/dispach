@@ -13,6 +13,7 @@
  */
 
 import type { ConfigError, ErrorDetail } from "../errors.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import type { ActingParticipant } from "../loop/sender.ts"
 import type { MediaProviderFactory } from "../media/provider.ts"
 import type { Trust } from "./trust.ts"
@@ -156,6 +157,12 @@ export interface ToolContext {
      * process and moves depending on how they did it.
      */
     readonly dir: string
+    /**
+     * The agent's files. Use it for anything under `dir`: with `tools.providers.system.confine` it keeps
+     * the runtime from following a link one of the agent's commands planted, and without it is `node:fs`.
+     * Optional so a plugin's own fixture keeps compiling; the runtime always sets it.
+     */
+    readonly files?: AgentFiles
     /** The turn's signal. A handler that ignores it will be abandoned, not killed. */
     readonly signal: AbortSignal
     /**
@@ -556,6 +563,8 @@ export interface ToolUsage {
 export interface ToolProviderContext {
     /** The agent's own directory — where a resolution cache belongs, never `process.cwd()`. */
     readonly dir: string
+    /** The agent's files, as on `ToolContext`. */
+    readonly files?: AgentFiles
     /** The manifest's env, layered over the ambient one. Holds values; the manifest holds names. */
     readonly env: Readonly<Record<string, string | undefined>>
     /**

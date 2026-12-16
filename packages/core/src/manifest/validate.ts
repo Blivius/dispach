@@ -7,11 +7,12 @@
  * alternative is three edit-run cycles.
  */
 
-import { accessSync, constants, statSync } from "node:fs"
+import { accessSync, constants } from "node:fs"
 import { isAbsolute, resolve } from "node:path"
 import { BRAND } from "../brand.ts"
 import { STAGE_ORDER, type StageName } from "../context/compaction/stages.ts"
-import { apiVersionMismatch, type ErrorDetail, HarnessError } from "../errors.ts"
+import { apiVersionMismatch, type ErrorDetail, HarnessError, isLinkRefusal } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import { IMAGE_GENERATE } from "../media/image-tool.ts"
 import { resolveCapabilities } from "../model/capabilities.ts"
 import { nearest } from "../nearest.ts"
@@ -309,6 +310,7 @@ function validateWorkspaceFiles(
     manifest: AgentManifest,
     dir: string,
     resolvedWindow: number,
+    files: AgentFiles,
 ): ErrorDetail[] {
     const found: ErrorDetail[] = []
 
@@ -342,7 +344,7 @@ function validateWorkspaceFiles(
 
     for (const ref of refs) {
         try {
-            const stat = statSync(ref.path)
+            const stat = files.statSync(ref.path)
             if (stat.isDirectory()) {
                 found.push({
                     code: "manifest_context_file_not_readable",
@@ -353,7 +355,9 @@ function validateWorkspaceFiles(
                 continue
             }
             accessSync(ref.path, constants.R_OK)
-        } catch {
+        } catch (error) {
+            // Left out of the prompt with a warning, not a failed load: `loadWorkspace` says it.
+            if (isLinkRefusal(error)) continue
             found.push({
                 code: "manifest_context_file_missing",
                 message: `${ref.field} is not readable: ${ref.path}`,
@@ -376,14 +380,20 @@ function rethrow(error: unknown): never {
  * of the check to disagree; the directory's existence is checked here so it lands in the same
  * aggregated report as a missing workspace file.
  */
-function validateKnowledgeDir(manifest: AgentManifest, dir: string): ErrorDetail[] {
+function validateKnowledgeDir(
+    manifest: AgentManifest,
+    dir: string,
+    files: AgentFiles,
+): ErrorDetail[] {
     const knowledge = manifest.knowledge
     if (knowledge === undefined) return []
 
     const path = isAbsolute(knowledge.dir) ? knowledge.dir : resolve(dir, knowledge.dir)
     try {
-        if (statSync(path).isDirectory()) return []
-    } catch {
+        if (files.statSync(path).isDirectory()) return []
+    } catch (error) {
+        // `loadKnowledge` says it, as a warning.
+        if (isLinkRefusal(error)) return []
         // fall through to the finding
     }
     return [
@@ -999,6 +1009,8 @@ export interface ValidateOptions {
     dir: string
     /** The window after capability resolution, used by rule 11. */
     resolvedWindow: number
+    /** The agent's files. Absent is `node:fs`. */
+    files?: AgentFiles
     /** Resolved capabilities for `model.main`, used by the dialect-support rule. */
     capabilities: { readonly nativeTools: boolean }
     /** Environment to check `apiKeyEnv` presence against. */
@@ -1059,14 +1071,15 @@ export function policyRuleFailures(
 
 /** Every rule this build can enforce. Returns all failures; the caller decides how to report. */
 export function validateManifest(manifest: AgentManifest, options: ValidateOptions): ErrorDetail[] {
+    const files = options.files ?? plainFiles
     return [
         ...validateThresholds(manifest),
         ...validateToolBudget(manifest),
         ...validateToolGroups(manifest),
         ...policyRuleFailures(manifest),
         ...validateContextBudget(manifest, options.resolvedWindow),
-        ...validateWorkspaceFiles(manifest, options.dir, options.resolvedWindow),
-        ...validateKnowledgeDir(manifest, options.dir),
+        ...validateWorkspaceFiles(manifest, options.dir, options.resolvedWindow, files),
+        ...validateKnowledgeDir(manifest, options.dir, files),
         ...validateBaseUrls(manifest),
         ...validateApiKeyEnv(manifest, options.env),
         ...validateDialectSupport(manifest, options.capabilities),

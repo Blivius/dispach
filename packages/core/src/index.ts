@@ -86,6 +86,7 @@ export {
     GovernorError,
     HarnessError,
     isHarnessError,
+    isLinkRefusal,
     ModelError,
     ToolError,
 } from "./errors.ts"
@@ -100,6 +101,24 @@ export type {
     TurnEndReason,
 } from "./events/types.ts"
 export { EVENT_TYPES } from "./events/types.ts"
+export {
+    type AgentFiles,
+    type AgentFilesOptions,
+    agentFiles,
+    type FileData,
+    holdPlace,
+    type OpenFlag,
+    plainFiles,
+    readText,
+    type WriteOptions,
+} from "./files/agent-files.ts"
+export {
+    commandReach,
+    leadsTo,
+    type Reach,
+    systemConfig,
+    within,
+} from "./files/links.ts"
 export { newKeyId, newRunId, newStepId, newTurnId } from "./loop/ids.ts"
 export {
     entryPhase,
@@ -153,10 +172,13 @@ export {
 export { type ManifestHeader, readManifestHeader } from "./manifest/header.ts"
 export {
     defineAgent,
+    filesOf,
+    type Loaded,
     type LoadedManifest,
     type LoadOptions,
     loadManifest,
     loadManifestFromObject,
+    manifestFiles,
 } from "./manifest/load.ts"
 export {
     type ProviderFields,

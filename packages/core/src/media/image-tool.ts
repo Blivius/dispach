@@ -10,9 +10,9 @@
  */
 
 import { randomBytes } from "node:crypto"
-import { mkdirSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
 import { HarnessError } from "../errors.ts"
+import { plainFiles } from "../files/agent-files.ts"
 import type { ImageConfig } from "../manifest/schema.ts"
 import type { Tool } from "../tools/types.ts"
 import { IMAGE_ASPECTS, type ImageAspect, type MediaProvider, withDeadline } from "./provider.ts"
@@ -98,6 +98,10 @@ export function imageGenerateTool(init: {
                     field: "aspect",
                 })
             }
+            const files = context.files ?? plainFiles
+            const dir = join(context.dir, MEDIA_DIR)
+            // Throws when the folder is a link that leads outside: before the picture is paid for.
+            files.existsSync(dir)
             const started = performance.now()
             const image = await withDeadline(
                 // Under the tool deadline too: the harness abandons a handler at `deadlineMs`, and a
@@ -118,10 +122,9 @@ export function imageGenerateTool(init: {
             )
             const stamp = context.now().toISOString().replace(/[-:]/g, "").slice(0, 15)
             const name = `${stamp}-${randomBytes(3).toString("hex")}.${EXTENSION[image.mimeType] ?? "png"}`
-            const dir = join(context.dir, MEDIA_DIR)
-            mkdirSync(dir, { recursive: true })
+            files.mkdirSync(dir)
             const path = join(dir, name)
-            writeFileSync(path, image.bytes)
+            files.writeFileSync(path, image.bytes)
             init.record({
                 kind: "image",
                 provider: init.config.provider,

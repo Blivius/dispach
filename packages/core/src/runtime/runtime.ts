@@ -29,10 +29,11 @@ import { EventBus } from "../events/bus.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import { type ManifestHeader, readManifestHeader } from "../manifest/header.ts"
 import {
+    beforeLoad,
+    filesOf,
     type LoadedManifest,
     loadManifest,
     loadManifestFromObject,
-    manifestEnv,
 } from "../manifest/load.ts"
 import { resolveProviders } from "../manifest/providers.ts"
 import type { AgentManifest, TeamMemberConfig } from "../manifest/schema.ts"
@@ -2328,7 +2329,11 @@ async function prepareAgents(input: {
                 },
                 // The agent's `.env` under the real environment, as `PluginContext.env` promises.
                 // This was `options.env ?? process.env`, so a plugin never saw the agent's own file.
-                env: manifestEnv(manifestPath, envOptions(options)),
+                // Its files come from the same read, as a channel or a tool provider gets them.
+                ...beforeLoad(source, {
+                    ...envOptions(options),
+                    dir: options.dir ?? process.cwd(),
+                }),
                 bus,
                 ...(options.builtInPlugins === undefined
                     ? {}
@@ -2946,6 +2951,7 @@ function buildProviders(
             providers.push(
                 factory({
                     dir: entry.dir,
+                    files: filesOf(entry),
                     env: entry.env,
                     config: selection.config,
                     agentId: entry.manifest.id,
@@ -3044,6 +3050,7 @@ export function buildChannels(
                 const transport = factory({
                     agentId: entry.manifest.id,
                     dir: entry.dir,
+                    files: filesOf(entry),
                     env: entry.env,
                     config,
                     id: channel.id,

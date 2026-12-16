@@ -12,11 +12,11 @@
  * mediocre one consistently.
  */
 
-import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { activate } from "../context/activate.ts"
 import { estimateTokens } from "../context/tokens.ts"
-import { type ErrorDetail, skillNotApplied } from "../errors.ts"
+import { type ErrorDetail, isLinkRefusal, skillNotApplied } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import { DEFAULT_PROMPT_STYLE, type PromptStyle, renderPromptStyle } from "../model/prompt-style.ts"
 import { isScaffold } from "./authoring.ts"
 import { parseSkillFile } from "./frontmatter.ts"
@@ -57,6 +57,8 @@ export interface ActivateSkillsOptions {
     readonly selector?: SkillSelector
     /** The same style the catalogue's token counts were measured under. */
     readonly style?: PromptStyle
+    /** The agent's files. Absent is `node:fs`. */
+    readonly files?: AgentFiles
 }
 
 export function activateSkills(options: ActivateSkillsOptions): Activation {
@@ -86,17 +88,19 @@ export function activateSkills(options: ActivateSkillsOptions): Activation {
     for (const skill of chosen) {
         let content: string
         try {
-            content = renderPromptStyle(bodyOf(skill), style)
+            content = renderPromptStyle(bodyOf(skill, options.files ?? plainFiles), style)
         } catch (cause) {
             // A skill that indexed cleanly and cannot be read now has been deleted or broken between
             // boot and this turn. Reported and skipped: refusing the turn would make an unrelated
             // question fail because of a file it never needed.
             notes.push(
-                skillNotApplied(
-                    skill.name,
-                    `its SKILL.md could not be read — ${reason(cause)}`,
-                    "The file was readable when the catalogue was scanned, so it has been deleted, renamed or broken since. Run `skills validate` to see the current state; the next restart re-scans.",
-                ),
+                isLinkRefusal(cause)
+                    ? cause.toDetail()
+                    : skillNotApplied(
+                          skill.name,
+                          `its SKILL.md could not be read — ${reason(cause)}`,
+                          "The file was readable when the catalogue was scanned, so it has been deleted, renamed or broken since. Run `skills validate` to see the current state; the next restart re-scans.",
+                      ),
             )
             continue
         }
@@ -118,9 +122,9 @@ export function activateSkills(options: ActivateSkillsOptions): Activation {
     return { active, notes }
 }
 
-function bodyOf(skill: Skill): string {
+function bodyOf(skill: Skill, files: AgentFiles): string {
     const path = join(skill.dir, "SKILL.md")
-    return parseSkillFile(skill.name, readFileSync(path, "utf8")).body
+    return parseSkillFile(skill.name, files.readFileSync(path, "utf8")).body
 }
 
 function reason(cause: unknown): string {

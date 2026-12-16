@@ -29,6 +29,7 @@ import {
 } from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
 import type { EventContext, TurnEndReason } from "../events/types.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import { imageReference } from "../media/image-input.ts"
 import type { ChatMessage, ImageInput, ToolDefinition } from "../model/provider.ts"
 import { type ResolvedRole, requestParamsFor } from "../model/roles.ts"
@@ -112,6 +113,7 @@ export interface ToolRuntime {
     readonly wireTokens: number
     /** The agent's directory. A tool touching the filesystem resolves against it, not the cwd. */
     readonly dir: string
+    readonly files: AgentFiles
     /** Routed slugs whose subagent declares its own `timeoutMs`, used instead of the tool bound. */
     readonly timeoutFor?: ReadonlyMap<string, number>
     /** Where `memory_write` lands, resolved from the workspace at load. Absent means no workspace
@@ -1671,6 +1673,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                               sessionKey: input.sessionKey,
                               turnId,
                               dir: tools.dir,
+                              files: tools.files,
                               ...(tools.writeTarget === undefined
                                   ? {}
                                   : { writeTarget: tools.writeTarget }),
