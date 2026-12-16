@@ -377,7 +377,7 @@ export function planIntents(
         }
 
         const tool = registry.resolve(intent.slug)
-        const coerced = coerceArgs(tool.spec, intent.args)
+        const coerced = coerceArgs(tool.spec, intent.args, intent.quotedEmpty)
         if (coerced.ok) {
             planned.push({ intent, tool, args: coerced.args })
             continue

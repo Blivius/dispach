@@ -230,6 +230,16 @@ test("all: true is the way to mean every occurrence, and says how many it change
     expect(readFileSync(join(dir, "a.ts"), "utf8")).toBe("x = 2\ny = 2\n")
 })
 
+test("an edit puts back exactly the text given, dollar signs included", async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, "a.sh"), "kill PID\n")
+    await tools(dir).edit(
+        { path: "a.sh", find: "PID", replace: "$$ # $& $1" },
+        toolContext({ dir }),
+    )
+    expect(readFileSync(join(dir, "a.sh"), "utf8")).toBe("kill $$ # $& $1\n")
+})
+
 test("text that is not there fails without touching the file", async () => {
     const dir = tempDir()
     writeFileSync(join(dir, "a.ts"), "const x = 1\n")
@@ -884,7 +894,9 @@ test("links that add up to more than the system's path limit are refused, not ta
     const { dir, ws, out } = linked()
     writeFileSync(join(dir, ".env"), "K=1")
     writeFileSync(join(out, "note.txt"), "K foreign")
-    const deep = Array.from({ length: 4 }, () => "a".repeat(200)).join("/")
+    // 4,096 characters on Linux, 1,024 on macOS, where each step must also be short enough to create.
+    const steps = process.platform === "darwin" ? 1 : 4
+    const deep = Array.from({ length: steps }, () => "a".repeat(200)).join("/")
     let at = ws
     for (let i = 0; i < 6; i += 1) {
         mkdirSync(join(at, deep), { recursive: true })

@@ -142,6 +142,7 @@ export const FILE_WRITE_SPEC: Tool["spec"] = {
         "It reports what it wrote — the path, the line count — and never any of the content, so nothing from the file reaches the model through it.",
     policyArg: "path",
     policyArgIsPath: true,
+    mayBeEmpty: ["content"],
     tags: ["write", "file"],
     parameters: {
         type: "object",
@@ -178,6 +179,7 @@ export const FILE_EDIT_SPEC: Tool["spec"] = {
         "It reports which occurrence changed and how long the file now is, never the text on either side of the change.",
     policyArg: "path",
     policyArgIsPath: true,
+    mayBeEmpty: ["replace"],
     tags: ["write", "file"],
     parameters: {
         type: "object",
@@ -191,7 +193,10 @@ export const FILE_EDIT_SPEC: Tool["spec"] = {
                 description:
                     "The exact text to replace, copied from the file including its indentation. It must appear exactly once unless all is true.",
             },
-            replace: { type: "string", description: "What to put in its place." },
+            replace: {
+                type: "string",
+                description: 'What to put in its place, or "" to delete the text.',
+            },
             all: {
                 type: "boolean",
                 description: "Replace every occurrence instead of requiring exactly one.",
@@ -395,12 +400,16 @@ export function fileEditHandler(options: FileOptions): ToolHandler {
         if (occurrences === 0) throw fileEditNoMatch(path, find)
         if (occurrences > 1 && args.all !== true) throw fileEditAmbiguous(path, occurrences)
 
+        // A function, because `replace` reads `$&` and `$$` in a string as patterns and would not put back
+        // the text it was given.
         const after =
-            args.all === true ? before.split(find).join(replace) : before.replace(find, replace)
+            args.all === true
+                ? before.split(find).join(replace)
+                : before.replace(find, () => replace)
         await writeFile(path, after, "utf8")
 
         const changed = args.all === true ? occurrences : 1
-        return `Edited ${path} — replaced ${changed} occurrence${changed === 1 ? "" : "s"}. The file is now ${after.split("\n").length} lines.`
+        return `Edited ${path} — ${replace === "" ? "deleted" : "replaced"} ${changed} occurrence${changed === 1 ? "" : "s"}. The file is now ${after.split("\n").length} lines.`
     }
 }
 

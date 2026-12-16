@@ -242,6 +242,49 @@ describe("heredocs", () => {
         expect(parsed.intents[0]?.args).toEqual({ body: "" })
     })
 
+    test("a bare field and an unclosed empty heredoc are named but have no value", () => {
+        // Either can be a value cut short. `coerce` reads undefined as not given; "" is a value.
+        const body = (value: string) =>
+            parseNlt(`ACTION: send_email\nbody:${value}`).intents.map((intent) =>
+                Object.entries(intent.args),
+            )
+        expect(body("\nEND")).toEqual([[["body", undefined]]])
+        expect(body(" <<<\nEND")).toEqual([[["body", undefined]]])
+        expect(body(" <<<\n\n")).toEqual([[["body", undefined]]])
+    })
+
+    test("two quote marks on the line are reported, and only `coerce` decides they mean empty", () => {
+        const body = (value: string) =>
+            parseNlt(`ACTION: send_email\nbody:${value}\nEND`).intents[0]
+        expect(body(' ""')).toEqual({
+            callId: "c1",
+            slug: "send_email",
+            args: { body: '""' },
+            quotedEmpty: ["body"],
+        })
+        expect(body(' <<<\n""\n>>>')).toEqual({
+            callId: "c1",
+            slug: "send_email",
+            args: { body: '""' },
+        })
+    })
+
+    test("text after an empty heredoc is its value once another closer follows", () => {
+        // The `>>>` came too early. Taken as an empty value, this wiped the file it was meant to fill.
+        for (const end of ["\n>>>\nEND", "\nEND", "\n>>>"]) {
+            const parsed = parseNlt(`ACTION: file_write\ncontent: <<<\n>>>\nreal content${end}`)
+            expect(parsed.malformed?.[0]?.field).toBe("content")
+            expect(parsed.malformed?.[0]?.message).toContain("an early >>>")
+        }
+        // A reply after a finished call stays a reply, and a field after it is still a field.
+        const done = parseNlt("ACTION: file_write\ncontent: <<<\n>>>\nEmptied it.")
+        expect(done.malformed).toBeUndefined()
+        expect(done.text).toBe("Emptied it.")
+        const more = parseNlt("ACTION: file_write\ncontent: <<<\n>>>\npath: a.txt\nEND\nDone.\nEND")
+        expect(more.malformed).toBeUndefined()
+        expect(more.intents[0]?.args).toEqual({ content: "", path: "a.txt" })
+    })
+
     test("fields after a heredoc are still fields", () => {
         const parsed = parseNlt("ACTION: send_email\nbody: <<<\nhi\n>>>\nto: a@b.com\nEND")
         expect(parsed.intents[0]?.args).toEqual({ body: "hi", to: "a@b.com" })
@@ -576,10 +619,28 @@ describe("observations and repairs", () => {
         expect(parsed.malformed).toBeUndefined()
         expect(parsed.intents.map((intent) => intent.slug)).toEqual(["bench__read_file"])
         expect(parsed.intents[0]?.args).toEqual({ path: "notes/meeting.md", lines: '["a","b"]' })
-        // The replay is the block the parse read, so the model sees the protocol it was taught.
+        // Replayed as a block, so the model sees the protocol it was taught.
         expect(nltDialect.renderCall(output).content).toBe(
             'ACTION: bench__read_file\npath: notes/meeting.md\nlines: ["a","b"]\nEND',
         )
+    })
+
+    test("structured calls keep what reading them as blocks gave: repeats are one, prose is prose", () => {
+        const call = (id: string, name: string, args = "{}") => ({ id, name, arguments: args })
+        const output: StepOutput = {
+            text: "I will send </tool> now.",
+            calls: [call("a", "now"), call("b", "now"), call("c", "today"), call("d", "now")],
+        }
+        const parsed = nltDialect.parse(output)
+        expect(parsed.intents.map(({ callId, slug }) => [callId, slug])).toEqual([
+            ["c1", "now"],
+            ["c2", "today"],
+            ["c3", "now"],
+        ])
+        expect(parsed.text).toBe("I will send </tool> now.")
+        // The tag would read as a failed call only if no call had arrived.
+        expect(parsed.malformed).toBeUndefined()
+        expect(nltDialect.parse({ ...output, calls: [] }).malformed?.length).toBe(1)
     })
 
     test("an unasked structured call whose arguments are not JSON earns the repair", () => {

@@ -127,6 +127,14 @@ export interface ToolSpec {
      * `file_read(workspace/../.env)` (pilot.4).
      */
     readonly policyArgIsPath?: true
+    /**
+     * Text arguments that may be empty: a file with nothing in it, an edit that deletes. For every other
+     * field an empty or blank value counts as not given, so `subject:` with nothing after it is refused.
+     *
+     * Named here and not as `minLength: 0` in `parameters`, which every transport sends to the endpoint
+     * as written: a schema check that refuses the keyword would refuse the whole request.
+     */
+    readonly mayBeEmpty?: readonly string[]
     /** Matched by `phases.*.allow` as `tag:<name>`. */
     readonly tags: readonly string[]
     readonly parameters: ToolParameters
@@ -572,6 +580,11 @@ export interface ToolIntent {
     readonly slug: string
     /** Pre-coercion: NLT yields strings, `native` yields already-parsed JSON. */
     readonly args: Readonly<Record<string, unknown>>
+    /**
+     * Fields an NLT block wrote as `name: ""`, whose value in `args` is those two characters. It means
+     * empty for a field in `ToolSpec.mayBeEmpty` and two quote marks for any other.
+     */
+    readonly quotedEmpty?: readonly string[]
 }
 
 /** One field's worth of "what you sent cannot work", quoted back in the single repair step. */
