@@ -27,7 +27,9 @@
  * `begin` is the gate: it answers with a signal for the caller to pass to `stream()`, or `undefined`
  * when that turn is already being followed. `finish` releases only if the caller still owns the
  * slot, so a late `finally` from an aborted stream cannot clear a newer one. `abort` closes whatever
- * is live — a session switch, an agent switch, an unmount — and is safe to call when nothing is.
+ * is live — a session switch, an agent switch, an unmount — and is safe to call when nothing is. It frees
+ * the slot at once: leaving a conversation and coming straight back follows the same turn again, before
+ * the closed stream's `finally` has run.
  *
  * The abort matters separately from the guard. `AgentClient.stream` has accepted a `signal` since
  * the client was written and the shell passed none, so a stream outlived the conversation it
@@ -44,14 +46,15 @@ export interface LiveStream {
      * followed — in which case the caller must not open a stream.
      */
     begin(turnId: string): AbortSignal | undefined
-    /** Release the slot, if `turnId` still holds it. Idempotent. */
-    finish(turnId: string): void
+    /**
+     * Release the slot, if the stream holding this signal still owns it, and say whether it did. By
+     * signal and not by turn, because the same turn can be followed twice in a row.
+     */
+    finish(signal: AbortSignal): boolean
     /** Close the live stream. Idempotent, and safe when nothing is live. */
     abort(): void
     /** The turn currently being followed, for a caller that needs to ask. */
     following(): string | undefined
-    /** Whether the live stream was aborted by us, so a caller can tell a cancel from a fault. */
-    aborted(): boolean
 }
 
 export function liveStream(): LiveStream {
@@ -69,17 +72,19 @@ export function liveStream(): LiveStream {
             controller = new AbortController()
             return controller.signal
         },
-        finish(turnId) {
+        finish(signal) {
             // Only the owner clears. An aborted stream's `finally` arrives *after* its replacement
             // has claimed the slot, and letting it clear would leave the new stream unguarded.
-            if (turn !== turnId) return
+            if (controller?.signal !== signal) return false
             turn = undefined
             controller = undefined
+            return true
         },
         abort() {
             controller?.abort()
+            turn = undefined
+            controller = undefined
         },
         following: () => turn,
-        aborted: () => controller?.signal.aborted ?? false,
     }
 }

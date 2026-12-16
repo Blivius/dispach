@@ -7,8 +7,8 @@ import { describe, expect, test } from "bun:test"
 import type { TurnStreamItem } from "@dispach/client"
 import type { EventDataMap, EventType } from "@dispach/core/wire"
 import { renderToStaticMarkup } from "react-dom/server"
-import { Rows } from "../src/chat.tsx"
-import { EMPTY, reduce } from "../src/lib/transcript.ts"
+import { Rows, Waiting } from "../src/chat.tsx"
+import { EMPTY, reduce, withUser } from "../src/lib/transcript.ts"
 
 const CHILD = "subagent:r1"
 
@@ -143,5 +143,50 @@ describe("a delegate call in the web transcript", () => {
         const html = renderToStaticMarkup(<Rows state={state} onAnswer={() => {}} />)
         expect(html).toContain("subagent researcher · pricing · running…")
         expect(html).toContain("subagent researcher · competitors · 12 steps")
+    })
+})
+
+describe("a question on the page", () => {
+    const asked = (workdir?: string) =>
+        renderToStaticMarkup(
+            <Rows
+                state={reduce(
+                    EMPTY,
+                    event("approval.requested", {
+                        approvalId: "a1",
+                        slug: "exec",
+                        callId: "c1",
+                        match: "touch notes.md",
+                        ...(workdir === undefined ? {} : { workdir }),
+                        mutating: true,
+                        reason: "asked",
+                    }),
+                )}
+                onAnswer={() => {}}
+            />,
+        )
+
+    test("names the directory the command would run in, when it is not the workspace", () => {
+        expect(asked("/srv/other")).toContain("in <code>/srv/other</code>")
+        expect(asked()).not.toContain("<code>")
+    })
+
+    test("a message waiting behind the question stays on the page, below it", () => {
+        const html = renderToStaticMarkup(
+            <Rows
+                state={withUser(EMPTY, "the other client's")}
+                queued={[{ id: "b", text: "mine, still waiting" }]}
+                onAnswer={() => {}}
+            />,
+        )
+        expect(html.indexOf("mine, still waiting")).toBeGreaterThan(html.indexOf("the other"))
+    })
+
+    test("the header's count is a button with a name, and is gone at zero", () => {
+        const html = renderToStaticMarkup(<Waiting count={2} onOpen={() => {}} />)
+        expect(html).toMatch(/^<button type="button"/)
+        expect(html).toContain("2 waiting on you</button>")
+        expect(html).toContain('aria-label="2 waiting on you, open')
+        expect(renderToStaticMarkup(<Waiting count={0} onOpen={() => {}} />)).toBe("")
     })
 })

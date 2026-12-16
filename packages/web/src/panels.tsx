@@ -42,6 +42,8 @@ export interface AgentRow {
     readonly reason?: string
     /** `owner`, `peer` or `channel-peer`: whether "new conversation" rotates (since 0.2.2). */
     readonly sessionScope?: string
+    /** Whether a token stream carries tool calls that need filtering out. */
+    readonly dialect?: string
 }
 
 /**
