@@ -388,6 +388,11 @@ tools:
     deny:  ["exec(rm *)", "exec(curl *)"]
 ```
 
+**A `deny` rule that no call can match refuses the load too** (21.53), with the same code. A command is
+checked in parts, each without its wrapper, so `exec(curl * | sh)` and `exec(timeout *)` can match
+nothing: write one rule per command, `exec(curl *)`. `2>&1` holds an `&`, so `exec(make test 2>&1)` is
+written `exec(make test *)`. In `allow` such a rule only makes the call ask, and it loads.
+
 **A rule that cannot be read refuses the load** (`policy_rule_unreadable`), in `allow` and in `deny`
 alike, with the list, the rule, the reason and the form to write instead. Such a rule used to be skipped
 in silence, so `deny: ["exec(command:rm *)"]` denied nothing. Three things make a rule unreadable: it is
@@ -443,7 +448,11 @@ workspace, the agent's private `.tmp` and its writeRoots, with `skills/` readabl
 environment unless `env` lists names. On Linux a command reads nothing else but the system's folders
 (`/usr`, `/etc`, `/proc` and the like); on macOS the home folder and the folder holding the agents are
 closed, the agent's own roots excepted. `.git/config` stays writable; `.git/hooks` and the shell's
-startup files do not where sandhold runs. Where nothing can confine, a confined command is refused
+startup files do not where sandhold runs. Output too long to show is kept in the system's temp directory,
+in a folder the agent can read and not write, and no other agent can read (21.52). So keep the temp
+directory out of `writeRoots`: where sandhold cannot keep that folder closed, as in a default Docker
+container, it refuses every command, and without sandhold the folder is open to a command, with no
+warning. Where nothing can confine, a confined command is refused
 (`exec_confine_unavailable`), never run unconfined.
 
 The sandbox is **sandhold** (`crates/sandhold`) wherever it is found, at the first command and never
@@ -496,7 +505,8 @@ behaves the way a person means it.
 
 `file_edit` matches an exact unique string, never a line number, and **two matches is a failure**:
 picking one would be a coin toss that reports success while editing the wrong line. Nothing is written
-on either failure path.
+on either failure path. An empty `replace` deletes the text, and `file_write` with empty `content` writes
+an empty file.
 
 ### Where writes may go
 

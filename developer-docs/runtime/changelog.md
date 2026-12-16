@@ -28,6 +28,8 @@
 ### Changed
 
 - **May stop an existing agent from loading:** a `tools.policy` rule that cannot be read, such as `exec(command:rm *)` or `exec()`, is refused at load. It used to be skipped in silence, so a deny written that way denied nothing. Write `exec(rm *)`.
+- **May stop an existing agent from loading:** a `deny` rule that no call can match is refused too. A command is checked part by part without its wrapper, so `exec(curl * | sh)` and `exec(timeout *)` denied nothing. The error names the rule to write instead.
+- Command output too long to show is kept in `<temp>/dispach-system-<uid>/`. With `confine`, keep the temp directory out of `writeRoots`: under sandhold in a default Docker container, every command is then refused.
 - The file tools follow links before they check a path. If an agent wrote to an outside folder through a link in its workspace, add that folder to `tools.providers.system.writeRoots`.
 - A command rule for `env` or `xargs` covers the program it starts only when the rule names it: `exec(xargs grep:*)`, not `exec(xargs:*)`.
 - Turns from a channel, a schedule or a stand-in never wait for an approval: nobody there could answer, so an `ask` is settled by `tools.policy.onNoApprover` at once instead of holding the turn until it times out. Subagents and handoffs inherit their parent's.
@@ -43,6 +45,7 @@
 
 ### Fixed
 
+- Security: with `confine`, a command could make the runtime write the next command's output into another agent's directory. Output is kept where no confined command can write.
 - Security: `file_write` and `file_edit` followed a symlink out of the write roots and onto protected files (`.env`, `agent.yaml`, `SOUL.md`), and `grep` searched a credential folder through a link. Protected names now match in any case, as a Mac's disk does.
 - Security: a command rule meant for reading also covered options that write a file or start a program when they were short or quoted: `sort -o`, `tree -o`, `git grep -O`, `sed -i`, `curl -o`. They ask.
 - "Yes, don't ask again" on a skill's script had no effect. Rules can name `skill.<skill>.<script>`.
@@ -65,6 +68,8 @@
 - Empty placeholders in an agent's `.env` were reported as overridden by the environment.
 - The console shows a running turn live however its conversation is opened, so a question queued from another client can be answered there.
 - In the console, a message could be lost or land in another conversation: the first one after "+ new conversation" on an agent with no owner, one sent while another client's turn was waiting, and one that failed after you moved on. Sending again after a lost response no longer runs it twice.
+- `file_write` can write an empty file and `file_edit` can delete text. Both were refused as "required but was not given".
+- `file_edit` put back `$$` and `$&` changed. With the `nlt` dialect, a tool call the endpoint sends as structured data keeps its arguments exactly.
 
 ## 0.4.3 — 2026-12-09
 

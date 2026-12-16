@@ -422,6 +422,7 @@ interface ToolSpec {
   escalates?: true              // widens what the agent may do: once tainted, a rule does not authorise it (21.36)
   policyArg?: string            // which argument a tools.policy pattern matches
   policyArgIsPath?: true        // ...matched normalised, so ../ cannot walk past a path rule
+  mayBeEmpty?: readonly string[] // text arguments where "" is a value; elsewhere blank is "not given"
   alone?: true                  // must be the only call in its step (since 0.2.0)
   personal?: boolean            // acts as the agent's owner (since 0.2.0)
 }

@@ -84,6 +84,7 @@ A `Tool` is a `spec`, a `handler`, and optionally `trustOf`. The spec fields:
 | `tags` | What a phase's `tag:<name>` entry matches. |
 | `trust`, `trustReason` | See below. |
 | `policyArg`, `policyArgIsPath` | Which argument a `tools.policy` pattern matches, and whether it is a path to normalise first. |
+| `mayBeEmpty` | Text arguments for which an empty value is a value, such as a file's contents. For every other argument a blank value counts as not given. It is never sent to the model's endpoint, and `minLength: 0` in the schema does not have this effect. |
 | `alone` | The call must be the only one in its step. For a tool that reports on other calls' results. |
 | `personal` | The tool acts as the agent's owner (their mail, their accounts). A turn that does not act for the owner is not offered it. |
 
