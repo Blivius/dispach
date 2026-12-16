@@ -23,7 +23,7 @@
  * the path for a file tool. A rule naming a *primary content field* — `exec(command:rm *)` — is
  * refused, and so is the manifest carrying it (`policyRuleFailures` in `manifest/validate.ts`),
  * because a compound command defeats it, and a rule that can be defeated is worse than no rule: it
- * reads as protection.
+ * reads as protection. A deny rule that can never match (`exec(curl * | sh)`) is refused the same way.
  *
  * ## The parts that hold when everything else is misconfigured
  *
@@ -217,7 +217,10 @@ export function parsePolicy(config: PolicyConfig): ParsedPolicy {
     const take = (list: "allow" | "deny"): Rule[] => {
         const kept: Rule[] = []
         for (const [index, source] of config[list].entries()) {
-            const read = parseRule(source)
+            const parsed = parseRule(source)
+            // Deny only: an allow rule that matches nothing just leaves the call asking.
+            const read =
+                (list === "deny" && "rule" in parsed && neverMatches(parsed.rule)) || parsed
             if ("rule" in read) kept.push(read.rule)
             else rejected.push({ list, index, source, ...read })
         }
@@ -295,6 +298,79 @@ export function subcommands(command: string): readonly string[] {
         .split(SEPARATORS)
         .map((part) => stripWrappers(part))
         .filter((part) => part !== "" && !CLOSER.test(part))
+}
+
+/** What every string a pattern matches begins with. */
+function literalStart(pattern: string): string {
+    return pattern.replace(/:\*$/, " *").split("*")[0] ?? ""
+}
+
+/**
+ * Whether `stripWrappers` takes the start off everything `pattern` is meant for. The `x ` is the argument
+ * `timeout` needs before it counts as one. `exec(time)` is left: a bare `time` is stripped of nothing.
+ */
+function startIsStripped(pattern: string): boolean {
+    const start = literalStart(pattern)
+    return WRAPPERS.test(pattern.includes("*") ? `${start}x ` : start)
+}
+
+/**
+ * Why no call can match this deny rule, or `undefined` when one can. Patterns are checked against the
+ * parts `subcommands` returns, and no part holds a separator or begins with a wrapper, so
+ * `exec(curl * | sh)` and `exec(timeout *)` read as protection and gave none.
+ */
+function neverMatches({ slug, pattern }: Rule): { why: string; instead: string } | undefined {
+    if (pattern === undefined) return undefined
+    const separator = SEPARATORS.exec(pattern)?.[0]
+    if (separator === undefined && !startIsStripped(pattern)) return undefined
+
+    const plain = pattern.replace(HARMLESS_REDIRECT, "")
+    // What this rule was meant to refuse, as calls are read: each `*` filled in with a word.
+    const meant = subcommands(pattern).map((part) => part.replace(/:\*$/, " *").replace(/\*/g, "x"))
+    const suggested = plain.split(SEPARATORS).flatMap((piece) => {
+        const [part = ""] = subcommands(piece)
+        if (!/\w/.test(part) || /^[->]/.test(part)) return []
+        // `timeout -s KILL 5 rm *` is read as running `KILL`, so what follows an option is not named.
+        if (/\s-/.test(piece.slice(0, piece.lastIndexOf(part)))) return []
+        const text = part.includes("(") ? part : part.replace(/[\s)]+$/, "")
+        // Only a rule that works is offered. A call keeps the `2>` of `2>&1` and the `)` of `(make test)`,
+        // so there the text alone would not match.
+        const works = [text, `${text} *`, `${text}*`].find((candidate) => {
+            if (startIsStripped(candidate)) return false
+            const read = parseRule(`${slug}(${candidate})`)
+            return "rule" in read && meant.some((call) => matches(read.rule, { slug }, call))
+        })
+        return works === undefined ? [] : [`${slug}(${works})`]
+    })
+    const rules = [...new Set(suggested)].join(" or ")
+    const found = `"${separator ?? /^(?:\w+|.)/.exec(pattern)?.[0]}"`
+
+    if (slug.toLowerCase() !== "exec") {
+        return {
+            why:
+                separator === undefined
+                    ? `${found} at the start of a path, URL or text is taken off before rules are checked, so this never matches`
+                    : `the path, URL or text is split at ${found} and each piece is checked alone, so no piece holds it`,
+            instead:
+                rules === ""
+                    ? `Write ${slug} alone for every call, or a pattern without ${found}.`
+                    : `Write ${rules}. It is checked against each piece, so it also refuses another call that has the same piece.`,
+        }
+    }
+    if (separator === undefined) {
+        return {
+            why: `${found} only changes how a command runs, and rules see the command it runs`,
+            instead:
+                rules === ""
+                    ? "Name that command, such as exec(rm *)."
+                    : `Name that command: write ${rules}. It matches with ${found} in front too.`,
+        }
+    }
+    const inRedirect = SEPARATORS.test(plain) ? "" : ", even in 2>&1,"
+    return {
+        why: `a command is split at ${found}${inRedirect} and each part is checked alone, so no part holds it`,
+        instead: `Write one rule per command, each on its own line: ${rules === "" ? "exec(rm *), for example" : rules}. One matching part refuses the whole command.`,
+    }
 }
 
 function matches(rule: Rule, query: PolicyQuery, fragment: string | undefined): boolean {
@@ -648,7 +724,7 @@ export function hidesEffect(fragment: string): boolean {
 function namesLaunched(pattern: string, fragment: string): boolean {
     const at = launchedAt(fragment)
     if (at === undefined) return true
-    const literal = pattern.replace(/:\*$/, " *").split("*")[0] ?? ""
+    const literal = literalStart(pattern)
     // A rule that begins with `*` names no program at all and says so.
     return literal.trim() === "" || shellWords(literal).length > at
 }

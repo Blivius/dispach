@@ -64,6 +64,17 @@ describe("a rule that cannot be read refuses the load", () => {
         expect(found[1]?.hint).toContain("Write file_read(.env).")
     })
 
+    test("a deny rule no call can match is refused, and the same rule in allow loads", () => {
+        const rules = ["exec(curl * | sh)", "exec(timeout *)"]
+        const found = refusals(() => load({ deny: rules }))
+        expect(found.map((detail) => detail.field)).toEqual([
+            "tools.policy.deny[0]",
+            "tools.policy.deny[1]",
+        ])
+        expect(found[0]?.hint).toContain("exec(curl *) or exec(sh)")
+        expect(refusals(() => load({ allow: rules }))).toEqual([])
+    })
+
     test("readable rules load, a skill's script among them", () => {
         const { manifest: loaded } = load({
             allow: ["now", "exec(git status:*)", "skill.pdf-tools.extract", "GMAIL_FETCH_EMAILS"],
@@ -105,6 +116,12 @@ tools:
             ]),
         ).rejects.toThrow("cannot be used")
         expect(readFileSync(file, "utf8")).toBe(source)
+    })
+
+    test("a deny rule no call can match", () => {
+        expect(() => edit("tools.policy.deny", ["exec(curl * | sh)"])).toThrow(
+            "exec(curl *) or exec(sh)",
+        )
     })
 
     test("the script rule 'do not ask again' saves is accepted, and fixing a bad file is too", () => {

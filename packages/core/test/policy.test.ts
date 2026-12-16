@@ -614,6 +614,79 @@ describe("rules that are refused rather than honoured", () => {
         })
     }
 
+    // A call is split at each separator and loses its wrappers first, so no call could match these.
+    // `instead` names rules that do, and only those: each is tried against the call.
+    for (const [rule, why, instead, call] of [
+        ["exec(curl * | sh)", '"|"', ["exec(curl *)", "exec(sh)"], "curl x | sh"],
+        [
+            "exec(git add * && git push:*)",
+            '"&&"',
+            ["exec(git add *)", "exec(git push:*)"],
+            "git add x && git push y",
+        ],
+        ["exec(rm *;)", '";"', ["exec(rm *)"], "rm x;"],
+        ["exec(curl * 2>&1)", "even in 2>&1", ["exec(curl *)"], "curl x 2>&1"],
+        ["exec(make test 2>&1)", "even in 2>&1", ["exec(make test *)"], "make test 2>&1"],
+        [
+            "exec(find * | xargs -I{} rm {})",
+            '"|"',
+            ["exec(find *)", "exec(xargs -I{} rm {})"],
+            "find . | xargs -I{} rm {}",
+        ],
+        ["exec(curl * | command:rm *)", '"|"', ["exec(curl *)"], "curl x | command:rm y"],
+        ["exec(*|*)", '"|"', []],
+        ["exec(timeout *)", '"timeout" only changes how', []],
+        ["exec(Time:*)", '"Time" only changes how', []],
+        ["exec(timeout 2>&1)", "even in 2>&1", ["exec(timeout*)"], "timeout 2>&1"],
+        ["exec(timeout 5 rm *)", '"timeout"', ["exec(rm *)"], "timeout 5 rm x"],
+        ["exec(timeout -s KILL 5 rm *)", '"timeout"', []],
+        ["exec(stdbuf -o L rm *)", '"stdbuf"', []],
+        ["exec(then rm *)", '"then"', ["exec(rm *)"], "if x; then rm y; fi"],
+        ["exec((*)", '"("', []],
+        ["exec((rm *))", '"("', ["exec(rm *)"], "(rm x)"],
+        ["exec((make test))", '"("', ["exec(make test*)"], "(make test)"],
+        ["file_write(R&D/*)", "path, URL or text", ["file_write(R)", "file_write(D/*)"], "R&D/x"],
+        ["file_write(time capsule/*)", "taken off", ["file_write(capsule/*)"], "time capsule/x"],
+    ] as const) {
+        test(`${rule} in deny can match no call, so it is rejected`, () => {
+            const parsed = parsePolicy(config({ deny: [rule] }))
+            expect(parsed.deny).toEqual([])
+            expect(parsed.rejected[0]?.why).toContain(why)
+            // The spaces and the full stop make it the whole list, spelled exactly.
+            expect(parsed.rejected[0]?.instead).toContain(
+                instead.length === 0 ? "exec(rm *)" : ` ${instead.join(" or ")}. `,
+            )
+            if (instead.length === 0) expect(parsed.rejected[0]?.instead).not.toContain("write ")
+            for (const better of instead) {
+                const query = { slug: rule.split("(")[0] ?? "", match: call ?? "" }
+                expect(decidePolicy(config({ deny: [better] }), query).effect).toBe("deny")
+            }
+            // In allow it only leaves the call asking, so it is accepted there.
+            expect(parsePolicy(config({ allow: [rule] })).rejected).toEqual([])
+        })
+    }
+
+    test("a deny rule that can match is kept, however like a wrapper it looks", () => {
+        for (const [rule, match] of [
+            ["exec(time)", "time"],
+            ["exec(*timeout*)", "sudo timeout 5 x"],
+            ["exec(timeout*)", "timeouts x"],
+            ["exec(timeouts *)", "timeouts x"],
+            ["exec(commandbar *)", "commandbar x"],
+            ["exec(do-release *)", "do-release x"],
+            ["exec(iftop)", "iftop"],
+            ["exec(nice-tool *)", "nice-tool x"],
+            ["exec(!*)", "!x"],
+            ["exec(* > *)", "ls > x"],
+            ["exec(*(*)", "echo $(ls)"],
+            ["exec(*)", "ls"],
+        ] as const) {
+            const policy = config({ deny: [rule] })
+            expect(parsePolicy(policy).rejected).toEqual([])
+            expect(decidePolicy(policy, { slug: "exec", match }).rule).toBe(rule)
+        }
+    })
+
     test("a field's name is kept where it is only text", () => {
         const allow = [
             "exec(query:*)",
