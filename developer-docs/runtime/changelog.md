@@ -28,9 +28,10 @@
 ### Changed
 
 - **May stop an existing agent from loading:** a `tools.policy` rule that cannot be read, such as `exec(command:rm *)` or `exec()`, is refused at load. It used to be skipped in silence, so a deny written that way denied nothing. Write `exec(rm *)`.
-- **May stop an existing agent from loading:** a `deny` rule that no call can match is refused too. A command is checked part by part without its wrapper, so `exec(curl * | sh)` and `exec(timeout *)` denied nothing. The error names the rule to write instead.
+- **May stop an existing agent from loading:** a `deny` rule that no call can match is refused too. A command is checked part by part, so `exec(curl * | sh)` denied nothing. The error names the rule to write instead.
 - Command output too long to show is kept in `<temp>/dispach-system-<uid>/`. With `confine`, keep the temp directory out of `writeRoots`: under sandhold in a default Docker container, every command is then refused.
 - The file tools follow links before they check a path. If an agent wrote to an outside folder through a link in its workspace, add that folder to `tools.providers.system.writeRoots`.
+- **May stop an existing agent from loading:** with `confine`, a link inside a place the agent's commands can write is followed only to another such place, by the runtime as well as the tools. A link a person made there to an outside folder needs that folder in `tools.providers.system.writeRoots`; a `.env` or `agent.yaml` linking out, or a write root reached through such a link, refuses the load (`link_leads_outside`).
 - A command rule for `env` or `xargs` covers the program it starts only when the rule names it: `exec(xargs grep:*)`, not `exec(xargs:*)`.
 - Turns from a channel, a schedule or a stand-in never wait for an approval: nobody there could answer, so an `ask` is settled by `tools.policy.onNoApprover` at once instead of holding the turn until it times out. Subagents and handoffs inherit their parent's.
 - A command rule such as `exec(git push:*)` no longer covers a command that redirects output (`>`, except to `/dev/null`) or substitutes one (`$(…)`, backticks); it asks. A bare `exec` rule still covers everything.
@@ -46,6 +47,10 @@
 ### Fixed
 
 - Security: with `confine`, a command could make the runtime write the next command's output into another agent's directory. Output is kept where no confined command can write.
+- Security: with `confine`, a command could replace one of its agent's files with a link and have the runtime read, send or change another agent's file through it. Every file the runtime opens in an agent's directory now goes through one check that the open cannot outrun.
+- Security: on Linux, one confined agent could swap another's write root for a link before that agent's sandbox started. Places now reach the sandbox as open handles.
+- Security: `deny` rules could be passed with `sudo`, `env`, `nice`, `timeout -s`, `VAR=1`, `/bin/rm`, `sh -c`, quotes, and other spellings of a path. Deny rules now see through them; allow rules are unchanged.
+- A pipe at `agent.yaml` or `.env` no longer hangs the runtime.
 - Security: `file_write` and `file_edit` followed a symlink out of the write roots and onto protected files (`.env`, `agent.yaml`, `SOUL.md`), and `grep` searched a credential folder through a link. Protected names now match in any case, as a Mac's disk does.
 - Security: a command rule meant for reading also covered options that write a file or start a program when they were short or quoted: `sort -o`, `tree -o`, `git grep -O`, `sed -i`, `curl -o`. They ask.
 - "Yes, don't ask again" on a skill's script had no effect. Rules can name `skill.<skill>.<script>`.

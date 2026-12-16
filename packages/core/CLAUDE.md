@@ -802,3 +802,16 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   since WhatsApp rotates its QR about every 20 seconds and a code nobody can tell is expired reads
   as a broken scanner rather than an old picture. And `kind` has one member, because a second with no
   producer is dead vocabulary while a reader needs an unknown-kind branch regardless.
+- **Anything in an agent's directory is opened through `AgentFiles`, never `node:fs`** (21.55):
+  `agent.files`, `loaded.files` or `context.files`. Under `confine` a command can replace any file it
+  can write with a link to another agent's, and the runtime is not confined. A `catch` that treats an
+  unreadable file as missing must rethrow or report `isLinkRefusal(error)`, or the refusal becomes a
+  silently empty file. Never open the path `real()` returns with `node:fs`: the link can change in
+  between. Under Node, async `readFile` on a folder descriptor returns empty text where Bun fails with
+  `EISDIR`, so only the Node run catches that. SQLite opens the store by path, which is why the store
+  must stay outside a confined agent's directory.
+- **Only deny rules get the extra readings of a command** (21.57). A new launcher belongs in
+  `STARTERS` (deny only); adding it to `LAUNCHERS` changes what allow rules cover. Deny readings come
+  from the quote-aware `commandsIn`, with the old split as the fallback when quotes do not pair. Deny
+  matching is linear (`inOrder`); turned back into a regex, `**/*.pem` on a 10,000-character path took
+  68 seconds.

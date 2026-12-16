@@ -388,10 +388,33 @@ tools:
     deny:  ["exec(rm *)", "exec(curl *)"]
 ```
 
-**A `deny` rule that no call can match refuses the load too** (21.53), with the same code. A command is
-checked in parts, each without its wrapper, so `exec(curl * | sh)` and `exec(timeout *)` can match
-nothing: write one rule per command, `exec(curl *)`. `2>&1` holds an `&`, so `exec(make test 2>&1)` is
-written `exec(make test *)`. In `allow` such a rule only makes the call ask, and it loads.
+**A `deny` rule sees through the common ways to write a command** (21.57). Each command in a line is
+also read with quotes and backslashes, `VAR=value`, its folder (`/bin/rm`), shell keywords and launchers
+with their options (`sudo`, `doas`, `env`, `xargs`, `timeout`, `nice`, `time`, `nohup`, `exec`,
+`command`, `stdbuf` and similar) taken off one layer at a time, and the inside of `sh -c`, `eval`,
+`env -S`, `$(...)`, backticks, `<(...)`, `find -exec` and `fd -x` is read as a command of its own. So
+`exec(rm *)` refuses `sudo env A=1 /bin/rm x`, and `exec(sudo *)` refuses it too. Quotes decide where a
+command ends: a `|` or `;` inside single quotes starts nothing, so `grep 'a|rm' notes` is not refused,
+while `$(...)` and backticks inside double quotes still run. `\` at the end of a line joins the next. An
+`allow` rule gets none of this: `exec(ls:*)` does not cover `sudo ls`.
+
+Still best effort for a shell. Not seen through: `su -c`, `ssh`, `docker exec`, `npx`, `python -c`,
+`echo 'rm x' | sh`, a program name held in a variable or produced by `$(which rm)`, options before a
+`git`, `kubectl`, `docker` or `terraform` subcommand (write `exec(git *push *)`), and other ways to
+delete such as `find -delete` or `unlink`. `confine` is the boundary; a rule is not.
+
+A deny rule on a path tool matches the same file however it is written: `./`, `..`, `//`, a closing
+slash, `~`, relative to the agent's directory or its `workspace/`, or absolute. A pattern that matches
+the folder in front of every file (`/*`, `/srv/*`, `*work*`) is compared only with the path as written,
+and a name beginning `../` counts only for a rule that itself begins with `..`. A path, a URL or a
+search pattern is matched whole as well as in pieces, so `file_write(R&D/*)` works. `\*` in a deny
+rule is a real star. Rules do not follow links; under `confine` the runtime does that (below).
+
+**A `deny` rule that no call can match refuses the load too** (21.53), with the same code. A separator
+inside an `exec` deny rule is the case left: the command is cut there first, so `exec(curl * | sh)`
+matches nothing; write one rule per command, `exec(curl *)`. `2>&1` holds an `&`, so
+`exec(make test 2>&1)` is written `exec(make test *)`. In `allow` such a rule only makes the call ask,
+and it loads.
 
 **A rule that cannot be read refuses the load** (`policy_rule_unreadable`), in `allow` and in `deny`
 alike, with the list, the rule, the reason and the form to write instead. Such a rule used to be skipped
@@ -454,6 +477,23 @@ directory out of `writeRoots`: where sandhold cannot keep that folder closed, as
 container, it refuses every command, and without sandhold the folder is open to a command, with no
 warning. Where nothing can confine, a confined command is refused
 (`exec_confine_unavailable`), never run unconfined.
+
+**Under `confine` the runtime follows a link a command could have made only to another place commands
+can write** (21.55). Those places are the agent's directory (`agent`) or `workspace/` and `.tmp`
+(`workspace`), plus `writeRoots`. Any other link was made by a person and is followed as before, so
+under `confine: workspace` a `.env` mounted as a link still works. The rule covers everything the
+runtime opens in the agent's directory: `agent.yaml`, `extends` bases and `.env` (a link out fails the
+load, as does one that is not a file), workspace, memory, knowledge and skill files (left out of the
+prompt with a warning), media, attachments, exports and the files the HTTP API and the CLI read and
+write. The code is `link_leads_outside`, and its hint names the real folder: if a person made the link
+and the agent may change what is there, add that folder to `writeRoots`; otherwise delete the link. A
+folder, pipe or socket where a file is expected is refused as `file_link_unresolved`. A write root
+inside another writable place is dropped, since it is writable already; one that a link inside a
+writable place leads outside fails the load, as does `workspace/` under `confine: agent`. If `confine`
+or `writeRoots` uses a variable only `.env` supplies, `.env` has to stay inside the agent's directory.
+On macOS, which has no `/proc`, a small race remains. Two limits: under `confine: agent` a command can
+edit its own `agent.yaml`, and the store (`store.db`) is opened by path, so keep it outside a confined
+agent's directory. Without `confine` links are followed as before.
 
 The sandbox is **sandhold** (`crates/sandhold`) wherever it is found, at the first command and never
 at boot: `DISPACH_SANDHOLD` naming the binary (empty turns it off), then the `sandhold-<os>-<arch>`

@@ -174,6 +174,8 @@ and WebSocket surfaces can return:
 | `workspace_file_unknown` | 404 | `PUT /workspace/:file` named a file the manifest does not declare. Nothing was written. |
 | `workspace_manifest_invalid` | 409 | The agent's manifest does not parse, so its workspace files cannot be named. Fix it with `PATCH /config` first. |
 | `workspace_content_required` | 400 | `PUT /workspace/:file` had no `content` string. |
+| `link_leads_outside` | 400 | Under `confine`, a file the route would read or write is a link one of the agent's commands could have made, leading outside the places they can write (decision 21.55). Nothing was read or changed. Answered by the workspace, config, vars, secrets, channels, unpair, export, import and backup routes. The hint names the folder to add to `writeRoots` if a person made the link. |
+| `file_link_unresolved` | 400 | Under `confine`, a folder, pipe or socket where the route expects a file, or a path that keeps changing while it is opened. |
 | `assignee_channel_ids_invalid` | 400 | `channelIds` on `PUT /assignee` is not a list of channel sender ids. Nothing was assigned. |
 | `config_changes_invalid` | 400 | A `PATCH /config` body named both a top-level `path` and `changes`. Nothing was written. |
 | `config_confirm_required` | 409 | One of the two edits whose only purpose is to stop a check running, without `confirm: true`. The message is the reason. Nothing was written. |

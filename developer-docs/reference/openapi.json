@@ -1280,7 +1280,7 @@
                         }
                     },
                     "400": {
-                        "description": "include names something other than env, git or home, or home on a server with no state directory",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or include names something other than env, git or home, or home on a server with no state directory",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1397,7 +1397,7 @@
                         }
                     },
                     "400": {
-                        "description": "`paths` names something a bundle cannot carry",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or `paths` names something a bundle cannot carry",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1545,7 +1545,7 @@
                         }
                     },
                     "400": {
-                        "description": "a path a bundle cannot carry, or a bundle the agent would not load",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or a path a bundle cannot carry, or a bundle the agent would not load",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1694,6 +1694,16 @@
                                         "template",
                                         "vars"
                                     ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
                                 }
                             }
                         }
@@ -1886,7 +1896,7 @@
                         }
                     },
                     "400": {
-                        "description": "a secret or undeclared variable, or a result the agent would not load (every file is put back)",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or a secret or undeclared variable, or a result the agent would not load (every file is put back)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -2064,6 +2074,16 @@
                             }
                         }
                     },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
                     "401": {
                         "description": "No credential, or one this server does not accept.",
                         "content": {
@@ -2178,6 +2198,16 @@
                                         "exists",
                                         "content"
                                     ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
                                 }
                             }
                         }
@@ -2424,7 +2454,7 @@
                         }
                     },
                     "400": {
-                        "description": "a running agent would not load with the new text (the old text is put back)",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or a running agent would not load with the new text (the old text is put back)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4914,6 +4944,16 @@
                             }
                         }
                     },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
                     "401": {
                         "description": "No credential, or one this server does not accept.",
                         "content": {
@@ -5097,7 +5137,7 @@
                         }
                     },
                     "400": {
-                        "description": "a variable the manifest does not read, or an empty value",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or a variable the manifest does not read, or an empty value",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13783,6 +13823,16 @@
                             }
                         }
                     },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
                     "401": {
                         "description": "No credential, or one this server does not accept.",
                         "content": {
@@ -13957,7 +14007,7 @@
                         }
                     },
                     "400": {
-                        "description": "the path is not settable here, or the result would not validate",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or the path is not settable here, or the result would not validate",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -14218,7 +14268,7 @@
                         }
                     },
                     "400": {
-                        "description": "neither `enabled` nor `credential` was sent, or the channel is unknown",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or neither `enabled` nor `credential` was sent, or the channel is unknown",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -14367,6 +14417,16 @@
                                         "note",
                                         "restarted"
                                     ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
                                 }
                             }
                         }
