@@ -22,20 +22,24 @@
  * next start — `manifest_changed` already says so for every other setting and this is no different.
  * Pretending otherwise by hot-starting a transport here would make "connected" mean two different
  * things depending on which surface you asked.
+ *
+ * `files` is how the agent's directory is opened: `Agent.files` for a running agent.
  */
 
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import {
+    type AgentFiles,
     type AgentManifest,
     editManifest,
     HarnessError,
+    isLinkRefusal,
+    manifestFiles,
     mergeEnv,
     parseDotEnv,
-    readManifestHeader,
 } from "@dispach/core"
 import { applySecret, envPathOf } from "#lib/config-apply"
 import { TELEGRAM_TOKEN_ENV } from "#lib/init-flow"
+import { headerOf } from "#lib/manifest-header"
 
 /** One channel as every surface reports it, before any runtime state is layered on. */
 export interface ChannelEntry {
@@ -90,12 +94,13 @@ const CREDENTIAL_FIELD: ReadonlyMap<string, string> = new Map([["telegram", "tok
 export function channelsOf(
     manifestPath: string,
     env: Record<string, string | undefined> = process.env,
+    files: AgentFiles = manifestFiles(manifestPath),
 ): readonly ChannelEntry[] {
-    const header = readManifestHeader(manifestPath)
+    const header = headerOf(manifestPath, files)
     const declared = header.channels ?? []
     const envPath = envPathOf(manifestPath)
     const merged = mergeEnv(
-        existsSync(envPath) ? parseDotEnv(readFileSync(envPath, "utf8")) : {},
+        files.existsSync(envPath) ? parseDotEnv(files.readFileSync(envPath, "utf8")) : {},
         env,
     )
 
@@ -118,7 +123,7 @@ export function channelsOf(
                 ? { pairWith: (channel as Record<string, unknown>).pairWith as string }
                 : {}),
             ...(channel.type === "whatsapp"
-                ? { paired: hasPairing(manifestPath, channel as Record<string, unknown>) }
+                ? { paired: hasPairing(manifestPath, channel as Record<string, unknown>, files) }
                 : {}),
             ...(typeof (channel as Record<string, unknown>).authDir === "string"
                 ? { authDir: (channel as Record<string, unknown>).authDir as string }
@@ -140,8 +145,9 @@ export async function setChannelEnabled(
     manifestPath: string,
     channelId: string,
     enabled: boolean,
+    files: AgentFiles = manifestFiles(manifestPath),
 ): Promise<{ readonly note: string; readonly changed: boolean }> {
-    const entries = readManifestHeader(manifestPath).channels ?? []
+    const entries = headerOf(manifestPath, files).channels ?? []
     const existing = entries.find((entry) => entry.id === channelId)
     if (existing === undefined)
         throw unknownChannel(
@@ -161,6 +167,7 @@ export async function setChannelEnabled(
         value: entries.map((entry) =>
             entry.id === channelId ? { ...entry, enabled } : { ...entry },
         ),
+        files,
     })
     return {
         note: enabled
@@ -181,8 +188,9 @@ export function setChannelCredential(
     manifestPath: string,
     channelId: string,
     value: string,
+    files: AgentFiles = manifestFiles(manifestPath),
 ): { readonly note: string; readonly variable: string } {
-    const entries = readManifestHeader(manifestPath).channels ?? []
+    const entries = headerOf(manifestPath, files).channels ?? []
     const existing = entries.find((entry) => entry.id === channelId)
     if (existing === undefined)
         throw unknownChannel(
@@ -209,7 +217,7 @@ export function setChannelCredential(
         })
     }
 
-    const applied = applySecret(manifestPath, variable, value)
+    const applied = applySecret(manifestPath, variable, value, files)
     return {
         note: `${applied.note}. It is read at the agent's next start.`,
         variable,
@@ -239,8 +247,9 @@ export async function addChannel(
     manifestPath: string,
     type: AddableChannel,
     detail: { readonly allowFrom?: string; readonly pairWith?: string },
+    files: AgentFiles = manifestFiles(manifestPath),
 ): Promise<{ readonly id: string }> {
-    const entries = readManifestHeader(manifestPath).channels ?? []
+    const entries = headerOf(manifestPath, files).channels ?? []
     const id = type === "telegram" ? "tg" : "wa"
     if (entries.some((entry) => entry.id === id)) {
         throw new HarnessError({
@@ -270,13 +279,14 @@ export async function addChannel(
         file: manifestPath,
         path: ["channels"],
         value: [...entries.map((existing) => ({ ...existing })), entry],
+        files,
     })
     if (type === "whatsapp") {
         const ignore = join(dirname(manifestPath), ".gitignore")
-        const current = existsSync(ignore) ? readFileSync(ignore, "utf8") : ""
+        const current = files.existsSync(ignore) ? files.readFileSync(ignore, "utf8") : ""
         if (!current.split("\n").includes(".whatsapp/")) {
             const separator = current === "" || current.endsWith("\n") ? "" : "\n"
-            writeFileSync(ignore, `${current}${separator}.whatsapp/\n`)
+            files.writeFileSync(ignore, `${current}${separator}.whatsapp/\n`)
         }
     }
     return { id }
@@ -301,8 +311,12 @@ function unknownChannel(channelId: string, known: readonly string[]): HarnessErr
  * channels a `run`-mode host never started. Both routes end in the same state, which is the state a
  * first start produces.
  */
-export function unpairChannel(manifestPath: string, channelId: string): { readonly note: string } {
-    const entries = readManifestHeader(manifestPath).channels ?? []
+export function unpairChannel(
+    manifestPath: string,
+    channelId: string,
+    files: AgentFiles = manifestFiles(manifestPath),
+): { readonly note: string } {
+    const entries = headerOf(manifestPath, files).channels ?? []
     const existing = entries.find((entry) => entry.id === channelId)
     if (existing === undefined)
         throw unknownChannel(
@@ -318,7 +332,7 @@ export function unpairChannel(manifestPath: string, channelId: string): { readon
             field: `channels[${channelId}]`,
         })
     }
-    rmSync(dir, { recursive: true, force: true })
+    files.removeSync(dir, { recursive: true })
     return {
         note: `Forgot the pairing — deleted ${dir}. The next start offers a new code to scan; the old device may still be listed on the phone, which is the only place it can be removed.`,
     }
@@ -349,15 +363,20 @@ export type { AgentManifest }
  * working channel is a person re-running a command, and the cost of the reverse is somebody
  * waiting for a pairing that nothing is going to offer.
  */
-function hasPairing(manifestPath: string, channel: Record<string, unknown>): boolean {
+function hasPairing(
+    manifestPath: string,
+    channel: Record<string, unknown>,
+    files: AgentFiles,
+): boolean {
     const configured = typeof channel.authDir === "string" ? channel.authDir : "./.whatsapp"
     const dir = isAbsolute(configured) ? configured : resolve(dirname(manifestPath), configured)
     const file = join(dir, "creds.json")
-    if (!existsSync(file)) return false
+    if (!files.existsSync(file)) return false
     try {
-        const creds = JSON.parse(readFileSync(file, "utf8")) as { registered?: unknown }
+        const creds = JSON.parse(files.readFileSync(file, "utf8")) as { registered?: unknown }
         return creds.registered === true
-    } catch {
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return false
     }
 }

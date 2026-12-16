@@ -21,8 +21,8 @@
  * into an empty room.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { type AgentFiles, isLinkRefusal, plainFiles } from "@dispach/core"
 
 export const ORIGINS_FILE = ".origins.json"
 
@@ -49,33 +49,45 @@ export function originsPath(skillsDir: string): string {
     return join(skillsDir, ORIGINS_FILE)
 }
 
-export function readOrigins(skillsDir: string): Readonly<Record<string, Origin>> {
+export function readOrigins(
+    skillsDir: string,
+    files: AgentFiles = plainFiles,
+): Readonly<Record<string, Origin>> {
     const path = originsPath(skillsDir)
-    if (!existsSync(path)) return {}
+    if (!files.existsSync(path)) return {}
     try {
-        const parsed = JSON.parse(readFileSync(path, "utf8")) as OriginsFile
+        const parsed = JSON.parse(files.readFileSync(path, "utf8")) as OriginsFile
         return parsed.origins ?? {}
-    } catch {
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         // A record of where things came from is not worth failing a listing over, and the next install
         // rewrites it. Silent here and only here: nothing downstream depends on it being present.
         return {}
     }
 }
 
-export function recordOrigins(skillsDir: string, added: Readonly<Record<string, Origin>>): void {
-    const merged = { ...readOrigins(skillsDir), ...added }
-    writeFileSync(
+export function recordOrigins(
+    skillsDir: string,
+    added: Readonly<Record<string, Origin>>,
+    files: AgentFiles = plainFiles,
+): void {
+    const merged = { ...readOrigins(skillsDir, files), ...added }
+    files.writeFileSync(
         originsPath(skillsDir),
         `${JSON.stringify({ version: VERSION, origins: merged }, null, 4)}\n`,
     )
 }
 
 /** Called by `remove`, so a deleted skill does not leave a claim about a directory that is gone. */
-export function forgetOrigin(skillsDir: string, name: string): void {
-    const origins = readOrigins(skillsDir)
+export function forgetOrigin(
+    skillsDir: string,
+    name: string,
+    files: AgentFiles = plainFiles,
+): void {
+    const origins = readOrigins(skillsDir, files)
     if (origins[name] === undefined) return
     const kept = Object.fromEntries(Object.entries(origins).filter(([skill]) => skill !== name))
-    writeFileSync(
+    files.writeFileSync(
         originsPath(skillsDir),
         `${JSON.stringify({ version: VERSION, origins: kept }, null, 4)}\n`,
     )

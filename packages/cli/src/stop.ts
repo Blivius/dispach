@@ -36,10 +36,11 @@
  */
 
 import { homedir } from "node:os"
-import { BRAND, HarnessError, processAlive, readManifestHeader, SqliteStore } from "@dispach/core"
+import { BRAND, HarnessError, processAlive, SqliteStore } from "@dispach/core"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
 import { labelFor } from "#lib/launchd"
 import { HOST_LEASE, liveHostOf, postToHost, writeAgentState } from "#lib/lifecycle"
+import { headerOf } from "#lib/manifest-header"
 import { bullet, keyValue, type Row } from "#lib/render"
 import { storePath } from "#lib/sandbox"
 import { type Exec, resolveServiceManager, type ServiceManager } from "#lib/service"
@@ -384,7 +385,7 @@ function nameOf(agentId: string): string {
 }
 
 function agentIdOf(manifestPath: string): string {
-    const header = readManifestHeader(manifestPath)
+    const header = headerOf(manifestPath)
     if (header.id === undefined || header.id === "") {
         throw new HarnessError({
             code: "cli_stop_agent_id_missing",

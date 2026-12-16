@@ -35,9 +35,9 @@
  * were standing in.
  */
 
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import { type EnvSource, parseDotEnv } from "@dispach/core"
+import { type EnvSource, parseDotEnv, readText } from "@dispach/core"
 
 /**
  * The `.env` in a directory, or nothing.
@@ -50,11 +50,11 @@ export function readDotEnv(dir: string): Record<string, string> {
     const path = join(dir, ".env")
     if (!existsSync(path)) return {}
     try {
-        return parseDotEnv(readFileSync(path, "utf8"))
+        return parseDotEnv(readText(path))
     } catch {
         // An unreadable or malformed `.env` is not this function's business to report. Core reads
         // the agent's own file and fails loudly there; a cwd file we only consult to *demote* is
-        // safe to skip entirely.
+        // safe to skip entirely. A pipe is refused rather than waited on.
         return {}
     }
 }

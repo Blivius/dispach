@@ -25,7 +25,13 @@
  * rule exists to prevent. The commands that do it later are named instead.
  */
 
-import { BRAND, type ChannelHost, type ChannelInput, type ChannelTransport } from "@dispach/core"
+import {
+    BRAND,
+    type ChannelHost,
+    type ChannelInput,
+    type ChannelTransport,
+    manifestFiles,
+} from "@dispach/core"
 import { CHANNELS } from "#lib/providers"
 
 /** How long to wait for a code before saying where to get one later. */
@@ -57,7 +63,8 @@ export interface PairRequest {
 export type PairOutcome = "paired" | "code-shown" | "no-code" | "unavailable"
 
 /**
- * Offer a pairing code and wait for the phone. Never throws.
+ * Offer a pairing code and wait for the phone. Throws only for an agent.yaml or `.env` that a command
+ * replaced with a link elsewhere.
  *
  * Returns what happened so the caller's closing message can be honest about it — a "next steps"
  * block that says "scan the code" after no code appeared is the kind of true-sounding wrong this
@@ -68,12 +75,14 @@ export async function pairWhatsApp(request: PairRequest): Promise<PairOutcome> {
     const factory = request.factory ?? CHANNELS.whatsapp
     if (factory === undefined) return "unavailable"
 
+    const files = manifestFiles(request.manifestPath)
     let transport: ChannelTransport
     try {
         transport = factory({
             id: request.channelId,
             agentId: "",
             dir: request.dir,
+            files,
             env: {},
             config: { authDir: request.authDir ?? "./.whatsapp", pairWith: request.number },
         })

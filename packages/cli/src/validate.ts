@@ -22,7 +22,7 @@ import {
     isHarnessError,
     loadKnowledge,
     loadManifest,
-    readManifestHeader,
+    manifestFiles,
     resolveCapabilities,
     resolveMedia,
     resolveRoles,
@@ -35,6 +35,7 @@ import {
 import { ambientEnv } from "#lib/ambient"
 import { describeOrigin, envProvenance } from "#lib/config-env"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
+import { headerOf } from "#lib/manifest-header"
 import {
     BUILT_IN_PLUGINS,
     CHANNELS,
@@ -59,7 +60,10 @@ export async function validateCommand(options: ValidateOptions): Promise<number>
     try {
         // Read before the load, because the load is what needs the ids. A header parse expands no
         // environment and needs no credentials, which is what makes it usable here.
-        const header = readManifestHeader(options.manifestPath)
+        const files = manifestFiles(options.manifestPath, {
+            env: ambientEnv([options.manifestPath]),
+        })
+        const header = headerOf(options.manifestPath, files)
         const supply = await agentPluginSupply({
             refs: header.plugins ?? [],
             agentId: header.id ?? options.manifestPath,
@@ -68,6 +72,7 @@ export async function validateCommand(options: ValidateOptions): Promise<number>
                 state: dirname(resolve(options.manifestPath)),
                 manifest: resolve(options.manifestPath),
             },
+            files,
             env: ambientEnv([options.manifestPath]),
             // A fresh bus: `plugin.loaded` during a validation is noise on somebody else's stream,
             // and nothing is subscribed to this one.
@@ -199,6 +204,8 @@ export async function validateCommand(options: ValidateOptions): Promise<number>
                       maxActive: manifest.knowledge.maxActive,
                       budget: manifest.knowledge.budget,
                       style: capabilities.promptStyle,
+                      files: loaded.files,
+                      onRefused: (refusal) => findings.push(refusal.toDetail()),
                   })
 
         const tiers = (["static", "volatile", "reminder"] as const)

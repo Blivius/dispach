@@ -16,19 +16,29 @@
  * a file for a container to be able to configure the agent it runs.
  */
 
-import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import { type EnvSource, layeredEnv, parseDotEnv } from "@dispach/core"
+import {
+    type AgentFiles,
+    type EnvSource,
+    isLinkRefusal,
+    layeredEnv,
+    manifestFiles,
+    parseDotEnv,
+} from "@dispach/core"
 import { type AmbientOptions, ambientEnv, readDotEnv } from "#lib/ambient"
 
 /** The environment this agent will actually see: its own `.env` under the ambient one. */
-export function agentEnv(manifestPath: string): EnvSource {
+export function agentEnv(
+    manifestPath: string,
+    files: AgentFiles = manifestFiles(manifestPath),
+): EnvSource {
     const path = join(dirname(manifestPath), ".env")
     let beside: Record<string, string> = {}
-    if (existsSync(path)) {
+    if (files.existsSync(path)) {
         try {
-            beside = parseDotEnv(readFileSync(path, "utf8"))
-        } catch {
+            beside = parseDotEnv(files.readFileSync(path, "utf8"))
+        } catch (error) {
+            if (isLinkRefusal(error)) throw error
             // An unreadable `.env` is reported by the loader, in the words the loader uses. Here it
             // simply means nothing is known to be set, which is the safe reading for a "is it set?"
             // question — claiming a variable is present when the file cannot be read would be worse.

@@ -8,8 +8,13 @@
  * shared half lives where nothing has to be lazy about it.
  */
 
-import { readFileSync } from "node:fs"
-import { HarnessError, manifestDocument, manifestValueAt, SETTINGS } from "@dispach/core"
+import {
+    HarnessError,
+    manifestDocument,
+    manifestFiles,
+    manifestValueAt,
+    SETTINGS,
+} from "@dispach/core"
 import { applyAllow, applySecret, applySet } from "#lib/config-apply"
 import type { EditorRow } from "#lib/config-editor"
 import { agentEnv, isSet } from "#lib/config-env"
@@ -24,7 +29,7 @@ import { editorRows, envNeeds, type SettingValue } from "#lib/config-view"
  * `none` row in slot 2 instead of leaving the line out.
  */
 export function currentValues(manifestPath: string): readonly SettingValue[] {
-    const source = readFileSync(manifestPath, "utf8")
+    const source = manifestFiles(manifestPath).readFileSync(manifestPath, "utf8")
     return SETTINGS.map((setting) => {
         if (setting.path === "channels[].allowFrom") {
             const channels = manifestValueAt(source, ["channels"])
@@ -62,7 +67,7 @@ export function currentValues(manifestPath: string): readonly SettingValue[] {
  * it as a pane. Two builders would drift on the first row either one grew.
  */
 export function editorRowsFor(manifestPath: string): readonly EditorRow[] {
-    const source = readFileSync(manifestPath, "utf8")
+    const source = manifestFiles(manifestPath).readFileSync(manifestPath, "utf8")
     const document = manifestDocument(source)
     const env = agentEnv(manifestPath)
     const channels = manifestValueAt(source, ["channels"])

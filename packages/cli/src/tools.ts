@@ -91,6 +91,7 @@ async function warm(options: ToolsOptions): Promise<number> {
         try {
             const provider = factory({
                 dir: loaded.dir,
+                files: loaded.files,
                 env: loaded.env,
                 config: selection.config,
                 agentId: loaded.manifest.id,

@@ -12,13 +12,13 @@
  * why `TurnStreams` exists — a client that comes back has to be able to find out what it missed.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path"
 import type { Capability as Cap, KeyScope, ReloadOutcome, Setting } from "@dispach/core"
 import {
     type Agent,
+    type AgentFiles,
     AgentManifestSchema,
     type AgentStateRecord,
     type AnyEvent,
@@ -42,6 +42,7 @@ import {
     importBundle,
     isHarnessError,
     isHead,
+    isLinkRefusal,
     isPhased,
     jitterFor,
     keyFingerprint,
@@ -49,6 +50,7 @@ import {
     MAX_KEY_LABEL,
     type MountedRoute,
     manifestDocument,
+    manifestFiles,
     manifestValueAt,
     nearest,
     newKeyId,
@@ -64,6 +66,7 @@ import {
     parseSettingValue,
     personSetting,
     phasesFor,
+    plainFiles,
     planWorkspace,
     prepareScheduleWrite,
     type Runtime,
@@ -331,10 +334,16 @@ export interface HandlerOptions {
     readonly home?: string
 }
 
-/** What the CLI injects for the secrets routes. See `HandlerOptions.secrets`. */
+/**
+ * What the CLI injects for the secrets routes. See `HandlerOptions.secrets`. `files` is the running
+ * agent's (`Agent.files`); without it the implementation reads the rule from the manifest.
+ */
 export interface SecretAdmin {
     /** Every variable the manifest reads that a caller may set, and whether each is set. Never a value. */
-    status(manifestPath: string): readonly {
+    status(
+        manifestPath: string,
+        files?: AgentFiles,
+    ): readonly {
         readonly name: string
         readonly set: boolean
         readonly usedBy: readonly string[]
@@ -343,6 +352,7 @@ export interface SecretAdmin {
     write(
         manifestPath: string,
         values: Readonly<Record<string, string>>,
+        files?: AgentFiles,
     ): { readonly written: readonly string[]; readonly shadowed: readonly string[] }
 }
 
@@ -360,6 +370,7 @@ export interface ChannelAdmin {
         manifestPath: string,
         channelId: string,
         enabled: boolean,
+        files?: AgentFiles,
     ): Promise<{ readonly note: string; readonly changed: boolean }>
     /**
      * Write the channel's credential into the `.env` beside the manifest.
@@ -372,9 +383,10 @@ export interface ChannelAdmin {
         manifestPath: string,
         channelId: string,
         value: string,
+        files?: AgentFiles,
     ): { readonly note: string; readonly variable: string }
     /** Delete a stored pairing on disk, for an agent that is not running. */
-    unpair(manifestPath: string, channelId: string): { readonly note: string }
+    unpair(manifestPath: string, channelId: string, files?: AgentFiles): { readonly note: string }
 }
 
 /** What the CLI injects for `DELETE /v1/agents/:id`. See `HandlerOptions.remover`. */
@@ -506,6 +518,8 @@ export interface Provisioner {
     rerender?(input: {
         readonly agentDir: string
         readonly vars: Readonly<Record<string, string>>
+        /** The running agent's. Absent, read from its manifest. */
+        readonly files?: AgentFiles
     }): {
         readonly rendered: readonly string[]
         readonly skipped: readonly { readonly file: string; readonly reason: string }[]
@@ -517,6 +531,7 @@ export interface Provisioner {
      */
     templateOf?(
         agentDir: string,
+        files?: AgentFiles,
     ): { readonly template: string; readonly vars: Readonly<Record<string, string>> } | undefined
 }
 
@@ -1160,11 +1175,11 @@ export function createHandler(options: HandlerOptions): ServerHandler {
             for (const agent of runtime.list()) {
                 // ponytail: every file is read into memory before the stream starts; stream from disk
                 // if a .git grows past what a backup request should hold.
-                const files = await agentFiles(agent.dir, skip)
+                const files = await regularFiles(agent.dir, skip, agent.files)
                 for (const file of files) {
                     entries.push({
                         name: `agents/${agent.id}/${file.name}`,
-                        source: { bytes: await readFile(file.path) },
+                        source: { bytes: await agent.files.readFile(file.path) },
                     })
                 }
                 // Where it lived, so a restore puts `agents/<id>/` back in the right directory.
@@ -1184,7 +1199,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     at("sources"),
                     ...["", "-wal", "-shm", "-journal"].map((suffix) => at(`store.db${suffix}`)),
                 ])
-                const files = await agentFiles(home, skip, prune)
+                const files = await regularFiles(home, skip, plainFiles, prune)
                 for (const file of files)
                     entries.push({ name: `home/${file.name}`, source: { path: file.path } })
                 homeFiles = files.length
@@ -1293,7 +1308,10 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         501,
                     )
                 }
-                const record = templateOf(target.agent?.dir ?? dirname(target.file ?? ""))
+                const record = templateOf(
+                    target.agent?.dir ?? dirname(target.file ?? ""),
+                    target.agent?.files,
+                )
                 if (record === undefined) {
                     return fail(
                         {
@@ -1345,6 +1363,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     result = rerender({
                         agentDir: target.agent?.dir ?? dirname(target.file ?? ""),
                         vars: parsed.value.vars,
+                        ...(target.agent === undefined ? {} : { files: target.agent.files }),
                     })
                 } catch (error) {
                     if (isHarnessError(error)) {
@@ -1400,7 +1419,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
             withTarget(runtime, options, context, async (target) => {
                 const manifest = target.file
                 if (manifest === undefined) return json({ id: target.id, files: [] })
-                const named = await declaredWorkspace(target.id, manifest)
+                const files = target.agent?.files ?? manifestFiles(manifest)
+                const named = declaredWorkspace(target.id, manifest, files)
                 if (named instanceof Response) return named
                 return json({
                     id: target.id,
@@ -1408,8 +1428,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         name: basename(ref.path),
                         tier: ref.tier,
                         field: ref.field,
-                        exists: existsSync(ref.path),
-                        bytes: existsSync(ref.path) ? statSync(ref.path).size : 0,
+                        exists: files.existsSync(ref.path),
+                        bytes: files.existsSync(ref.path) ? files.statSync(ref.path).size : 0,
                     })),
                 })
             }),
@@ -1424,7 +1444,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 const manifest = target.file
                 const name = context.params.file ?? ""
                 if (manifest === undefined) return unknownWorkspaceFile(target.id, name, [])
-                const named = await declaredWorkspace(target.id, manifest)
+                const files = target.agent?.files ?? manifestFiles(manifest)
+                const named = declaredWorkspace(target.id, manifest, files)
                 if (named instanceof Response) return named
                 const path = findDeclared(named.declared, named.workspaceDir, name)
                 if (path === undefined) return unknownWorkspaceFile(target.id, name, named.declared)
@@ -1433,8 +1454,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     id: target.id,
                     file: basename(path),
                     ...(ref === undefined ? {} : { tier: ref.tier, field: ref.field }),
-                    exists: existsSync(path),
-                    content: existsSync(path) ? readFileSync(path, "utf8") : "",
+                    exists: files.existsSync(path),
+                    content: files.existsSync(path) ? files.readFileSync(path, "utf8") : "",
                 })
             }),
         { capability: "admin" },
@@ -1460,15 +1481,16 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         409,
                     )
                 }
-                const named = await declaredWorkspace(target.id, manifest)
+                const files = target.agent?.files ?? manifestFiles(manifest)
+                const named = declaredWorkspace(target.id, manifest, files)
                 if (named instanceof Response) return named
                 const { workspaceDir, declared } = named
                 const name = context.params.file ?? ""
                 const path = findDeclared(declared, workspaceDir, name)
                 if (path === undefined) return unknownWorkspaceFile(target.id, name, declared)
-                const before = existsSync(path) ? readFileSync(path, "utf8") : undefined
-                mkdirSync(dirname(path), { recursive: true })
-                writeFileSync(path, parsed.value.content, "utf8")
+                const before = files.existsSync(path) ? files.readFileSync(path, "utf8") : undefined
+                files.mkdirSync(dirname(path))
+                files.writeFileSync(path, parsed.value.content)
                 const written = basename(path)
                 if (target.agent === undefined) {
                     const error = await runtime.diagnose(manifest)
@@ -1496,8 +1518,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 } catch (error) {
                     // Refused before the running agent was touched: put the old text back, so the
                     // file on disk is the one in force.
-                    if (before === undefined) rmSync(path, { force: true })
-                    else writeFileSync(path, before, "utf8")
+                    if (before === undefined) files.removeSync(path)
+                    else files.writeFileSync(path, before)
                     if (isHarnessError(error)) return fail(error.toDetail(), 400)
                     throw error
                 }
@@ -2200,7 +2222,10 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         async (context) => {
             const found = secretsTarget(runtime, options, context)
             if (found.kind === "response") return found.response
-            return json({ id: found.id, secrets: found.admin.status(found.manifestPath) })
+            return json({
+                id: found.id,
+                secrets: found.admin.status(found.manifestPath, found.files),
+            })
         },
         { capability: "admin" },
     )
@@ -2228,7 +2253,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
 
             let result: ReturnType<SecretAdmin["write"]>
             try {
-                result = found.admin.write(found.manifestPath, parsed.value.values)
+                result = found.admin.write(found.manifestPath, parsed.value.values, found.files)
             } catch (error) {
                 if (isHarnessError(error)) return fail(error.toDetail(), 400)
                 throw error
@@ -2586,7 +2611,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     const blind = agent.refusesImages(input.role)
                     if (blind !== undefined) return fail(blind.toDetail(), 400)
                     try {
-                        images = await readImages(agent.dir, input.images)
+                        images = await readImages(agent.dir, input.images, agent.files)
                     } catch (error) {
                         if (isHarnessError(error)) return fail(error.toDetail(), 400)
                         throw error
@@ -4582,7 +4607,9 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         (context) =>
             withTarget(runtime, options, context, async (target) => {
                 const file = target.file
-                const text = file === undefined ? undefined : await readFile(file, "utf8")
+                const files =
+                    target.agent?.files ?? (file === undefined ? undefined : manifestFiles(file))
+                const text = file === undefined ? undefined : files?.readFileSync(file, "utf8")
                 return json({
                     // False for an agent on disk that is not running (pilot.15): its file is still
                     // editable here, and `POST /start` brings it up on the result.
@@ -4756,6 +4783,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                             providers: runtime.toolProviderFactories,
                             mediaProviders: runtime.mediaProviderFactories,
                         })),
+                        target.agent?.files,
                     )
                 } catch (error) {
                     if (isHarnessError(error)) return fail(error.toDetail(), 400)
@@ -4886,10 +4914,14 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     // in the same request should find it already there, and the reverse order would
                     // start a channel that reads a variable one statement from being written.
                     if (credential !== undefined) {
-                        notes.push(admin.setCredential(source, channelId, credential).note)
+                        notes.push(
+                            admin.setCredential(source, channelId, credential, agent.files).note,
+                        )
                     }
                     if (enabled !== undefined) {
-                        notes.push((await admin.setEnabled(source, channelId, enabled)).note)
+                        notes.push(
+                            (await admin.setEnabled(source, channelId, enabled, agent.files)).note,
+                        )
                     }
                 } catch (error) {
                     if (!isHarnessError(error)) throw error
@@ -4966,10 +4998,16 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 }
 
                 try {
-                    return json({ channelId, ...admin.unpair(source, channelId), restarted: false })
+                    return json({
+                        channelId,
+                        ...admin.unpair(source, channelId, agent.files),
+                        restarted: false,
+                    })
                 } catch (error) {
                     if (!isHarnessError(error)) throw error
-                    return fail(error.toDetail(), error.code === "channel_unknown" ? 404 : 409)
+                    // 400 for a refused link, as the live reset above answers one.
+                    const refused = isLinkRefusal(error) ? 400 : 409
+                    return fail(error.toDetail(), error.code === "channel_unknown" ? 404 : refused)
                 }
             }),
         { capability: "admin" },
@@ -5764,6 +5802,8 @@ function secretsTarget(
           readonly id: string
           readonly manifestPath: string
           readonly admin: SecretAdmin
+          /** The running agent's. Absent, the writer reads the rule from the manifest. */
+          readonly files: AgentFiles | undefined
       }
     | { readonly kind: "response"; readonly response: Response } {
     const id = context.params.id ?? ""
@@ -5787,7 +5827,8 @@ function secretsTarget(
     const source = runtime.sourceOf(id)
     const manifestPath = typeof source === "string" ? source : options.resolveAgent?.(id)
     if (manifestPath === undefined) return { kind: "response", response: notFound("agent", id) }
-    return { kind: "found", id, manifestPath, admin }
+    const files = runtime.list().find((agent) => agent.id === id)?.files
+    return { kind: "found", id, manifestPath, admin, files }
 }
 
 /** A subscription as the wire carries it: never the secret, and `failing` spelled out. */
@@ -6026,13 +6067,14 @@ interface DeclaredFile {
  * routes so a listing, a read and a write agree about what exists; a manifest that does not parse
  * is the same `409` on all three.
  */
-async function declaredWorkspace(
+function declaredWorkspace(
     agentId: string,
     manifest: string,
-): Promise<
-    { readonly workspaceDir: string; readonly declared: readonly DeclaredFile[] } | Response
-> {
-    const read = AgentManifestSchema.safeParse(manifestDocument(await readFile(manifest, "utf8")))
+    files: AgentFiles,
+): { readonly workspaceDir: string; readonly declared: readonly DeclaredFile[] } | Response {
+    const read = AgentManifestSchema.safeParse(
+        manifestDocument(files.readFileSync(manifest, "utf8")),
+    )
     if (!read.success) {
         return fail(
             {
@@ -6577,14 +6619,15 @@ const BACKUP_INCLUDE: Readonly<Record<string, readonly string[]>> = {
 }
 
 /** Every regular file under an agent's directory, by its path relative to it, skips excluded. */
-async function agentFiles(
+async function regularFiles(
     root: string,
     skip: ReadonlySet<string>,
+    files: AgentFiles,
     prune: ReadonlySet<string> = new Set(),
 ): Promise<{ name: string; path: string }[]> {
     const found: { name: string; path: string }[] = []
     const walk = async (dir: string) => {
-        for (const entry of await readdir(dir, { withFileTypes: true })) {
+        for (const entry of await files.readdir(dir)) {
             if (skip.has(entry.name)) continue
             const path = join(dir, entry.name)
             if (prune.has(resolvePath(path))) continue

@@ -39,7 +39,6 @@ import {
     type Permission,
     type Plugin,
     Runtime,
-    readManifestHeader,
     satisfiesApiRange,
     VERSION,
 } from "@dispach/core"
@@ -47,6 +46,7 @@ import { conformance } from "@dispach/core/testing"
 import { ambientEnv } from "#lib/ambient"
 import { EXIT_OK } from "#lib/const"
 import { onExit } from "#lib/exit"
+import { headerOf } from "#lib/manifest-header"
 import {
     entryOf,
     fetchPlugin,
@@ -389,7 +389,7 @@ async function pluginFromFile(name: string, entry: string): Promise<Plugin> {
 
 /** Append the entry unless it is already there. The one manifest writer does the placing. */
 async function addToManifest(manifestPath: string, name: string): Promise<"written" | "already"> {
-    const header = readManifestHeader(manifestPath)
+    const header = headerOf(manifestPath)
     const refs = header.plugins ?? []
     const already = refs.some((ref) => (typeof ref === "string" ? ref : ref.spec) === name)
     if (already) return "already"
@@ -415,7 +415,7 @@ async function removeCommand(options: PluginsOptions): Promise<number> {
         })
     }
 
-    const header = readManifestHeader(options.manifestPath)
+    const header = headerOf(options.manifestPath)
     const refs = (header.plugins ?? []).map((ref) => (typeof ref === "string" ? ref : ref.spec))
     if (refs.includes(name)) {
         await editManifest({
@@ -466,7 +466,7 @@ function otherAgentsNaming(
     for (const agent of listAgents(env)) {
         if (agent.manifestPath === exceptManifest) continue
         try {
-            const header = readManifestHeader(agent.manifestPath)
+            const header = headerOf(agent.manifestPath)
             const refs = (header.plugins ?? []).map((ref) =>
                 typeof ref === "string" ? ref : ref.spec,
             )

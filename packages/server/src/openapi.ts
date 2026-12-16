@@ -249,6 +249,12 @@ const CAPABILITY_LINE: Readonly<Record<string, string>> = {
     peer: "Requires the `peer` capability.",
 }
 
+/** On every route that opens a file in an agent's directory, under `tools.providers.system.confine`. */
+const LINK = {
+    code: 400,
+    when: "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+} as const
+
 /**
  * Keyed `METHOD path`, matching `Router.routes()` exactly.
  *
@@ -296,6 +302,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
             },
         ],
         statuses: [
+            LINK,
             {
                 code: 400,
                 when: "include names something other than env, git or home, or home on a server with no state directory",
@@ -313,7 +320,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
                 about: "Narrow the bundle to these sections, comma-separated: MEMORY.md, memory/, knowledge/.",
             },
         ],
-        statuses: [{ code: 400, when: "`paths` names something a bundle cannot carry" }],
+        statuses: [LINK, { code: 400, when: "`paths` names something a bundle cannot carry" }],
     },
     "POST /v1/agents/:id/import": {
         responses: { 200: ImportResult },
@@ -330,6 +337,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
             mode: "skip",
         },
         statuses: [
+            LINK,
             {
                 code: 400,
                 when: "a path a bundle cannot carry, or a bundle the agent would not load",
@@ -341,6 +349,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "The files the agent's prompt is built from: name, tier, field, whether it exists, size.",
         statuses: [
+            LINK,
             { code: 409, when: "the manifest does not parse, so its files cannot be named" },
         ],
     },
@@ -348,6 +357,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: WorkspaceFile },
         summary: "One declared workspace file's text, for an editor to show before it replaces it.",
         statuses: [
+            LINK,
             { code: 404, when: "not a file the manifest declares" },
             { code: 409, when: "the manifest does not parse" },
         ],
@@ -361,6 +371,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
             content: "# Soul\n\nYou answer support questions for Acme, briefly and kindly.\n",
         },
         statuses: [
+            LINK,
             {
                 code: 400,
                 when: "a running agent would not load with the new text (the old text is put back)",
@@ -377,6 +388,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "The template an agent was made from and the plain variable values it was last rendered with. Secrets never appear.",
         statuses: [
+            LINK,
             { code: 409, when: "an agent with no template record" },
             { code: 501, when: "a server with no templates directory (an embedded handler)" },
         ],
@@ -388,6 +400,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         body: VarsBody,
         example: { vars: { userName: "Alice" } },
         statuses: [
+            LINK,
             { code: 200, when: "applied: `reload` says whether the agent was reloaded" },
             {
                 code: 202,
@@ -832,7 +845,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: SecretStatus },
         summary:
             "Which variables the agent's manifest reads, and whether each is set. Never a value.",
-        statuses: [{ code: 501, when: "this server has no credential writer" }],
+        statuses: [LINK, { code: 501, when: "this server has no credential writer" }],
     },
     "PUT /v1/agents/:id/secrets": {
         responses: { 200: SecretsWritten },
@@ -840,6 +853,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         body: SecretsBody,
         example: { values: { OPENAI_API_KEY: "sk-your-key" } },
         statuses: [
+            LINK,
             { code: 200, when: "written; `applied` says whether the agent is running on them" },
             { code: 400, when: "a variable the manifest does not read, or an empty value" },
             { code: 501, when: "this server has no credential writer" },
@@ -1135,6 +1149,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
     "GET /v1/agents/:id/config": {
         responses: { 200: ConfigListing },
         summary: "Every manifest field this surface may set, what it does, and its current value.",
+        statuses: [LINK],
     },
     "PATCH /v1/agents/:id/config": {
         responses: { 200: ConfigApplied },
@@ -1142,6 +1157,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         body: ConfigBody,
         example: { path: "model.main.id", value: "gpt-4.1-mini" },
         statuses: [
+            LINK,
             { code: 409, when: "the field carries a confirm sentence and `confirm` was not true" },
             { code: 409, when: "the agent came from an object, so there is no manifest to edit" },
             { code: 400, when: "the path is not settable here, or the result would not validate" },
@@ -1153,6 +1169,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         body: ChannelPatchBody,
         example: { enabled: true },
         statuses: [
+            LINK,
             {
                 code: 400,
                 when: "neither `enabled` nor `credential` was sent, or the channel is unknown",
@@ -1165,6 +1182,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: ChannelUnpaired },
         summary: "Forget a channel's stored pairing, so the next start offers a new code.",
         statuses: [
+            LINK,
             { code: 404, when: "this agent has no such channel" },
             { code: 409, when: "the channel stores no pairing — a typed credential is a PATCH" },
         ],

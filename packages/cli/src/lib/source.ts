@@ -31,12 +31,13 @@
  * keeps one contract and `useTurn` never learns which it is talking to.
  */
 
-import { readFile } from "node:fs/promises"
 import {
+    type AgentFiles,
     type AnyEvent,
     type ApprovalAnswer,
     type ErrorDetail,
     editManifest,
+    manifestFiles,
     manifestValueAt,
     type StreamFilter,
     type TurnEndReason,
@@ -182,6 +183,7 @@ export interface AgentSource {
 /** The parts of a live `Agent` this needs, structurally, so a test needs no runtime. */
 export interface EmbeddedAgent {
     readonly id: string
+    readonly files?: AgentFiles
     describe(): { readonly dialect: string; readonly catalogueTokens: number }
     readonly tools: {
         specs(): readonly {
@@ -261,7 +263,8 @@ export function embeddedSource(input: {
                 throw new Error("this agent has no manifest file to add a rule to")
             }
             const file = input.manifestPath
-            const before = manifestValueAt(await readFile(file, "utf8"), [
+            const files = input.agent.files ?? manifestFiles(file)
+            const before = manifestValueAt(files.readFileSync(file, "utf8"), [
                 "tools",
                 "policy",
                 "allow",
@@ -271,6 +274,7 @@ export function embeddedSource(input: {
                 file,
                 path: ["tools", "policy", "allow"],
                 value: mergeRules(existing, rules),
+                files,
             })
             return `saved to ${file}: ${rules.join(", ")}`
         },

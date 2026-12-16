@@ -33,9 +33,10 @@
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { BRAND, HarnessError, processAlive, readManifestHeader, SqliteStore } from "@dispach/core"
+import { BRAND, HarnessError, processAlive, SqliteStore } from "@dispach/core"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
 import { labelFor } from "#lib/launchd"
+import { headerOf } from "#lib/manifest-header"
 import {
     type FileFacts,
     type Orphan,
@@ -343,7 +344,7 @@ async function gather(ref: string, options: RemoveOptions, store: SqliteStore): 
     let agentId = agent.id
     if (agentId === undefined) {
         try {
-            agentId = readManifestHeader(agent.manifestPath).id
+            agentId = headerOf(agent.manifestPath).id
         } catch {
             // Unreadable manifest. The directory can still go; there is just no id to key data by, so
             // this degrades to files-only rather than guessing that the ref is the id.

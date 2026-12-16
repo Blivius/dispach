@@ -32,7 +32,6 @@
  * skill that stops the agent starting would be strictly worse than installing none.
  */
 
-import { rmSync } from "node:fs"
 import { isAbsolute, join, resolve } from "node:path"
 import {
     bm25Selector,
@@ -224,6 +223,7 @@ function brokenBy(
             threshold: configured.threshold,
             style: capabilities.promptStyle,
             agentDir: loaded.dir,
+            files: loaded.files,
             runner: scriptRunner(),
         })
         return undefined
@@ -246,8 +246,8 @@ function rollback(
         const dir = isAbsolute(configured.dir)
             ? configured.dir
             : resolve(loaded.dir, configured.dir)
-        rmSync(join(dir, name), { recursive: true, force: true })
-        forgetOrigin(dir, name)
+        loaded.files.removeSync(join(dir, name), { recursive: true })
+        forgetOrigin(dir, name, loaded.files)
     } catch {
         // The caller is already reporting a failure and naming the skill; a second failure here would
         // replace that report with a stack trace about cleanup.
