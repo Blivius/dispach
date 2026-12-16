@@ -157,6 +157,238 @@ describe("a pattern never covers what the command's first words hide (21.25)", (
         expect(ask("grep -oi todo notes.txt")).toBe("allow")
     })
 
+    // Run on Debian 13 first: each wrote the file or started the program. Not so: `date`, refused there for
+    // want of privilege and whose `-f` form is macOS's, and `@load`, which loads an extension.
+    const WRITES_OR_RUNS: readonly string[] = [
+        "sort -o x y",
+        "sort -uo x y",
+        "sort y -ox",
+        "sort --outp=x y",
+        "sort --compress-prog=./x y",
+        "/usr/bin/sort -o x y",
+        "LC_ALL=C sort -o x y",
+        'sort "-o" x y',
+        "sort -\\o x y",
+        "sort $'\\x2do' x y",
+        "sort -{o,u} x y",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell, not a template
+        "sort a${IFS}-o x",
+        "tree -o x",
+        "tree -ao x",
+        "tree -L 1 -R .",
+        "uniq in out",
+        "uniq -c in out",
+        "uniq - out",
+        "uniq <in - out",
+        "git grep -O./x y",
+        "git grep -nO./x y",
+        "git grep --open-files=./x y",
+        "git -C app grep -O./x y",
+        "git diff '--output=x'",
+        'git diff "--output" x',
+        "git diff --out''put=x",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell, not a template
+        "git diff ${z:---output=x}",
+        "git diff {--output=x,HEAD}",
+        "git branch --edit-description",
+        "rg --hostname-bin ./x y",
+        "rg '--pre' ./x y",
+        "fd a -x ./x",
+        "fd -Hx ./x",
+        "fdfind --exec-batch ./x",
+        "file -bCm magic",
+        "date -s 2020-01-01",
+        "sed -i s/a/b/ f",
+        "sed -nEi.bak p f",
+        "sed -f x.sed f",
+        "sed 'w out' f",
+        "sed 1wout f",
+        "sed 's/a/b/w out' f",
+        "sed -n '/a b/ w out' f",
+        "sed -e p -e '1e ./x' f",
+        "sed --expression='s/a/b/e' f",
+        "awk 'BEGIN{system(\"./x\")}'",
+        'gawk \'BEGIN{f="system"}{@f("./x")}\'',
+        "awk -f x.awk f",
+        "gawk -i inplace 1 f",
+        "gawk -oout 1 f",
+        "tar -I ./x -tf a.tar",
+        "tar tfI a.tar ./x",
+        "tar xf a.tar --to-command=./x",
+        "tar cf a.tar f --checkpoint=1 --checkpoint-action=exec=./x",
+        "curl -o x https://example.com",
+        "curl -fsSLo x https://example.com",
+        "curl -sO https://example.com/x",
+        "curl -K x https://example.com",
+        "curl -s --dump-header x https://example.com",
+        "curl -o /dev/null -o x https://example.com https://example.org",
+        "sort $'-o' x y",
+        'sort $"-o" x y',
+        "git diff $'--output=x'",
+        "date 12160000",
+        "date -u 121600002026",
+        "date -f %s 1700000000",
+        "sed -l 5 'w out' f",
+        "sed -nl 5 'w out' f",
+        "sed --line-length 5 'w out' f",
+        "sed -l 5 '1e ./x' f",
+        "sed 'sxaxbxw out' f",
+        "sed 's a b w out' f",
+        "sed '/[/]/w out' f",
+        "sed 's/[/]/b/w out' f",
+        "sed '1,/[/]/w out' f",
+        "sed '/[^]/s,x]/w o,,' f",
+        "sed -e p -be 'w out' f",
+        "LC_ALL=C sed 'w out' f",
+        "sed $'w out' f",
+        "awk '@include \"x\"'",
+        "gawk '@load \"filefuncs\"'",
+        "curl -s -w '%output{x}hi' https://example.com",
+        "curl -sw @format https://example.com",
+        "curl --write-out=@format https://example.com",
+        "curl -s --expand-output x https://example.com",
+        "curl -s --variable v=x --expand-config '{{v}}' https://example.com",
+        "env ./x",
+        "env A=1 ./x",
+        "env -S'./x'",
+        "xargs rm",
+        "xargs -0 -n1 rm",
+    ]
+    const READS: readonly string[] = [
+        "grep -o todo f",
+        "grep -roO todo .",
+        "ls -o",
+        "ls -lo /tmp",
+        "ps -o pid",
+        "rg -o todo .",
+        "rg --only-matching todo .",
+        "git grep -o todo",
+        "git grep -n -e TODO -- src",
+        "git log --oneline -O order.txt",
+        "git log --output-indicator-new=+ -p",
+        "git diff --no-ext-diff HEAD",
+        "git branch --show-current",
+        "git status --porcelain",
+        "sort -k2,2n -t, f",
+        "sort -to -k1 f",
+        "sort -u --check f",
+        "sort f -o /dev/null",
+        "uniq -c",
+        "uniq -c f",
+        "uniq -f 1 f",
+        "uniq -c < f",
+        "uniq -c f 2>/dev/null",
+        "tree -L 2 -I node_modules",
+        "file -b --mime-type f",
+        "find . -name '*.{ts,tsx}' -type f",
+        "fd -e ts -d 2 x",
+        "fd --extension ts --exclude x",
+        "date +%Y-%m-%d",
+        "date -Iseconds",
+        "date -d yesterday +%s",
+        "sed -n 1,5p web/e.txt",
+        "sed -n '/error/p' west.log",
+        "sed 's/a/we/g' f",
+        "sed -e 's/one two/we/' e.txt",
+        "sed -E 's#/w/#e#' f",
+        "awk -F: '{print $1, $NF}' /etc/passwd",
+        "awk -vOFS=, '{print $2}' f",
+        "tar -tzf a.tgz",
+        "tar tf Install.tar",
+        "tar -xOf a.tar --checkpoint=10 f",
+        "curl -s https://example.com",
+        "curl -fsSL -H 'Accept: a/b' -b k=v --cookie c=d https://example.com",
+        "curl -so /dev/null -w '%{http_code}' https://example.com",
+        'curl -X POST -d \'{"o": "-"}\' https://example.com',
+        "date -j -f %Y%m%d 20261216 +%s",
+        "date -ud '2026-12-16 1200' +%s",
+        "date --date 20261216",
+        "date -r 1700000000",
+        "date -u",
+        "sed -nl 5 l f",
+        "sed -n '/[[:space:]]$/p' web.txt",
+        "sed 's/[^a-z]*$//' f",
+        "sed 's/^[ \\t]*//' f",
+        "sed -e p -e 1d web.txt",
+        "sed -ne '$p' web.txt",
+        "sed '$!d' f",
+        "sed 'y/abc/wWe/' f",
+        "sed '/x/a we wait' f",
+        'sed -n "$from,$to"p f',
+        "awk '/a@b.c/' f",
+        "curl -sw '%{http_code}' -d @body https://example.com",
+        "xargs -0",
+        "env -0",
+        "env",
+        "xargs",
+    ]
+    /** The rule somebody would write for it: the program, and git's subcommand. */
+    const ruleFor = (match: string): string => {
+        const words = match.split(" ")
+        return words[0] === "git" && words[1] !== "-C"
+            ? `exec(git ${words[1]}:*)`
+            : `exec(${words[0]}:*)`
+    }
+    for (const [effect, commands] of [
+        ["ask", WRITES_OR_RUNS],
+        ["allow", READS],
+    ] as const) {
+        for (const match of commands) {
+            test(`${effect}: ${match}`, () => {
+                expect(
+                    decidePolicy(matching({ allow: [ruleFor(match)] }), { slug: "exec", match })
+                        .effect,
+                ).toBe(effect)
+            })
+        }
+    }
+
+    test("a launcher's rule that names the program still covers it", () => {
+        const decide = (allow: string, match: string) =>
+            decidePolicy(matching({ allow: [allow] }), { slug: "exec", match }).effect
+        expect(decide("exec(xargs grep:*)", "xargs grep -l todo")).toBe("allow")
+        expect(decide("exec(env CI=1 npm test:*)", "env CI=1 npm test")).toBe("allow")
+        expect(decide("exec(xargs -0 -n 1 grep:*)", "xargs -0 -n 1 grep -l todo")).toBe("allow")
+        expect(decide("exec(xargs sed -n:*)", "xargs sed -n 5p")).toBe("allow")
+        expect(decide("exec", "xargs rm")).toBe("allow")
+    })
+
+    for (const [rule, match] of [
+        ["xargs -n1:*", "xargs -n1 ./x"],
+        ["xargs -0 *", "xargs -0 ./x"],
+        ["xargs -n 1 *", "xargs -n 1 ./x"],
+        ["xargs -I{} *", "xargs -I{} ./x"],
+        ["xargs -I {} *", "xargs -I {} ./x"],
+        ["xargs --max-args 1 *", "xargs --max-args 1 ./x"],
+        ["xargs -dn *", "xargs -dn ./x"],
+        ["xargs env:*", "xargs env ./x"],
+        ["env -i:*", "env -i ./x"],
+        ["env -u A *", "env -u A ./x"],
+        ["env FOO=1 *", "env FOO=1 ./x"],
+        ["env -S:*", "env -S ./x"],
+        ["xargs sort:*", "xargs sort -o x"],
+        ["xargs sed:*", "xargs sed -i s/a/b/"],
+        ["xargs sed:*", "xargs sed 'w out'"],
+        ["xargs -0 git grep:*", "xargs -0 git grep -O./x y"],
+        ["env A=1 sort:*", "env A=1 sort -o x y"],
+    ] as const) {
+        test(`exec(${rule}) does not cover ${match}`, () => {
+            expect(
+                decidePolicy(matching({ allow: [`exec(${rule})`] }), { slug: "exec", match })
+                    .effect,
+            ).toBe("ask")
+        })
+    }
+
+    test("a deny rule still matches a command whose options hide something", () => {
+        expect(
+            decidePolicy(matching({ mode: "allow", deny: ["exec(sort:*)"] }), {
+                slug: "exec",
+                match: "sort -o x y",
+            }).effect,
+        ).toBe("deny")
+    })
+
     test("a deny rule still matches a command that redirects", () => {
         expect(
             decidePolicy(matching({ deny: ["exec(curl:*)"] }), {
@@ -343,6 +575,18 @@ describe("rules that are refused rather than honoured", () => {
         const parsed = parsePolicy(config({ deny: ["exec(command:rm *)"] }))
         expect(parsed.deny.length).toBe(0)
         expect(parsed.rejected[0]?.why).toContain("carries the whole call")
+        expect(parsed.rejected[0]?.instead).toContain("Write exec(rm *).")
+    })
+
+    test("a skill's script can be named, as 'do not ask again' names it", () => {
+        const slug = "skill.pdf-processing.extract"
+        expect(decidePolicy(matching({ allow: [slug] }), { slug }).effect).toBe("allow")
+        expect(decidePolicy(matching({ mode: "allow", deny: [slug] }), { slug }).effect).toBe(
+            "deny",
+        )
+        expect(decidePolicy(matching({ allow: [slug] }), { slug: "skill.other.x" }).effect).toBe(
+            "ask",
+        )
     })
 
     test("the same goes for path and url", () => {
@@ -351,6 +595,33 @@ describe("rules that are refused rather than honoured", () => {
         )
         expect(parsed.allow.length).toBe(0)
         expect(parsed.rejected.length).toBe(2)
+    })
+
+    for (const [rule, instead] of [
+        ["exec(Command:rm *)", "Write exec(rm *)."],
+        ["exec(COMMAND: rm *)", "Write exec(rm *)."],
+        ["exec()", "Write exec alone"],
+        ["exec( )", "Write exec alone"],
+        ["exec(:*)", "Write exec alone"],
+        ["grep(pattern:x)", "Write grep(x)."],
+        ["web_search(query:x)", "Write web_search(x)."],
+        ["handoff(member:x)", "Write handoff(x)."],
+    ] as const) {
+        test(`${rule} can match no call, so it is rejected`, () => {
+            const parsed = parsePolicy(config({ deny: [rule] }))
+            expect(parsed.deny).toEqual([])
+            expect(parsed.rejected[0]?.instead).toContain(instead)
+        })
+    }
+
+    test("a field's name is kept where it is only text", () => {
+        const allow = [
+            "exec(query:*)",
+            "exec(*)",
+            "web_search(site:example.com*)",
+            "exec(git log --format=path:*)",
+        ]
+        expect(parsePolicy(config({ allow })).rejected).toEqual([])
     })
 
     test("a malformed rule is rejected rather than ignored", () => {

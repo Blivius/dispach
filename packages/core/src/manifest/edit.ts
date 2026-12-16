@@ -39,7 +39,12 @@ import { type MediaProviderFactory, resolveMedia } from "../media/provider.ts"
 import type { ToolProviderFactory } from "../tools/types.ts"
 import { resolveProviders } from "./providers.ts"
 import { type AgentManifest, AgentManifestSchema } from "./schema.ts"
-import { validateChannelRoles, validateSchedules, validateSubagents } from "./validate.ts"
+import {
+    policyRuleFailures,
+    validateChannelRoles,
+    validateSchedules,
+    validateSubagents,
+} from "./validate.ts"
 import { removeInSource, setInSource, uncommentInSource } from "./yaml-edit.ts"
 
 export interface ManifestEdit {
@@ -178,12 +183,23 @@ export function prepareManifestEdit(
     // Subagents too (pilot.15): `subagents` became settable, and a child naming a slug the parent does
     // not pin is refused at load, so a writer that skipped this would report success on a manifest the
     // next boot refuses. Run on every edit, because unpinning a slug a child uses is the same failure.
-    const firstSchedule =
+    // And the policy's rules, for a person's `config set` as for "don't ask again": a rule the loader
+    // refuses must not be written and reported as saved.
+    const first =
         scheduleFindings[0] ??
         validateChannelRoles(parsed.data)[0] ??
-        validateSubagents(parsed.data)[0]
-    if (firstSchedule !== undefined) {
-        throw manifestEditInvalid(dotted, `${firstSchedule.message} ${firstSchedule.hint}`)
+        validateSubagents(parsed.data)[0] ??
+        policyRuleFailures(parsed.data, { unexpanded: true })[0]
+    if (first !== undefined) {
+        // The finding may be about a setting this edit did not touch: both policy lists hold a bad rule,
+        // and neither can be fixed alone.
+        throw manifestEditInvalid(
+            dotted,
+            `${first.message} ${first.hint}`,
+            first.field === undefined || first.field.startsWith(dotted)
+                ? "Nothing was written. Change the value as the message says."
+                : `Nothing was written. The message is about ${first.field}, not the setting you changed: fix that one first, or edit the file by hand when each is waiting for the other.`,
+        )
     }
 
     // The schema alone is not the whole load. Writing `tools.providers` into a manifest that still
@@ -413,10 +429,14 @@ function checkMedia(edit: ManifestEdit, manifest: AgentManifest): void {
     }
 }
 
-function manifestEditInvalid(path: string, detail: string): HarnessError {
+function manifestEditInvalid(
+    path: string,
+    detail: string,
+    hint = "Nothing was written. Check the value's shape — a list is [a, b], a map is {k: v} — against the field this path names.",
+): HarnessError {
     return new HarnessError({
         code: "manifest_edit_invalid",
         message: `Setting ${path} would make the manifest invalid: ${detail}`,
-        hint: "Nothing was written. Check the value's shape — a list is [a, b], a map is {k: v} — against the field this path names.",
+        hint,
     })
 }

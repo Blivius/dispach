@@ -28,6 +28,8 @@ describe("the prefix a rule names", () => {
 
     test("no rule when any part hides what it does, because no pattern could cover it", () => {
         expect(alwaysRules("exec", "cat notes > ~/.bashrc")).toBeUndefined()
+        expect(alwaysRules("exec", "sort -o notes notes")).toBeUndefined()
+        expect(alwaysRules("exec", "find . -name x | xargs rm")).toBeUndefined()
         expect(alwaysRules("exec", "ls && echo $(whoami)")).toBeUndefined()
         expect(alwaysRules("exec", "FOO=1 make")).toBeUndefined()
         expect(alwaysRules("exec", "'quoted' thing")).toBeUndefined()
@@ -41,6 +43,9 @@ describe("the prefix a rule names", () => {
 
     test("a tool with nothing to match gets its bare name", () => {
         expect(alwaysRules("memory_forget", undefined)).toEqual(["memory_forget"])
+        expect(alwaysRules("skill.pdf.extract", undefined)).toEqual(["skill.pdf.extract"])
+        // Saving this one would be refused: a rule cannot name a tool with a space in it.
+        expect(alwaysRules("skill.pdf.my script", undefined)).toBeUndefined()
     })
 
     test("every rule offered covers the command it was offered for", () => {

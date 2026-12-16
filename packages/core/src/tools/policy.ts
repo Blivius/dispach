@@ -21,8 +21,9 @@
  *
  * A pattern matches against the **match string** the tool supplies: the command for a shell tool,
  * the path for a file tool. A rule naming a *primary content field* — `exec(command:rm *)` — is
- * refused with a warning rather than honoured, because a compound command defeats it, and a rule
- * that can be defeated is worse than no rule: it reads as protection.
+ * refused, and so is the manifest carrying it (`policyRuleFailures` in `manifest/validate.ts`),
+ * because a compound command defeats it, and a rule that can be defeated is worse than no rule: it
+ * reads as protection.
  *
  * ## The parts that hold when everything else is misconfigured
  *
@@ -143,7 +144,8 @@ function hardlineFailure(command: string): string | undefined {
 
 // ─── parsing ─────────────────────────────────────────────────────────────────────────────
 
-const RULE = /^([A-Za-z_][\w-]*)(?:\((.*)\)\s*)?$/
+/** Dots too: a skill's script is the tool `skill.<skill>.<script>`, and "don't ask again" writes its name. */
+const RULE = /^([A-Za-z_][\w.-]*)(?:\((.*)\)\s*)?$/
 
 /**
  * Fields whose value is the whole point of the call, and which a rule therefore may not address
@@ -151,28 +153,58 @@ const RULE = /^([A-Za-z_][\w-]*)(?:\((.*)\)\s*)?$/
  */
 const CONTENT_FIELDS = new Set(["command", "path", "file_path", "url", "content"])
 
+/** The other arguments a built-in tool's pattern is matched against. `query` may also be a program, so not for `exec`. */
+const OTHER_FIELDS = new Set(["pattern", "query", "peer", "member", "toolkit"])
+
+/** A rule nobody can honour: which list it is in, where, why, and the form to write instead. */
+export interface RejectedRule {
+    readonly list: "allow" | "deny"
+    readonly index: number
+    readonly source: string
+    readonly why: string
+    readonly instead: string
+}
+
 export interface ParsedPolicy {
     readonly deny: readonly Rule[]
     readonly ask: readonly Rule[]
     readonly allow: readonly Rule[]
-    /** Rules that were refused, each with the reason. Surfaced at load, never silently dropped. */
-    readonly rejected: readonly { readonly source: string; readonly why: string }[]
+    /** Rules that were refused. `policyRuleFailures` turns each into a load failure, so none is dropped. */
+    readonly rejected: readonly RejectedRule[]
 }
 
-function parseRule(source: string): { rule?: Rule; why?: string } {
+function parseRule(source: string): { rule: Rule } | { why: string; instead: string } {
     const trimmed = source.trim()
     const match = RULE.exec(trimmed)
     if (match === null) {
-        return { why: "it is not of the form Tool or Tool(pattern)" }
+        return {
+            why: "it is not of the form Tool or Tool(pattern)",
+            instead:
+                "Write the tool's name alone, such as exec, or with a pattern, such as exec(rm *). A name holds letters, digits, _, - and dots.",
+        }
     }
     const slug = match[1] ?? ""
     const pattern = match[2]
 
     if (pattern !== undefined) {
-        const field = /^([A-Za-z_]\w*)\s*:/.exec(pattern)?.[1]
-        if (field !== undefined && CONTENT_FIELDS.has(field)) {
+        // `exec()`, and `exec(:*)`: neither can match a call, so a deny written so denies nothing.
+        if (/^\s*(?::\*)?\s*$/.test(pattern)) {
+            return {
+                why: "its pattern is empty, so it matches no call",
+                instead: `Write ${slug} alone for every call, or put a pattern between the parentheses, such as exec(rm *).`,
+            }
+        }
+        // Matching ignores case, so this does too: `exec(Command:rm *)` is the same mistake.
+        const [prefix, name = ""] = /^\s*([A-Za-z_]\w*)\s*:\s*/.exec(pattern) ?? []
+        const field = name.toLowerCase()
+        if (
+            prefix !== undefined &&
+            (CONTENT_FIELDS.has(field) ||
+                (OTHER_FIELDS.has(field) && slug.toLowerCase() !== "exec"))
+        ) {
             return {
                 why: `it addresses "${field}", which carries the whole call — a compound command or a renamed path defeats such a rule, so it would read as protection without being any`,
+                instead: `Write ${slug}(${pattern.slice(prefix.length).trim() || "*"}). The pattern already matches the tool's ${field}, and for a shell command every part of a compound.`,
             }
         }
         return { rule: { source: trimmed, slug, pattern: pattern.trim() } }
@@ -181,18 +213,18 @@ function parseRule(source: string): { rule?: Rule; why?: string } {
 }
 
 export function parsePolicy(config: PolicyConfig): ParsedPolicy {
-    const rejected: { source: string; why: string }[] = []
-    const take = (sources: readonly string[]): Rule[] => {
+    const rejected: RejectedRule[] = []
+    const take = (list: "allow" | "deny"): Rule[] => {
         const kept: Rule[] = []
-        for (const source of sources) {
-            const { rule, why } = parseRule(source)
-            if (rule !== undefined) kept.push(rule)
-            else rejected.push({ source, why: why ?? "it could not be read" })
+        for (const [index, source] of config[list].entries()) {
+            const read = parseRule(source)
+            if ("rule" in read) kept.push(read.rule)
+            else rejected.push({ list, index, source, ...read })
         }
         return kept
     }
 
-    return { deny: take(config.deny), ask: [], allow: take(config.allow), rejected }
+    return { deny: take("deny"), ask: [], allow: take("allow"), rejected }
 }
 
 // ─── matching ────────────────────────────────────────────────────────────────────────────
@@ -283,12 +315,312 @@ const HIDDEN_EFFECT = />|\$\(|`|<\(|^(?:case|coproc|function)\s|\(\s*\)/
 
 /**
  * An option that makes a reader run a program or write a file (decision 21.29): `rg --pre`, `git diff
- * --output` and `--ext-diff`, `find -exec`, `-delete` and `-fprint`, `--in-place`. Long or unambiguous
- * names only, because a short one means something else elsewhere (`grep -o`, `grep -i`).
- * ponytail: a list, not a model of every tool's options; a command it misses still runs under its rule.
+ * --output` and `--ext-diff`, `find -exec`, `-delete` and `-fprint`, `--in-place`. These names mean it
+ * wherever they appear. One that means something else elsewhere (`grep -o`) is in `OPTIONS` below.
  */
 const HIDDEN_OPTION =
     /(?:^|\s)(?:--pre|--output|--ext-diff|--in-place|--upload-pack|--receive-pack|-exec|-execdir|-ok|-okdir|-delete|-fprint0?|-fprintf|-fls)(?:[=\s]|$)/
+
+/** The options of one command that write a file or start a program. */
+interface Hiding {
+    /** One-letter options, found inside a cluster too: `sort -uo out`. */
+    readonly short?: string
+    /** One-letter options whose value may be attached, where a cluster ends: `sort -to` sorts on "o". */
+    readonly takes?: string
+    /** Found by an unfinished name too, which GNU programs and git accept: `sort --outp=x`. */
+    readonly long?: readonly string[]
+    /** What no option says: a second file to `uniq`, a command inside a script. `words` follow the name. */
+    readonly args?: (words: readonly string[], fragment: string) => boolean
+}
+
+/** Real options that begin a dangerous one's name and are harmless themselves. */
+const HARMLESS_LONG = new Set(["--cookie", "--checkpoint"])
+
+/**
+ * Read from each program's own `--help`, and the writes and starts confirmed by running them (Debian 13,
+ * 2026-12-16): the commands `init` allows and the readers people add. `ls`, `cat`, `grep`, `wc`, `git status` and the rest have
+ * no such option.
+ * ponytail: a list, not a model of every tool. A program it does not name, a variable holding an option,
+ * a `git -c` setting, an environment variable that names a program, or an option `xargs` reads from its
+ * input still runs under its rule; an OS sandbox (`confine`) is the complete answer.
+ */
+const OPTIONS: Readonly<Record<string, Hiding>> = {
+    sort: { short: "o", takes: "kStT", long: ["--output", "--compress-program"] },
+    tree: { short: "oR" },
+    uniq: { args: uniqWrites },
+    file: { short: "C", takes: "eFfmP", long: ["--compile"] },
+    date: { short: "s", takes: "dfIrvz", long: ["--set"], args: dateSets },
+    "git grep": { short: "O", takes: "ABCefm", long: ["--open-files-in-pager"] },
+    "git branch": { long: ["--edit-description"] },
+    rg: { long: ["--hostname-bin"] },
+    fd: { short: "xX", takes: "cdEejoSt", long: ["--exec", "--exec-batch"] },
+    // A script in a file is out of sight, so `-f` asks for both.
+    sed: { short: "iIf", takes: "el", long: ["--in-place", "--file"], args: sedWrites },
+    awk: {
+        short: "dDEfilopW",
+        takes: "eFv",
+        long: [
+            "--debug",
+            "--dump-variables",
+            "--exec",
+            "--file",
+            "--include",
+            "--load",
+            "--pretty-print",
+            "--profile",
+        ],
+        // `@include` is `-f` written inside the program.
+        args: (_words, fragment) => /\bsystem\s*\(|@\w+\s*\(|@\w*include\b|@load\b/.test(fragment),
+    },
+    // Extracting writes files because that is what tar says it does. These start a program.
+    tar: {
+        short: "IF",
+        takes: "bCfgHKLNTVX",
+        long: [
+            "--checkpoint-action",
+            "--info-script",
+            "--new-volume-script",
+            "--remove-files",
+            "--rmt-command",
+            "--rsh-command",
+            "--to-command",
+            "--use-compress-program",
+        ],
+        // `tar tfI x.tar ./prog`: the first word is a cluster with or without its dash.
+        args: (words) => /^[^-]*[IF]/.test(words[0] ?? ""),
+    },
+    curl: {
+        short: "cDKoO",
+        takes: "AbCdeEFHhmPQrTtUuwXxYyz",
+        long: [
+            "--alt-svc",
+            "--config",
+            "--cookie-jar",
+            "--dump-header",
+            "--etag-save",
+            "--hsts",
+            "--libcurl",
+            "--output",
+            "--output-dir",
+            "--remote-name",
+            "--remote-name-all",
+            "--ssl-sessions",
+            "--stderr",
+            "--trace",
+            "--trace-ascii",
+        ],
+        // `-w` writes a file from inside its format (`%output{x}`), or takes the format from one.
+        args: (words) => /%output|(?:^|\s)(?:-\w*w|--wr[\w-]*)[\s=]?@/.test(words.join(" ")),
+    },
+}
+
+/** `uniq in out` writes its second file. */
+function uniqWrites(words: readonly string[]): boolean {
+    const files = words.filter(
+        (word, i) =>
+            !/^-./.test(word) &&
+            !word.startsWith("<") &&
+            !/^(?:<|-[fsw])$/.test(words[i - 1] ?? ""),
+    )
+    return files.length > 1
+}
+
+/**
+ * `fragment` split as a shell splits it, quotes removed: a sed script's spaces are its own. A variable
+ * becomes `0`, which is what it holds in `sed -n "${from},${to}p"`.
+ */
+function shellWords(fragment: string): readonly string[] {
+    return (fragment.match(/(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\])+/g) ?? []).map((word) =>
+        word.replace(
+            /'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)|\$\{\w+\}/g,
+            (_, single?: string, double?: string, escaped?: string) =>
+                single ?? double?.replace(/\$(?:\{\w+\}|\w+)/g, "0") ?? escaped ?? "0",
+        ),
+    )
+}
+
+/** The words after `program`, wherever it stands: `LC_ALL=C sed …`, `xargs sed …`. */
+function argsOf(program: RegExp, fragment: string): readonly string[] {
+    const words = shellWords(fragment)
+    return words.slice(words.findIndex((word) => program.test(word)) + 1)
+}
+
+/** `date 12160000` sets the clock: any operand but a `+format` does, unless `-j` (macOS) says not to. */
+function dateSets(_words: readonly string[], fragment: string): boolean {
+    const args = argsOf(/(?:^|\/)g?date$/i, fragment)
+    return (
+        !args.some((arg) => /^-[a-zA-Z]*j/.test(arg)) &&
+        args.some(
+            (arg, i) =>
+                !/^[-+)]/.test(arg) &&
+                !/^(?:-[jnRu]*[dfrvz]|--(?:da|f|ref|rfc-3)[\w-]*)$/.test(args[i - 1] ?? ""),
+        )
+    )
+}
+
+/**
+ * A `sed` script of one command (`;` and a newline split the fragment) that is known to only read: none
+ * of `w`, `W`, `e`, and neither as a flag of `s///`. Known-safe rather than known-bad, because there are
+ * too many ways to write the others: `sxaxbxw out`, `/[/]/w out`. A `[…]` holding the delimiter asks,
+ * as sed versions disagree on where it ends.
+ */
+const SED_READS = (() => {
+    const part = (end: string) => String.raw`(?:\\.|(?!${end})[^\\])*`
+    const inside = (end: string) => String.raw`(?:\[:\w+:\]|\\[^\]]|(?!${end})[^\]\\[])`
+    const regex = (end: string) =>
+        String.raw`(?:\\.|\[\^?(?!\^)${inside(end)}+\]|(?!${end})[^\\[])*`
+    const address = String.raw`(?:[\s\d,~+$!{]|\/${regex("/")}\/[IM]*)*`
+    const edit = String.raw`s([^\w\s\\])${regex("\\1")}\1${part("\\1")}\1[gpiIMm\d]*`
+    const map = String.raw`y([^\w\s\\])${part("\\2")}\2${part("\\2")}\2`
+    const rest = String.raw`[=dDgGhHnNpPxzF]|[lLqQ]\s*\d*|[btT:]\s*[\w.-]*|[aicrR].*`
+    return new RegExp(`^${address}(?:${edit}|${map}|${rest})?[\\s})]*$`)
+})()
+
+function sedWrites(_words: readonly string[], fragment: string): boolean {
+    const args = argsOf(/(?:^|\/)g?sed$/i, fragment)
+    // The script is what follows `-e`, or else the first argument that is no option. GNU's `-l` takes a
+    // number and the Mac's takes nothing, so after it the script may be the second.
+    const given = args.some((arg) => /^(?:--e|-[abEnrsuz]*e)/.test(arg))
+    const plain = args.filter((arg) => !arg.startsWith("-"))
+    const spare = args.some((arg) => /^-(?:[a-zA-Z]*l|-l[a-z-]*)$/.test(arg))
+    const scripts = given ? [] : plain.slice(0, spare ? 2 : 1)
+    for (const [i, arg] of args.entries()) {
+        const attached = /^(?:--e[a-z]*=|-[a-zA-Z]*?e(?=.))/.exec(arg)?.[0]
+        if (attached !== undefined) scripts.push(arg.slice(attached.length))
+        else if (/^(?:--e[a-z]*|-[a-zA-Z]*e)$/.test(arg)) scripts.push(args[i + 1] ?? "")
+    }
+    return scripts.some((script) => !SED_READS.test(script))
+}
+
+/** The options of a launcher that stand alone, and those that take the next word (GNU and macOS). */
+const LAUNCHERS: Readonly<
+    Record<string, { readonly takes: RegExp; readonly long: readonly string[] }>
+> = {
+    env: { takes: /^-[0iv]*[uCaPLU]$/, long: ["--unset", "--chdir", "--argv0"] },
+    xargs: {
+        takes: /^-[0oprtx]*[aEdILnPsJRS]$/,
+        long: [
+            "--arg-file",
+            "--delimiter",
+            "--max-args",
+            "--max-chars",
+            "--max-procs",
+            "--process-slot-var",
+        ],
+    },
+}
+
+/** A program's name without its folder, as the tables above spell it. */
+function programName(word: string): string {
+    return (
+        word
+            .replace(/^.*\//, "")
+            .toLowerCase()
+            // `gsed` and `gsort` are the GNU programs on a Mac, `fdfind` is Debian's name for fd.
+            .replace(/^g(?=(?:awk|date|env|sed|sort|tar|uniq|xargs)$)|^[mn](?=awk$)/, "")
+            .replace(/^fdfind$/, "fd")
+    )
+}
+
+/**
+ * Where the program stands that an `env` or `xargs` starts: 2 in `xargs -0 rm`. Undefined for any other
+ * command and for a launcher that names none. `env -S` holds a whole command in one word, which no rule
+ * can have named.
+ */
+function launchedAt(fragment: string): number | undefined {
+    const words = shellWords(fragment.replace(/\$\{?IFS\}?/g, " "))
+    let at = 0
+    let launched: number | undefined
+    while (at < words.length) {
+        while (/^\w+=/.test(words[at] ?? "")) at += 1
+        const name = programName(words[at] ?? "")
+        const launcher = Object.hasOwn(LAUNCHERS, name) ? LAUNCHERS[name] : undefined
+        if (launcher === undefined) return launched
+        at += 1
+        for (let word = words[at]; word !== undefined; word = words[at]) {
+            if (name === "env" && /^-(?:[0iv]*S|-s)/.test(word)) return Number.POSITIVE_INFINITY
+            const option = word
+            if (option.startsWith("-")) {
+                const taken =
+                    launcher.takes.test(option) ||
+                    (/^--./.test(option) && launcher.long.some((long) => long.startsWith(option)))
+                at += taken ? 2 : 1
+            } else if (name === "env" && /^[^=]+=/.test(option)) at += 1
+            else break
+        }
+        if (at < words.length) launched = at
+    }
+    return launched
+}
+
+/** git's own options that take the next word, before its subcommand. */
+const GIT_TAKES = /^(?:-[cC]|--(?:git-dir|work-tree|namespace|config-env|attr-source))$/
+
+/** Where git's subcommand is: `git -C app grep …`. */
+function gitCommand(words: readonly string[]): number {
+    let at = 0
+    while (words[at]?.startsWith("-") === true) at += GIT_TAKES.test(words[at] ?? "") ? 2 : 1
+    return at
+}
+
+/** `fragment` as the shell passes it on, near enough to read option names from. */
+function unquoted(fragment: string): string {
+    return (
+        fragment
+            .replace(/['"\\]/g, "")
+            .replace(/\$(?:\{\w+\}|\d|\w+|[@*#?!$])/g, "")
+            // `${x:---output=y}` and `{--output=y,HEAD}` both become the option they hold.
+            .replace(/\$\{\w*(?::?[-+=])?|[{},]/g, " ")
+            // Writing to /dev/null writes nothing: `curl -so /dev/null -w '%{http_code}' …`.
+            .replace(/(\s-\w*)o\s*\/dev\/null(?=\s|$)/g, "$1")
+            .replace(/\s--output[=\s]\s*\/dev\/null(?=\s|$)/g, " ")
+    )
+}
+
+function hidesOption(command: string): boolean {
+    // An option spelled in codes (`$'\x2do'`) or letter by letter (`-{o,u}`): nobody writes one by accident.
+    if (/\$'[^']*\\[xuUc0-7]|(?:^|\s)-[\w-]*\{(?!\})/.test(command)) return true
+    // `$'-o'` and `$"-o"` are `-o` to bash, which is `/bin/sh` on macOS.
+    const fragment = command.replace(/\$(?=['"])/g, "").replace(/\$(?:IFS\b|\{IFS\})/g, " ")
+    const text = unquoted(fragment)
+    if (HIDDEN_OPTION.test(text)) return true
+
+    const words = text.trim().split(/\s+/)
+    while (/^\w+=/.test(words[0] ?? "")) words.shift()
+    if (!Object.hasOwn(LAUNCHERS, programName(words[0] ?? ""))) return programHides(words, fragment)
+    // A launcher's options are not read here: whichever later word is a program of the list is checked.
+    // The first place it stands covers the later ones. Except git, whose subcommand is the next word.
+    return words.some(
+        (word, i) =>
+            i > 0 &&
+            (words.indexOf(word) === i || programName(word) === "git") &&
+            programHides(words.slice(i), fragment),
+    )
+}
+
+/** Whether the first of `words` is a program of the list, used in a way that writes or starts something. */
+function programHides([first = "", ...words]: readonly string[], fragment: string): boolean {
+    const program = programName(first)
+    const name =
+        program === "git" ? `git ${words.splice(0, gitCommand(words) + 1).at(-1)}` : program
+    const hiding = Object.hasOwn(OPTIONS, name) ? OPTIONS[name] : undefined
+    if (hiding === undefined) return false
+
+    const { short, takes = "", long = [], args } = hiding
+    const cluster = short === undefined ? undefined : new RegExp(`^-[^-${takes}]*[${short}]`)
+    return (
+        words.some((word) => {
+            if (!word.startsWith("--")) return cluster?.test(word) === true
+            // curl's `--expand-output` is `--output` with variables filled in.
+            const option = (word.split("=")[0] ?? word).replace(/^--expand-(?=.)/, "--")
+            return (
+                option !== "--" &&
+                !HARMLESS_LONG.has(option) &&
+                long.some((hidden) => hidden.startsWith(option))
+            )
+        }) || args?.(words, fragment) === true
+    )
+}
 
 /**
  * Whether a fragment does something its first words do not say (decision 21.25).
@@ -303,15 +635,35 @@ const HIDDEN_OPTION =
  */
 export function hidesEffect(fragment: string): boolean {
     return (
-        HIDDEN_EFFECT.test(fragment.replace(HARMLESS_REDIRECT, "")) || HIDDEN_OPTION.test(fragment)
+        HIDDEN_EFFECT.test(fragment.replace(HARMLESS_REDIRECT, "")) ||
+        hidesOption(fragment.replace(HARMLESS_REDIRECT, ""))
     )
+}
+
+/**
+ * Whether `pattern` is literal up to the program an `env` or `xargs` starts. `exec(xargs:*)` would allow
+ * `xargs rm`, past `exec(rm *)` too, and `exec(xargs -n1:*)` the same with an option in it, so either
+ * covers only a launcher that starts nothing; `exec(xargs grep:*)` says which program it means.
+ */
+function namesLaunched(pattern: string, fragment: string): boolean {
+    const at = launchedAt(fragment)
+    if (at === undefined) return true
+    const literal = pattern.replace(/:\*$/, " *").split("*")[0] ?? ""
+    // A rule that begins with `*` names no program at all and says so.
+    return literal.trim() === "" || shellWords(literal).length > at
 }
 
 /** A rule covers a call only when it covers every fragment of it. */
 function covers(rule: Rule, query: PolicyQuery, fragments: readonly string[]): boolean {
     if (rule.pattern === undefined) return rule.slug.toLowerCase() === query.slug.toLowerCase()
     if (fragments.length === 0) return matches(rule, query, query.match)
-    return fragments.every((fragment) => !hidesEffect(fragment) && matches(rule, query, fragment))
+    const { pattern } = rule
+    return fragments.every(
+        (fragment) =>
+            matches(rule, query, fragment) &&
+            !hidesEffect(fragment) &&
+            namesLaunched(pattern, fragment),
+    )
 }
 
 /** True when any fragment matches — the right test for a rule that forbids. */

@@ -19,6 +19,7 @@ import { parseSchedule } from "../schedule/kinds.ts"
 import { ASK_AGENT } from "../team/ask.ts"
 import { DELEGATE } from "../team/delegate.ts"
 import { HANDOFF } from "../team/supervisor.ts"
+import { parsePolicy } from "../tools/policy.ts"
 import { normaliseSlug } from "../tools/slug.ts"
 import { planWorkspace, type WorkspaceFileRef } from "../workspace/load.ts"
 import { planSoul } from "../workspace/soul.ts"
@@ -1033,12 +1034,36 @@ export function validateChannelRoles(manifest: AgentManifest): ErrorDetail[] {
     )
 }
 
+/**
+ * Every `tools.policy` rule can be read. One that cannot used to be collected and dropped, so a deny
+ * such as `exec(command:rm *)` was a file that said no and an agent that ran the command. Allow rules
+ * fail the same way: a rule that does nothing is a setting somebody believes they made.
+ *
+ * Exported because `prepareManifestEdit` has to run it too. It holds the file before `${VAR}` is
+ * expanded, where a rule whose tool name is a variable cannot be judged yet: `unexpanded` leaves that
+ * one to the load.
+ */
+export function policyRuleFailures(
+    manifest: AgentManifest,
+    options: { readonly unexpanded?: true } = {},
+): ErrorDetail[] {
+    return parsePolicy(manifest.tools.policy)
+        .rejected.filter(({ source }) => options.unexpanded !== true || !/^[^(]*\$\{/.test(source))
+        .map(({ list, index, source, why, instead }) => ({
+            code: "policy_rule_unreadable",
+            message: `tools.policy.${list}[${index}] is ${JSON.stringify(source)}, and that rule cannot be used: ${why}.`,
+            hint: `Rewrite the rule or take it out: one that was skipped would look the same as one that works. ${instead}`,
+            field: `tools.policy.${list}[${index}]`,
+        }))
+}
+
 /** Every rule this build can enforce. Returns all failures; the caller decides how to report. */
 export function validateManifest(manifest: AgentManifest, options: ValidateOptions): ErrorDetail[] {
     return [
         ...validateThresholds(manifest),
         ...validateToolBudget(manifest),
         ...validateToolGroups(manifest),
+        ...policyRuleFailures(manifest),
         ...validateContextBudget(manifest, options.resolvedWindow),
         ...validateWorkspaceFiles(manifest, options.dir, options.resolvedWindow),
         ...validateKnowledgeDir(manifest, options.dir),

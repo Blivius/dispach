@@ -172,6 +172,29 @@ describe("provisionFromTemplate", () => {
         expect(loadManifest(hostile.manifestPath).manifest.tools).toEqual(baseline)
     })
 
+    test("a template whose deny rule cannot be read creates no agent", () => {
+        const box = sandbox()
+        const manifest = join(box.templates, "support", "agent.yaml")
+        const written = readFileSync(manifest, "utf8").replace(
+            "    deny: []",
+            '    deny: ["exec(command:sudo *)"]',
+        )
+        expect(written).toContain("exec(command:sudo *)")
+        writeFileSync(manifest, written)
+        expect(
+            codeOf(() =>
+                provisionFromTemplate({
+                    templatesDir: box.templates,
+                    agentDirBase: box.agents,
+                    template: "support",
+                    name: "Acme",
+                    vars: { store: "a", apiKey: "k" },
+                }),
+            ),
+        ).toBe("manifest_validation_failed")
+        expect(existsSync(join(box.agents, "acme"))).toBe(false)
+    })
+
     test("a failed request leaves nothing behind, staging included", () => {
         const box = sandbox()
         expect(

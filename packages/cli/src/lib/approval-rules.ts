@@ -72,7 +72,9 @@ export function alwaysRules(
     slug: string,
     match: string | undefined,
 ): readonly string[] | undefined {
-    if (match === undefined) return [slug]
+    // A tool name no rule can spell (a script file with a space in it) gets no offer: the host would
+    // refuse to save that rule.
+    if (match === undefined) return rulesCover([slug], slug, match) ? [slug] : undefined
     const parts = subcommands(match)
     if (parts.length === 0) return undefined
     const prefixes: string[] = []
