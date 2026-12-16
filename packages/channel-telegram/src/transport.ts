@@ -12,9 +12,9 @@
  * `stop()`.
  */
 
-import { readFile } from "node:fs/promises"
 import { basename } from "node:path"
 import type {
+    AgentFiles,
     ChannelHost,
     ChannelLimits,
     ChannelTransport,
@@ -25,7 +25,7 @@ import type {
     WebhookDelivery,
     WebhookOutcome,
 } from "@dispach/core"
-import { MAX_IMAGE_BYTES } from "@dispach/core"
+import { isLinkRefusal, MAX_IMAGE_BYTES, plainFiles } from "@dispach/core"
 import { TelegramApi, TelegramApiError, type TelegramMessage, type TelegramUpdate } from "./api.ts"
 
 /** Telegram's own cap, in UTF-16 code units — the unit `String.length` counts in. */
@@ -67,6 +67,8 @@ export interface TelegramTransportOptions {
     /** Shared secret Telegram echoes in `X-Telegram-Bot-Api-Secret-Token`. */
     readonly secretToken?: string
     readonly api?: TelegramApi
+    /** How an attachment is opened. Absent, plain `node:fs`. */
+    readonly files?: AgentFiles
 }
 
 export class TelegramTransport implements ChannelTransport {
@@ -83,6 +85,7 @@ export class TelegramTransport implements ChannelTransport {
     }
 
     readonly #api: TelegramApi
+    readonly #files: AgentFiles
     readonly #mode: TelegramMode
     readonly #webhookUrl: string | undefined
     readonly #secretToken: string | undefined
@@ -96,6 +99,7 @@ export class TelegramTransport implements ChannelTransport {
     constructor(options: TelegramTransportOptions) {
         this.id = options.id
         this.#api = options.api ?? new TelegramApi({ token: options.token })
+        this.#files = options.files ?? plainFiles
         this.#mode = options.mode
         this.#webhookUrl = options.webhookUrl
         this.#secretToken = options.secretToken
@@ -175,7 +179,7 @@ export class TelegramTransport implements ChannelTransport {
                       ? await this.#api.sendVoice(
                             {
                                 chatId: message.recipient,
-                                voice: new Blob([await readFile(attachment.path)], {
+                                voice: new Blob([await this.#files.readFile(attachment.path)], {
                                     type: "audio/ogg",
                                 }),
                                 filename: basename(attachment.path),
@@ -186,7 +190,7 @@ export class TelegramTransport implements ChannelTransport {
                       : await this.#api.sendPhoto(
                             {
                                 chatId: message.recipient,
-                                photo: new Blob([await readFile(attachment.path)], {
+                                photo: new Blob([await this.#files.readFile(attachment.path)], {
                                     type: attachment.mimeType,
                                 }),
                                 filename: basename(attachment.path),
@@ -206,6 +210,10 @@ export class TelegramTransport implements ChannelTransport {
                         ? {}
                         : { retryAfterMs: cause.retryAfterMs }),
                 }
+            }
+            // A command replaced the file with a link elsewhere: trying again sends nothing better.
+            if (isLinkRefusal(cause)) {
+                return { ok: false, retryable: false, error: cause.toDetail() }
             }
             return {
                 ok: false,

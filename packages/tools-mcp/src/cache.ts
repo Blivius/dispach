@@ -4,9 +4,8 @@
  * its cached tools unknown rather than silently serving the old server's schemas.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import { BRAND } from "@dispach/core"
+import { type AgentFiles, BRAND, isLinkRefusal, plainFiles } from "@dispach/core"
 import type { McpTool } from "./client.ts"
 
 const CACHE_VERSION = 1
@@ -23,10 +22,13 @@ export function cachePath(dir: string): string {
     return join(resolve(dir), BRAND.stateDir, "mcp.cache.json")
 }
 
-/** An unreadable or older-format cache reads as empty: the next warm rewrites it. */
-export function readCache(dir: string): McpCache {
+/**
+ * An unreadable or older-format cache reads as empty: the next warm rewrites it. One reached through a
+ * link a command planted throws instead (`AgentFiles`).
+ */
+export function readCache(dir: string, files: AgentFiles = plainFiles): McpCache {
     try {
-        const parsed = JSON.parse(readFileSync(cachePath(dir), "utf8")) as {
+        const parsed = JSON.parse(files.readFileSync(cachePath(dir), "utf8")) as {
             version?: number
             servers?: Record<string, CachedServer>
         }
@@ -36,17 +38,16 @@ export function readCache(dir: string): McpCache {
             if (typeof entry?.url === "string" && Array.isArray(entry.tools)) out[name] = entry
         }
         return out
-    } catch {
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return {}
     }
 }
 
 /** Written to a temporary file and renamed, so a crash mid-write leaves the previous cache. */
-export function writeCache(dir: string, servers: McpCache): string {
+export function writeCache(dir: string, servers: McpCache, files: AgentFiles = plainFiles): string {
     const path = cachePath(dir)
-    mkdirSync(dirname(path), { recursive: true })
-    const partial = `${path}.partial`
-    writeFileSync(partial, `${JSON.stringify({ version: CACHE_VERSION, servers }, null, 2)}\n`)
-    renameSync(partial, path)
+    files.mkdirSync(dirname(path))
+    files.replaceSync(path, `${JSON.stringify({ version: CACHE_VERSION, servers }, null, 2)}\n`)
     return path
 }

@@ -19,8 +19,10 @@
  */
 
 import {
+    type AgentFiles,
     ConfigError,
     isHarnessError,
+    plainFiles,
     type RefusedTool,
     type Tool,
     type ToolAvailability,
@@ -58,6 +60,8 @@ export interface ComposioProviderOptions {
      * process.
      */
     readonly dir: string
+    /** How `dir` is opened. Absent, plain `node:fs`. */
+    readonly files?: AgentFiles
     /** Resolved environment — the manifest's, layered over the ambient one. */
     readonly env: Readonly<Record<string, string | undefined>>
     /** Env var *name*. Never a key. */
@@ -89,6 +93,7 @@ export class ComposioProvider implements ToolProvider {
     readonly id = "composio"
 
     readonly #dir: string
+    readonly #files: AgentFiles
     readonly #userId: string
     readonly #now: () => Date
     readonly #baseUrl: string
@@ -106,6 +111,7 @@ export class ComposioProvider implements ToolProvider {
 
     constructor(options: ComposioProviderOptions) {
         this.#dir = options.dir
+        this.#files = options.files ?? plainFiles
         this.#userId = options.userId ?? "default"
         this.#now = options.now ?? (() => new Date())
         this.#keyEnv = options.apiKeyEnv ?? DEFAULT_KEY_ENV
@@ -125,7 +131,7 @@ export class ComposioProvider implements ToolProvider {
                       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
                   })
 
-        const cache = readCache(this.#dir)
+        const cache = readCache(this.#dir, this.#files)
         this.#tools = cache.tools
         this.#fetchedAt = cache.fetchedAt
     }
@@ -276,8 +282,8 @@ export class ComposioProvider implements ToolProvider {
         // Merged, not replaced: a refresh of two slugs must not evict the other eighteen a second agent
         // in the same directory depends on.
         this.#tools = { ...this.#tools, ...fetched }
-        const path = writeCache(this.#dir, this.#tools, this.#baseUrl, this.#now)
-        this.#fetchedAt = readCache(this.#dir).fetchedAt
+        const path = writeCache(this.#dir, this.#tools, this.#baseUrl, this.#now, this.#files)
+        this.#fetchedAt = readCache(this.#dir, this.#files).fetchedAt
 
         return { fetched: Object.keys(fetched).length, missing, changed, cachePath: path }
     }
@@ -297,7 +303,7 @@ export class ComposioProvider implements ToolProvider {
         const client = this.#client
         if (client === undefined) throw composioSessionKeyMissing(this.#keyEnv)
         if (!force) {
-            const cached = this.#sessionId ?? readSession(this.#dir, this.#userId)
+            const cached = this.#sessionId ?? readSession(this.#dir, this.#userId, this.#files)
             if (cached !== undefined) {
                 this.#sessionId = cached
                 return cached
@@ -305,7 +311,7 @@ export class ComposioProvider implements ToolProvider {
         }
         const created = await client.createSession(this.#userId, signal)
         this.#sessionId = created.session_id
-        writeSession(this.#dir, this.#userId, created.session_id)
+        writeSession(this.#dir, this.#userId, created.session_id, this.#files)
         return created.session_id
     }
 
@@ -360,7 +366,7 @@ export class ComposioProvider implements ToolProvider {
                         ? args
                         : await uploadFiles(args, files, async (path) =>
                               client.uploadFile(
-                                  await readWorkspaceFile(context.dir, path),
+                                  await readWorkspaceFile(context.dir, path, context.files),
                                   {
                                       slug: spec.slug,
                                       toolkit:
@@ -446,6 +452,7 @@ export function composioFromConfig(context: ToolProviderContext): ComposioProvid
 
     return new ComposioProvider({
         dir: context.dir,
+        ...(context.files === undefined ? {} : { files: context.files }),
         env: context.env,
         ...(apiKeyEnv === undefined ? {} : { apiKeyEnv }),
         ...(userId === undefined ? {} : { userId }),

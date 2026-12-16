@@ -12,10 +12,26 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ChannelHost, ChannelInput, ChannelStatus } from "@dispach/core"
+import {
+    agentFiles,
+    type ChannelHost,
+    type ChannelInput,
+    type ChannelStatus,
+    commandReach,
+    isLinkRefusal,
+} from "@dispach/core"
 import { conformance } from "@dispach/core/testing"
 import plugin, { allowFromProblem, whatsappChannel } from "../src/index.ts"
 import {
@@ -1331,5 +1347,139 @@ describe("media", () => {
         expect(fake.sent[0]).toEqual({ jid: "8801711223344@s.whatsapp.net", text: "", voice: true })
         expect(channel.limits.voiceNotes).toBe(true)
         await channel.stop()
+    })
+})
+
+describe("the session folder and a link a confined command planted", () => {
+    let own = ""
+    let theirs = ""
+
+    beforeEach(() => {
+        const root = mkdtempSync(join(tmpdir(), "wa-links-"))
+        dirs.push(root)
+        own = join(root, "own")
+        theirs = join(root, "other", "session")
+        mkdirSync(own)
+        mkdirSync(theirs, { recursive: true })
+        writeFileSync(join(theirs, "creds.json"), "theirs", { mode: 0o644 })
+    })
+
+    const channelIn = (api: BaileysApi, authDir: string, confine = true) =>
+        whatsappChannel({
+            id: "wa",
+            agentId: "test",
+            dir: own,
+            env: {},
+            config: { authDir, api },
+            ...(confine ? { files: agentFiles(commandReach({ confine: "agent" }, own)) } : {}),
+        })
+    const refusals = (errors: unknown[]) =>
+        errors.filter((error) => (error as { code: string }).code === "link_leads_outside")
+
+    test("Baileys is not started on another agent's session", async () => {
+        symlinkSync(theirs, join(own, "session"))
+        const { host, errors } = recorder()
+        const fake = fakeBaileys()
+        const channel = channelIn(fake.api, "./session")
+        await channel.start(host)
+        await settle()
+        expect(fake.connects).toBe(0)
+        expect(refusals(errors)).toHaveLength(1)
+        await channel.stop()
+    })
+
+    test("nor with one of its files a link to another agent's", async () => {
+        mkdirSync(join(own, "session"))
+        symlinkSync(join(theirs, "creds.json"), join(own, "session", "creds.json"))
+        const { host, errors } = recorder()
+        const fake = fakeBaileys()
+        const channel = channelIn(fake.api, "./session")
+        await channel.start(host)
+        await settle()
+        expect(fake.connects).toBe(0)
+        expect(refusals(errors)).toHaveLength(1)
+        await channel.stop()
+
+        // Without confine both are followed, as they always were.
+        const plain = fakeBaileys()
+        const unconfined = channelIn(plain.api, "./session", false)
+        await unconfined.start(recorder().host)
+        await settle()
+        expect(plain.connects).toBe(1)
+        await unconfined.stop()
+    })
+
+    test("a link planted while connected is reported at the next save, and not given 0600", async () => {
+        const { host, errors } = recorder()
+        const fake = fakeBaileys()
+        const channel = channelIn(fake.api, "./session")
+        await channel.start(host)
+        await settle()
+        expect(fake.connects).toBe(1)
+        symlinkSync(join(theirs, "creds.json"), join(own, "session", "creds.json"))
+        await fake.saveCreds()
+        expect(refusals(errors)).toHaveLength(1)
+        expect(statSync(join(theirs, "creds.json")).mode & 0o777).toBe(0o644)
+        await channel.stop()
+    })
+
+    test("a wipe never reaches another agent's session", async () => {
+        mkdirSync(join(own, "state"))
+        const { host, errors } = recorder()
+        const fake = fakeBaileys()
+        const channel = channelIn(fake.api, "./state/session")
+        await channel.start(host)
+        await settle()
+        rmSync(join(own, "state"), { recursive: true })
+        symlinkSync(join(theirs, ".."), join(own, "state"))
+
+        fake.emit({
+            connection: "close",
+            lastDisconnect: { error: { output: { statusCode: 401 } } },
+        })
+        expect(refusals(errors)).toHaveLength(1)
+        // It does not claim the credentials were deleted.
+        expect(
+            errors.some((error) => (error as { code: string }).code === "whatsapp_logged_out"),
+        ).toBe(false)
+        const asked = await channel.reset?.().then(
+            () => undefined,
+            (error: unknown) => error,
+        )
+        expect(isLinkRefusal(asked)).toBe(true)
+        expect(readFileSync(join(theirs, "creds.json"), "utf8")).toBe("theirs")
+        await channel.stop()
+    })
+
+    test("an attachment that became a link is not sent, and not retried", async () => {
+        const path = join(own, "cube.png")
+        symlinkSync(join(theirs, "creds.json"), path)
+        const send = async (confine: boolean, mimeType: string) => {
+            const fake = fakeBaileys()
+            const channel = channelIn(fake.api, "./session", confine)
+            await channel.start(recorder().host)
+            await settle()
+            const result = await channel.send({
+                channelId: "wa",
+                recipient: "8801711223344",
+                text: "",
+                attachment: { path, mimeType },
+                idempotencyKey: "k",
+                chunkIndex: 0,
+                chunkTotal: 1,
+            })
+            await channel.stop()
+            return { result, sent: fake.sent.length }
+        }
+        for (const mimeType of ["image/png", "audio/ogg"]) {
+            const refused = await send(true, mimeType)
+            expect(refused.result).toMatchObject({
+                ok: false,
+                retryable: false,
+                error: { code: "link_leads_outside" },
+            })
+            expect(refused.sent).toBe(0)
+        }
+        expect((await send(false, "image/png")).sent).toBe(1)
     })
 })

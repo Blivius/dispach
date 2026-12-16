@@ -32,17 +32,18 @@
  */
 
 import { randomBytes } from "node:crypto"
-import { chmodSync, mkdirSync, readdirSync, rmSync } from "node:fs"
-import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-// Types only: a runtime import would bundle a second copy of core into this plugin. See index.ts.
-import type {
-    ChannelHost,
-    ChannelLimits,
-    ChannelTransport,
-    OutboundMessage,
-    RawInbound,
-    SendResult,
+// Types, and the two values that work from a second copy of core. See index.ts.
+import {
+    type AgentFiles,
+    type ChannelHost,
+    type ChannelLimits,
+    type ChannelTransport,
+    isLinkRefusal,
+    type OutboundMessage,
+    plainFiles,
+    type RawInbound,
+    type SendResult,
 } from "@dispach/core"
 
 /**
@@ -396,6 +397,8 @@ export interface WhatsAppTransportOptions {
      * only a message that @mentions it or replies to it, and `allowFrom` still applies to the member.
      */
     readonly groups?: readonly string[]
+    /** How the session folder and an attachment are opened. Absent, plain `node:fs`. */
+    readonly files?: AgentFiles
     /** Injected by the tests, which never reach WhatsApp. */
     readonly api?: BaileysApi
     /**
@@ -429,6 +432,7 @@ export class WhatsAppTransport implements ChannelTransport {
      */
     readonly alwaysAllow: readonly string[]
     readonly #authDir: string
+    readonly #files: AgentFiles
     readonly #pairWith: string | undefined
     readonly #deviceName: string | undefined
     readonly #pairingDelayMs: number
@@ -500,6 +504,7 @@ export class WhatsAppTransport implements ChannelTransport {
     constructor(options: WhatsAppTransportOptions) {
         this.id = options.id
         this.#authDir = options.authDir
+        this.#files = options.files ?? plainFiles
         this.#pairWith = options.pairWith
         this.#deviceName = options.deviceName
         this.alwaysAllow =
@@ -575,12 +580,12 @@ export class WhatsAppTransport implements ChannelTransport {
                       ? // `ptt` is what makes it a voice note — the waveform bubble — rather than an
                         // audio file; WhatsApp plays it only as Ogg/Opus, which media.speech returns.
                         {
-                            audio: await readFile(attachment.path),
+                            audio: await this.#files.readFile(attachment.path),
                             mimetype: "audio/ogg; codecs=opus",
                             ptt: true,
                         }
                       : {
-                            image: await readFile(attachment.path),
+                            image: await this.#files.readFile(attachment.path),
                             mimetype: attachment.mimeType,
                             ...(message.text === "" ? {} : { caption: message.text }),
                         },
@@ -595,6 +600,10 @@ export class WhatsAppTransport implements ChannelTransport {
                 ? { ok: true }
                 : { ok: true, providerMessageId: id }
         } catch (cause) {
+            // A command replaced the file with a link elsewhere: trying again sends nothing better.
+            if (isLinkRefusal(cause)) {
+                return { ok: false, retryable: false, error: cause.toDetail() }
+            }
             return {
                 ok: false,
                 retryable: true,
@@ -650,7 +659,7 @@ export class WhatsAppTransport implements ChannelTransport {
             try {
                 const api = this.#api ?? (await loadBaileys())
                 this.#loaded = api
-                mkdirSync(this.#authDir, { recursive: true, mode: 0o700 })
+                this.#openAuthDir()
                 // **Decided before the socket exists, not once a code is in hand.** The intent to
                 // pair by code is known from the configuration, and Baileys starts emitting QRs as
                 // soon as it connects — so a flag set after the request leaves a window in which a
@@ -802,8 +811,9 @@ export class WhatsAppTransport implements ChannelTransport {
                  *
                  * So a refused pairing counts, backs off, and eventually stops asking.
                  */
-                this.#wipeCredentials()
-                if (this.#startedRegistered) {
+                if (!this.#wipedAfterLogout(host)) {
+                    // Reported. The loop checks the folder again before it connects.
+                } else if (this.#startedRegistered) {
                     this.#pairingRejections = 0
                     host.status("disconnected", "logged out — pairing again, scan the next QR")
                     host.error({
@@ -936,6 +946,10 @@ export class WhatsAppTransport implements ChannelTransport {
         this.#failures += 1
         if (this.#failures !== 1 && this.#failures % 8 !== 0) return
         host.status("error", cause instanceof Error ? cause.message : String(cause))
+        if (isLinkRefusal(cause)) {
+            host.error(cause.toDetail())
+            return
+        }
         host.error({
             code: "whatsapp_connect_failed",
             message: `Channel "${this.id}" could not connect: ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -956,7 +970,34 @@ export class WhatsAppTransport implements ChannelTransport {
      * diagnose, which is worse than pairing again.
      */
     #wipeCredentials(): void {
-        rmSync(this.#authDir, { recursive: true, force: true })
+        this.#files.removeSync(this.#authDir, { recursive: true })
+    }
+
+    /** False when the folder turned out to lead elsewhere, which is reported and nothing deleted. */
+    #wipedAfterLogout(host: ChannelHost): boolean {
+        try {
+            this.#wipeCredentials()
+            return true
+        } catch (error) {
+            if (!isLinkRefusal(error)) throw error
+            this.#report(host, error)
+            return false
+        }
+    }
+
+    /**
+     * Make the session folder, and under `confine` check where it and every file in it lead.
+     *
+     * Baileys opens these files by path itself, so this is a check before it starts and not a guard on
+     * what it does: a link put there while the channel is connected is followed until the next time the
+     * credentials are saved or the socket reconnects.
+     */
+    #openAuthDir(): void {
+        this.#files.mkdirSync(this.#authDir, { mode: 0o700 })
+        if (this.#files.reach === undefined) return
+        for (const entry of this.#files.readdirSync(this.#authDir)) {
+            this.#files.real(join(this.#authDir, entry.name))
+        }
     }
 
     /**
@@ -968,11 +1009,17 @@ export class WhatsAppTransport implements ChannelTransport {
      */
     #secureAuthDir(): void {
         try {
-            chmodSync(this.#authDir, 0o700)
-            for (const name of readdirSync(this.#authDir)) {
-                chmodSync(join(this.#authDir, name), 0o600)
+            this.#files.chmodSync(this.#authDir, 0o700)
+            for (const entry of this.#files.readdirSync(this.#authDir)) {
+                this.#files.chmodSync(join(this.#authDir, entry.name), 0o600)
             }
-        } catch {
+        } catch (error) {
+            if (isLinkRefusal(error)) {
+                // Closed, so the loop comes round to `#openAuthDir`, which refuses until it is gone.
+                if (this.#host !== undefined) this.#report(this.#host, error)
+                this.#socket?.end()
+                return
+            }
             // A file that vanished between the listing and the chmod is a wipe racing a write, and
             // the next pass covers whatever is left. Not worth failing a connection over.
         }

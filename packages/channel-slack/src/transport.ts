@@ -16,15 +16,17 @@
  * ends it, because a loop that exits leaves a bot that is running and deaf with nothing saying so.
  */
 
-import { readFile } from "node:fs/promises"
 import { basename } from "node:path"
-import type {
-    ChannelHost,
-    ChannelLimits,
-    ChannelTransport,
-    ErrorDetail,
-    OutboundMessage,
-    SendResult,
+import {
+    type AgentFiles,
+    type ChannelHost,
+    type ChannelLimits,
+    type ChannelTransport,
+    type ErrorDetail,
+    isLinkRefusal,
+    type OutboundMessage,
+    plainFiles,
+    type SendResult,
 } from "@dispach/core"
 import { audioFileOf, imageFilesOf, type SlackEvent, toInbound } from "./events.ts"
 
@@ -53,6 +55,8 @@ export interface SlackTransportOptions {
     readonly backoffMs?: readonly number[]
     /** Where the Web API lives. A test points it at a fake. */
     readonly apiBase?: string
+    /** How an attachment is opened. Absent, plain `node:fs`. */
+    readonly files?: AgentFiles
 }
 
 interface Envelope {
@@ -91,6 +95,7 @@ export class SlackTransport implements ChannelTransport {
     readonly #socket: SocketFactory
     readonly #backoff: readonly number[]
     readonly #api: string
+    readonly #files: AgentFiles
     #host: ChannelHost | undefined
     #abort: AbortController | undefined
     #loop: Promise<void> | undefined
@@ -103,6 +108,7 @@ export class SlackTransport implements ChannelTransport {
         this.#socket = options.socket ?? ((url) => new WebSocket(url))
         this.#backoff = options.backoffMs ?? BACKOFF_MS
         this.#api = options.apiBase ?? SLACK_API
+        this.#files = options.files ?? plainFiles
     }
 
     /** Returns at once; the socket is opened by the detached loop, so an outage cannot delay boot. */
@@ -273,6 +279,10 @@ export class SlackTransport implements ChannelTransport {
             }
         } catch (cause) {
             if (cause instanceof WebRefused) return cause.result(message.recipient)
+            // A command replaced the file with a link elsewhere: trying again sends nothing better.
+            if (isLinkRefusal(cause)) {
+                return { ok: false, retryable: false, error: cause.toDetail() }
+            }
             return {
                 ok: false,
                 retryable: true,
@@ -292,7 +302,7 @@ export class SlackTransport implements ChannelTransport {
      */
     async #sendFile(message: OutboundMessage, signal?: AbortSignal): Promise<SendResult> {
         const attachment = message.attachment as NonNullable<OutboundMessage["attachment"]>
-        const bytes = await readFile(attachment.path)
+        const bytes = await this.#files.readFile(attachment.path)
         const filename = basename(attachment.path)
         const ticket = await this.#web(
             "files.getUploadURLExternal",
