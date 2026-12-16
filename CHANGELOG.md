@@ -15,12 +15,19 @@
 - `channels pair <agent> telegram` (or `whatsapp`) adds the channel to an agent that has none, asking who may message it and the token (or the number), then pairs it.
 - `POST /v1/agents/:id/approvals/:approvalId` takes an optional `note`, and `POST …/messages` an optional `unattended`. The client's `approve()` takes the note and `send()` the flag.
 - The console's new-agent form follows the provider you pick: its endpoint, key and model defaults come from the same walk `init` uses, the model field lists what the provider serves, and both models are checked with a short turn before the agent is written. A fallback can be added there too. New routes: `POST /v1/provision/steps`, `/v1/provision/models`, `/v1/provision/verify`; the client gains `provisionSteps()`, `provisionModels()` and `provisionVerify()`.
-
 - `tools.providers.system.confine` runs commands under sandhold where it is installed, on macOS as well as Linux. New under `confine`: `network` (`none`, or `allow`/`deny` lists of domains) and `limits` (`memoryMb`, `processes`, `cpuSeconds`, `wallSeconds`, `fileSizeMb`). `DISPACH_SANDHOLD` names the binary.
 - sandhold ships with every install: `npm i -g dispach` installs the build for its platform (`sandhold-darwin-arm64`, `-darwin-x64`, `-linux-x64`, `-linux-arm64`), and the standalone archives, the brew formula and the image carry it. Linux builds are static and run on glibc and Alpine alike. The binaries are also attached to the GitHub Release, and the crate is on crates.io (`cargo install sandhold`).
+- An approval says which directory the command runs in when that is not the agent's workspace: on the card, in `run --plain`, in the console, and as `workdir` on `approval.requested` and `GET /v1/agents/:id/approvals`. Tools supply it through `Tool.workdirOf`.
+- Pending approvals carry `turnId`, and `parentTurnId` and `parentSessionKey` when a subagent is asking.
+- The console's "waiting on you" is a button that opens the conversation that is asking.
+- `POST /v1/agents` returns `secretsFromEnv`: the keys left empty that the server's environment already sets, by name.
+- `init` and the console warn when a local model server (Ollama, llama.cpp, LM Studio, vLLM) loaded the model with under 16,384 tokens of context, and say how to raise it. `POST /v1/agents` returns it in `warnings`.
 
 ### Changed
 
+- **May stop an existing agent from loading:** a `tools.policy` rule that cannot be read, such as `exec(command:rm *)` or `exec()`, is refused at load. It used to be skipped in silence, so a deny written that way denied nothing. Write `exec(rm *)`.
+- The file tools follow links before they check a path. If an agent wrote to an outside folder through a link in its workspace, add that folder to `tools.providers.system.writeRoots`.
+- A command rule for `env` or `xargs` covers the program it starts only when the rule names it: `exec(xargs grep:*)`, not `exec(xargs:*)`.
 - Turns from a channel, a schedule or a stand-in never wait for an approval: nobody there could answer, so an `ask` is settled by `tools.policy.onNoApprover` at once instead of holding the turn until it times out. Subagents and handoffs inherit their parent's.
 - A command rule such as `exec(git push:*)` no longer covers a command that redirects output (`>`, except to `/dev/null`) or substitutes one (`$(…)`, backticks); it asks. A bare `exec` rule still covers everything.
 - A command rule also no longer covers a command carrying an option that runs a program or writes a file (`rg --pre`, `git diff --output`, `find -exec`, `-delete`); it asks.
@@ -28,11 +35,15 @@
 - `init` names the key after the provider (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
 - `POST /v1/agents` accepts any provider in the catalogue, not only the ten presets, and `GET /v1/provision` offers them all.
 - `init` asks only for you, the agent and its models. What it may touch, the web, other apps, Telegram, WhatsApp, skills, running in the background and where it lives take defaults (a shell that asks first, no web, the starter skill, the service, the sandbox) and keep their flags. The console's new-agent form asks the same; `POST /v1/agents` without `system` or `web` still gives none, and `GET /v1/provision` lists fewer steps.
+- `init`'s default DeepSeek model is `deepseek-flash`; `deepseek-v4-flash` still works.
 - The terminal UI runs on Ink 8 and React 19.3. It asks the kitty keyboard protocol for unambiguous keys only, no longer for key releases; cmd+← still moves to the start of the line.
 - Sign in with ChatGPT is `auth openai`, `options.auth: openai`, `/v1/auth/openai*` and the client's `openai*()` methods. Every `chatgpt` name still works, and an existing `credentials/chatgpt.json` stays where it is.
 
 ### Fixed
 
+- Security: `file_write` and `file_edit` followed a symlink out of the write roots and onto protected files (`.env`, `agent.yaml`, `SOUL.md`), and `grep` searched a credential folder through a link. Protected names now match in any case, as a Mac's disk does.
+- Security: a command rule meant for reading also covered options that write a file or start a program when they were short or quoted: `sort -o`, `tree -o`, `git grep -O`, `sed -i`, `curl -o`. They ask.
+- "Yes, don't ask again" on a skill's script had no effect. Rules can name `skill.<skill>.<script>`.
 - In terminals that speak the kitty keyboard protocol (kitty, Ghostty, WezTerm), every key acted twice outside the chat's message box: one arrow moved two rows in `init`, the pickers and the settings editor, and each letter typed twice. A mouse click on a pane above the message box was typed in as text. Both are gone, and so is a stale key record that could turn a later arrow in the message box into nothing.
 - Dragging over text in `run` copies the characters under the pointer at both ends. A drag from the first letter to the full stop left the full stop out.
 - `status`, with a service installed and a separate `serve` running, named only the service's process. It names both.
@@ -43,6 +54,15 @@
 - In a container started with an exported API token, `init` of an agent whose key was not set yet could not hand it to the server.
 - The console's new-agent form sent OpenAI's endpoint and `gpt-5-6-sol` whatever provider was picked, so a DeepSeek agent was written pointing at OpenAI.
 - Saving a model in the console's Models panel erased `api: openai-responses`, `anthropic-messages`, `options.auth` and `credential`: a signed-in ChatGPT role moved to an API key it did not have.
+- `init` wrote agents that could not load when the model was unknown or its window small, which was every llama.cpp model and some on Ollama. The reply reserve now fits the window, and the window a llama.cpp, LM Studio or Ollama server loaded is written.
+- `init` asks for a local fallback's address instead of assuming `localhost`, and for a key when a local server refuses to list its models.
+- `init` uses whichever of a provider's key variables is set (`GEMINI_API_KEY` as well as `GOOGLE_API_KEY`), takes Bedrock's region from `AWS_REGION`, and no longer lists Bedrock's embedding models.
+- After you refused a call, the agent was told a standing rule had blocked it, and sometimes did the same thing with another tool. It is told that you said no.
+- The agent asked again for a call you had just refused, because "I'll hold off" read as a promise to act. Nothing pushes it now, and a model that says nothing after a refusal ends the turn as an error (`no_reply_after_refusal`).
+- A window set in `context.window` is no longer called "a conservative floor, not a measured limit".
+- Empty placeholders in an agent's `.env` were reported as overridden by the environment.
+- The console shows a running turn live however its conversation is opened, so a question queued from another client can be answered there.
+- In the console, a message could be lost or land in another conversation: the first one after "+ new conversation" on an agent with no owner, one sent while another client's turn was waiting, and one that failed after you moved on. Sending again after a lost response no longer runs it twice.
 
 ## 0.4.3 — 2026-12-09
 

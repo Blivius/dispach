@@ -388,6 +388,29 @@ tools:
     deny:  ["exec(rm *)", "exec(curl *)"]
 ```
 
+**A rule that cannot be read refuses the load** (`policy_rule_unreadable`), in `allow` and in `deny`
+alike, with the list, the rule, the reason and the form to write instead. Such a rule used to be skipped
+in silence, so `deny: ["exec(command:rm *)"]` denied nothing. Three things make a rule unreadable: it is
+not `Tool` or `Tool(pattern)`; its pattern is empty (`exec()`); or it names, in any case, the argument
+the pattern matches already (`command`, `path`, `file_path`, `url`, `content`, and outside `exec` also
+`pattern`, `query`, `peer`, `member`, `toolkit`): write `exec(rm *)`. A tool name holds letters, digits,
+`_`, `-` and dots, so a skill's script is named in full and without a pattern: `skill.pdf-tools.extract`.
+`run`, `serve`, `validate`, creating an agent, `config set`, `config_set`, `PATCH /config` and "don't ask
+again" all make the same check, and an edit that fails it writes nothing. When `allow` and `deny` both
+hold a bad rule, fix the file by hand: an edit of one is refused for the other. A bare `serve` skips the
+one agent and names it, and serves the others.
+
+**An allow pattern does not cover a command that does more than its first words say**, so the call gets
+what `mode` says instead. That is an output redirect, a substituted command, and an option that writes a
+file or starts a program, quoted or not: `sort -o`, `tree -o`, `git diff --output`, `git grep -O`, `rg
+--pre` and `--hostname-bin`, `find -exec`, `fd -x`, `sed -i` and any script not known to only read, awk's
+`system()`, `@include` and `-f`, `tar -I` and `--to-command`, `curl -o` and `-w '%output{x}'`, a second
+file to `uniq`, a `date` that sets the clock. A rule for `env` or `xargs` covers the program they start
+only when it names that program: `exec(xargs:*)` and `exec(xargs -n1:*)` do not cover `xargs -n1 rm`, and
+`exec(xargs grep:*)` covers `xargs grep -l x`. What `xargs` reads from its input is never checked. The
+list is in `packages/core/src/tools/policy.ts` and is a list, not a model of every program. Deny rules
+are not affected, and the bare `exec` covers everything.
+
 Eight tools: `exec`, `file_read`, `file_write`, `file_edit`, `glob`, `grep`, `config_read`,
 `config_set`. `dispach init --system none|read|write|full` generates a working set and its
 permission rules; `write` is files **without** a shell, which is the only configuration in which
@@ -482,6 +505,11 @@ directory when there is no workspace. Everything outside is read-only, and the e
 `tools.providers.system.writeRoots`, absolute or relative to the agent directory. **Nothing said at
 runtime can add one**, which is the property that makes the default worth having: an agent that has
 misunderstood a request cannot damage anything while misunderstanding it.
+
+Paths are compared by where they lead, links followed, so a link in the workspace to a folder outside is
+refused: list that folder in `writeRoots` instead. Where the roots really are is fixed at boot, so
+re-pointing a linked root needs a restart. A path whose links cannot be followed is refused as
+`file_link_unresolved`.
 
 A protected list has to anticipate every path worth protecting; a root anticipates nothing. Both
 apply, and the protected set wins *inside* the root.

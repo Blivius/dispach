@@ -545,6 +545,78 @@
                                                 "type": "string"
                                             }
                                         },
+                                        "secretsFromEnv": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "warnings": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "code": {
+                                                        "type": "string",
+                                                        "description": "Stable, machine-readable. Branch on this, never on `message`."
+                                                    },
+                                                    "message": {
+                                                        "type": "string",
+                                                        "description": "What went wrong, for a person. Wording may change."
+                                                    },
+                                                    "hint": {
+                                                        "type": "string",
+                                                        "description": "What to do about it. Always present."
+                                                    },
+                                                    "field": {
+                                                        "description": "The request field at fault, as a dotted path, when one is.",
+                                                        "type": "string"
+                                                    },
+                                                    "detail": {
+                                                        "description": "Extra context, such as a provider's own words.",
+                                                        "type": "string"
+                                                    },
+                                                    "details": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "code": {
+                                                                    "type": "string",
+                                                                    "description": "Stable, machine-readable. Branch on this, never on `message`."
+                                                                },
+                                                                "message": {
+                                                                    "type": "string",
+                                                                    "description": "What went wrong, for a person. Wording may change."
+                                                                },
+                                                                "hint": {
+                                                                    "type": "string",
+                                                                    "description": "What to do about it. Always present."
+                                                                },
+                                                                "field": {
+                                                                    "description": "The request field at fault, as a dotted path, when one is.",
+                                                                    "type": "string"
+                                                                },
+                                                                "detail": {
+                                                                    "description": "Extra context, such as a provider's own words.",
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "code",
+                                                                "message",
+                                                                "hint"
+                                                            ]
+                                                        }
+                                                    }
+                                                },
+                                                "required": [
+                                                    "code",
+                                                    "message",
+                                                    "hint"
+                                                ]
+                                            }
+                                        },
                                         "error": {
                                             "type": "object",
                                             "properties": {
@@ -6116,6 +6188,18 @@
                                                     "sessionKey": {
                                                         "type": "string"
                                                     },
+                                                    "turnId": {
+                                                        "type": "string",
+                                                        "description": "The turn that is waiting: follow it to see the conversation live."
+                                                    },
+                                                    "parentTurnId": {
+                                                        "description": "When a subagent is asking: the turn that ran it, whose stream carries this question.",
+                                                        "type": "string"
+                                                    },
+                                                    "parentSessionKey": {
+                                                        "description": "When a subagent is asking: the conversation that turn is in.",
+                                                        "type": "string"
+                                                    },
                                                     "slug": {
                                                         "type": "string"
                                                     },
@@ -6123,6 +6207,10 @@
                                                         "type": "string"
                                                     },
                                                     "match": {
+                                                        "type": "string"
+                                                    },
+                                                    "workdir": {
+                                                        "description": "The directory the call would run in, when it is not the tool's usual one.",
                                                         "type": "string"
                                                     },
                                                     "mutating": {
@@ -6139,6 +6227,7 @@
                                                     "approvalId",
                                                     "agentId",
                                                     "sessionKey",
+                                                    "turnId",
                                                     "slug",
                                                     "callId",
                                                     "mutating",

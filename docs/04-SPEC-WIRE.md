@@ -430,7 +430,7 @@ POST /v1/provision/verify  { answers, slot? }   (admin, gated like POST /v1/agen
                            a tool, init's check (21.8). A failed model is a 200 with ok: false
 POST /v1/agents            { answers: {step: value, …} }
                            | { template, name, vars?: {var: value, …} }
-                         → 201 { id, dir, files[], adopted[] }
+                         → 201 { id, dir, files[], adopted[], secretsFromEnv?[], warnings?[], error? }
 GET  /v1/templates       → { templates: [{ name, description?, vars[], problem? }] }
 GET   /v1/agents/:id/vars  → { id, template, vars: {var: value, …} }   (admin; 0.2.2) the plain values the
                            agent was last rendered with; a secret var has none here. 409 agent_not_from_template
@@ -571,6 +571,28 @@ because a field that cannot be submitted is worse than a missing one.
 **`201` with `adopted: []` and an `error` is a success, not a failure.** The agent is on disk either
 way, so a failed adoption is not a failed creation: reporting the request as failed would send
 somebody to create a second copy of an agent that already exists.
+
+**`secretsFromEnv` names the secret answers that were left empty and need nothing filled in**, because
+the server's own environment already sets the variable the manifest names (`["apiKey"]`). Step names
+only, never a variable's value. Absent when there are none, so a page warns about every other secret it
+left empty.
+
+**The created manifest fits the model's window.** `context.reserveOutput` is 8,192, or a quarter of the
+window when that is smaller. When the main model's provider is a local server, the route asks it once
+what it loaded the model with, which can add up to 3 seconds, and writes `context.window` if it says
+(llama.cpp, LM Studio and vLLM do; Ollama does while the model is loaded). No hosted provider is contacted.
+
+`POST /v1/provision/verify` asks the same question right after a passing check of the main model, up to
+3 seconds more, and the server process keeps the answer for a create that can no longer get one. **Check
+the main model first and wait for it before checking the fallback:** a local server with room for one model
+unloads the first to load the second. A `custom` endpoint is asked only there, and only an answer from a
+local server's own route (Ollama, llama.cpp, LM Studio) counts.
+
+**`warnings` says what will work badly though nothing failed**, each with a `code`, `message` and `hint`.
+One exists: `model_window_small`, when that local server loaded the main model with under 16,384 tokens.
+Ollama then cuts a longer prompt with no error, and the hint names how to raise it on that server, and
+`context.window` after it. Absent
+when there is none. The fallback is not asked about.
 
 **A template is the same agent, many times, with different values.** `answers` replays the terminal
 wizard, which is the right front door for a person and the wrong one for a product creating the
@@ -969,6 +991,21 @@ the registry is per process and `:id` was discarded, so one operator read every 
 questions, slug, matched command and reason included. Harmless while a served process hosted one
 agent, which is precisely how it stayed unnoticed. `POST …/:approvalId` stays keyed by the approval
 id alone, because that id is minted per question and is already unique across agents.
+
+**`workdir`** (optional, since 0.5.0) is the absolute directory the call would run in, when that is not the
+tool's usual one: for `exec`, when it is not the agent's workspace root. It covers a command with no
+directory of its own that starts where the conversation's last one ended. Show it beside `match`, because
+`touch notes.md` is a different act somewhere else. Absent means the usual directory. One line, control
+characters stripped, at most 512 characters with the middle cut. No rule matches it. It is in each listed
+entry and in the `approval.requested` event.
+
+**`turnId`** is in each listed entry too (since 0.5.0), beside `sessionKey`: a client that finds a question
+in the listing follows that turn (`GET …/turns/:turnId/stream`) to show the conversation it came from, live.
+
+**`parentTurnId` and `parentSessionKey`** (optional, since 0.5.0) are on an entry a subagent is asking, and
+name the turn that ran it, as they do on its events. Show the question there: the parent's stream carries it
+with `children=true`, and the subagent's own session is a throwaway no person writes in. Absent for every
+other turn, a team member's handoff included.
 
 **The event comes from the runtime, not from whichever front end asks.** So the question is visible
 to the firehose, to a second observer of the same session, and to an audit log, not only to the
@@ -1694,7 +1731,7 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `handoff.result` | how it ended | `member`, `sessionKey`, `kind`, `name?`, `callId?`, `index?`, `label?`, `outcome`, `steps`, `tokens`, `errorCode?` |
 | `peer.ask` | an `ask_agent` call began (`24-SPEC-PEER-ASK.md`) | `askId`, `peer`, `remote`, `sessionKey`, `callId?` |
 | `peer.answer` | how it ended | `askId`, `peer`, `sessionKey`, `outcome` (`ok`, `budget`, `error`), `steps`, `tokens`, `errorCode?` |
-| `approval.requested` | a call is waiting on a person | `approvalId`, `slug`, `callId`, `match?`, `mutating`, `reason` |
+| `approval.requested` | a call is waiting on a person | `approvalId`, `slug`, `callId`, `match?`, `workdir?`, `mutating`, `reason` |
 | `approval.resolved` | how it ended | `approvalId`, `slug`, `granted`, `by` |
 | `question.asked` | a question was put to the owner (`ask_owner`) | `questionId`, `channelId`, `queued` |
 | `question.answered` | the owner's next message in that chat answered it | `questionId`, `channelId` |
@@ -1872,6 +1909,14 @@ event carries `withdrawn: true` and the step's `stepId`. A surface that streamed
 everything since the `model.call` with that `stepId`, so the answer written after is the only one the person
 reads. A model that then ends the turn without writing another answer ends it as `error`, code
 `reply_withdrawn`, because a withdrawn draft with nothing after it leaves the person with no reply.
+
+None of these four is sent once a person has refused a call: `approval.resolved` with `granted: false` and
+`by: "approver"`, or a refusal given to `approvalMiddleware`. A turn and the runs it delegates (`handoff.start`)
+count as one request here, so a refusal in any of them holds for all of them. The model's reply stands as
+written. If it writes nothing at all after the refusal, the turn ends as `error`, code `no_reply_after_refusal`,
+and its history is kept, so the next turn knows the person said no; a delegated run is the exception, since its
+answer is the artifact it submitted. A policy deny, or an approver that failed or was abandoned, is nobody's
+refusal and changes nothing here.
 
 `turn.end.reason`: `final` \| `max_steps` \| `no_progress` \| `truncated` \| `stopped` \| `timeout` \|
 `error`. Everything that is not `final` is reported honestly rather than dressed up as a normal

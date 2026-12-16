@@ -242,7 +242,7 @@ cancellation is a first-class state, not an exception.
 **Two guards end a turn that is not working.** `loop/silence.ts` (decision 14.123) catches a step
 that would end the turn without doing what it needs — nothing visible after a tool result, a
 "let me…" with no call, or "I've saved it" when nothing mutating ran — and answers it once with a
-framed note (`tool.repair`), then gives up honestly. `limits.noProgress` ends the turn as
+framed note (`tool.repair`), then gives up honestly. It sends nothing once a person has refused a call in the turn. `limits.noProgress` ends the turn as
 `no_progress`: `identicalCalls` (default 3) identical consecutive calls, or, when set, `sameTool`
 calls to one tool whatever the arguments. `maxSteps` (default 40) is the runaway stop, not the loop
 guard.

@@ -313,7 +313,7 @@ A few things the loop does deliberately:
 
 ### Answering approvals from the stream
 
-`approval.requested` carries everything a prompt needs (`approvalId`, `slug`, `match`, `mutating`, `reason`), and the answer is one call on the agent:
+`approval.requested` carries everything a prompt needs (`approvalId`, `slug`, `match`, `workdir`, `mutating`, `reason`), and the answer is one call on the agent:
 
 ```ts
 for await (const item of client.events({ types: ["approval.requested"], signal })) {

@@ -22,7 +22,7 @@ In order, a step does this:
 3. **Calls the model**, streaming. Text and reasoning deltas are emitted as they arrive; tool calls reported structurally by the endpoint are collected.
 4. **Parses the reply** with the agent's dialect, which returns the tool calls in the order the model wrote them, the prose outside them, and anything it could not read.
 5. **Checks the finish reason.** A reply cut off at the output limit or declined by the model ends the turn here (see [How a turn ends](#how-a-turn-ends)).
-6. **Decides whether the model is done.** No tool call means the reply is the answer, with one exception: a reply that says nothing after a tool result, promises an action without calling anything, or claims something was done when nothing that acts ran gets one framed note from the runtime and one more step. That nudge is spent once per turn.
+6. **Decides whether the model is done.** No tool call means the reply is the answer, with one exception: a reply that says nothing after a tool result, promises an action without calling anything, or claims something was done when nothing that acts ran gets one framed note from the runtime and one more step. That nudge is spent once per turn, and never sent once a person has refused a call in it.
 7. **Checks for repetition** before anything runs, then **resolves, coerces and authorises** each call and **executes** them.
 8. **Appends** the model's own call message and the observations to the history, and loops.
 

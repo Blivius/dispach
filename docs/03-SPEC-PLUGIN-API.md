@@ -405,6 +405,7 @@ interface Tool {
   readonly spec: ToolSpec
   readonly handler: (args, context: ToolContext) => Promise<string> | string  // the observation; throw = failed call
   readonly trustOf?: (args) => Trust                           // per-call trust; can only lower it
+  readonly workdirOf?: (args, context: ToolContext) => string | undefined  // where this call would act, for an approval
 }
 
 interface ToolSpec {
@@ -429,6 +430,14 @@ interface ToolSpec {
 There is no `execute` on the provider and no `search`: a resolved `Tool` carries its own `handler`,
 and the executor calls that. Discovery inside a catalogue is a tool the provider offers
 (`composio_search`), never a provider method the loop calls.
+
+**`workdirOf` is for a tool whose call can act somewhere other than its usual directory.** It returns the
+absolute path, or `undefined` when the call acts at home (for `exec`, the agent's workspace root). The
+runtime asks it only when a person is about to be asked, before the call runs, and shows the answer beside
+the matched argument as `workdir` ([wire spec](04-SPEC-WIRE.md#approvals)). It must be quick, change nothing
+and not throw. It is a function where `policyArg` is an argument's name, because the answer is often not an
+argument: `exec` starts where the conversation's last command ended. No rule matches it, so a
+`tools.policy` pattern means the same thing in every directory.
 
 **`personal` is for a tool that acts as the person the agent belongs to**: their mailbox, their
 connected accounts. A turn that does not act for the agent's assigned owner is not offered one, and a
