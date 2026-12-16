@@ -44,9 +44,16 @@ export interface PendingApproval {
     readonly agentId: string
     /** Which conversation is asking, so a key narrowed to some sessions lists only theirs. */
     readonly sessionKey: string
+    /** The turn that is waiting, for a reader that opens the conversation and follows it. */
+    readonly turnId: string
+    /** Who delegated it, when a subagent is asking: the conversation and turn to open instead. */
+    readonly parentTurnId: string | undefined
+    readonly parentSessionKey: string | undefined
     readonly slug: string
     readonly callId: string
     readonly match: string | undefined
+    /** Where it would run, when not the tool's usual directory. */
+    readonly workdir: string | undefined
     readonly mutating: boolean
     readonly reason: string
     /** RFC 3339. How long it has been waiting is the thing a person triaging a queue wants. */
@@ -101,9 +108,13 @@ export function createApprovalRegistry(
                     approvalId: request.approvalId,
                     agentId: request.agentId,
                     sessionKey: request.sessionKey,
+                    turnId: request.turnId,
+                    parentTurnId: request.parentTurnId,
+                    parentSessionKey: request.parentSessionKey,
                     slug: request.slug,
                     callId: request.callId,
                     match: request.match,
+                    workdir: request.workdir,
                     mutating: request.mutating,
                     reason: request.reason,
                     requestedAt: now().toISOString(),

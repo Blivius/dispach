@@ -88,7 +88,7 @@ async function asking(
     const waitForQuestion = async () => {
         for (let attempt = 0; attempt < 300; attempt += 1) {
             const body = (await (await call("GET", "/v1/agents/assistant/approvals")).json()) as {
-                approvals: { approvalId: string; slug: string }[]
+                approvals: { approvalId: string; slug: string; turnId: string }[]
             }
             if (body.approvals.length > 0) return body.approvals
             await new Promise((resolve) => setTimeout(resolve, 10))
@@ -125,6 +125,11 @@ describe("a blocked call asks, and a POST releases it", () => {
             const [question] = await h.waitForQuestion()
             expect(question?.approvalId).toMatch(/^a_/)
             expect(question?.slug).toBe("memory_write")
+            // The turn to follow, for a page that opens the conversation after the event went by.
+            expect(question?.turnId).toBe(turnId)
+            expect(question).not.toHaveProperty("workdir")
+            // Nobody delegated it, so there is no other conversation to send a reader to.
+            expect(question).not.toHaveProperty("parentSessionKey")
 
             // The turn is genuinely suspended, not merely slow — the row is still `running` while
             // the question stands. Asserted because "it worked" would also be true of a runtime
@@ -436,6 +441,33 @@ describe("serve forwards the registry it was given", () => {
 })
 
 describe("the registry itself", () => {
+    test("the listing carries the directory a command would run in", async () => {
+        const h = await asking()
+        const controller = new AbortController()
+        try {
+            void h.approvals.approver({
+                approvalId: "a_dir",
+                agentId: "assistant",
+                sessionKey: "api:default",
+                turnId: "turn_1",
+                slug: "exec",
+                callId: "c1",
+                match: "touch notes.md",
+                workdir: "/srv/other",
+                mutating: true,
+                reason: "because",
+                signal: controller.signal,
+            })
+            const listed = await (await h.call("GET", "/v1/agents/assistant/approvals")).json()
+            expect(listed).toMatchObject({
+                approvals: [{ match: "touch notes.md", workdir: "/srv/other", turnId: "turn_1" }],
+            })
+        } finally {
+            controller.abort()
+            await h.runtime.stop()
+        }
+    })
+
     test("pending is oldest first, which is the order a queue should be worked", () => {
         const times = ["2026-09-15T10:00:02Z", "2026-09-15T10:00:00Z", "2026-09-15T10:00:01Z"]
         let index = 0
@@ -446,6 +478,7 @@ describe("the registry itself", () => {
                 approvalId: id,
                 agentId: "assistant",
                 sessionKey: "api:default",
+                turnId: "turn_1",
                 slug: "memory_write",
                 callId: "c1",
                 mutating: true,
@@ -467,6 +500,7 @@ describe("the registry itself", () => {
             approvalId: "a_x",
             agentId: "assistant",
             sessionKey: "api:default",
+            turnId: "turn_1",
             slug: "memory_write",
             callId: "c1",
             mutating: true,
@@ -501,6 +535,7 @@ describe("scoped to one agent", () => {
             approvalId: id,
             agentId,
             sessionKey: "api:default",
+            turnId: "turn_1",
             slug: "exec",
             callId: "c1",
             match: `deploy --to production # ${agentId}`,

@@ -160,6 +160,8 @@ export interface ApprovalView {
     readonly slug: string
     /** The command or path, terminal escapes already stripped by core. */
     readonly match?: string
+    /** Where it would run, when not the agent's workspace. Stripped and capped by core too. */
+    readonly workdir?: string
     readonly mutating: boolean
     readonly reason: string
 }

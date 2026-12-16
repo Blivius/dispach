@@ -39,6 +39,7 @@ import {
 import { fetchCatalogue } from "#browse"
 import { initInteractive } from "#init"
 import { ambientEnv, demotedKeys } from "#lib/ambient"
+import { plainQuestion } from "#lib/approval-card"
 import { localApprovals } from "#lib/approvals"
 import { installReport } from "#lib/browse"
 import {
@@ -1205,13 +1206,12 @@ async function runPlain(wired: Wired): Promise<RunOutcome> {
         readonly approvalId: string
         readonly slug: string
         readonly match?: string
+        readonly workdir?: string
         readonly reason: string
     }): void => {
         asking = asking.then(async () => {
             if (!atLineStart) write("\n")
-            process.stderr.write(
-                `  ${data.reason}\n  Allow ${data.slug}${data.match === undefined ? "" : `: ${data.match}`}? [y/N] `,
-            )
+            process.stderr.write(plainQuestion(data))
             const granted = /^y(es)?$/i.test(((await readLine()) ?? "").trim())
             if (!(await source.answerApproval(data.approvalId, granted))) {
                 process.stderr.write("  that question was already answered elsewhere\n")

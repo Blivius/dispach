@@ -171,6 +171,17 @@ export interface ApprovalRequest {
      * `team_42:` listed and answered the questions of every session on the agent.
      */
     readonly sessionKey: string
+    /**
+     * The turn that is waiting. An approver that lists its questions (`GET …/approvals`) hands them to
+     * readers who never saw the event's envelope, and following the turn is how they see the rest.
+     */
+    readonly turnId: string
+    /**
+     * The turn and conversation that delegated this one, when a subagent is asking; the event's envelope
+     * names them the same way. The question is then theirs to show: a subagent's session is a throwaway.
+     */
+    readonly parentTurnId?: string
+    readonly parentSessionKey?: string
     readonly slug: string
     readonly callId: string
     /**
@@ -186,6 +197,12 @@ export interface ApprovalRequest {
      * up not handling it — and the one that doesn't is the one being read at the moment it matters.
      */
     readonly match?: string
+    /**
+     * The directory the call would act in, when it is not the tool's usual one (`Tool.workdirOf`).
+     * `touch ./notes` is a different act in another directory, and the command alone cannot say so.
+     * One line, escapes stripped as `match` is, and cut in the middle past `WORKDIR_MAX_CHARS`.
+     */
+    readonly workdir?: string
     readonly mutating: boolean
     /** Why it is being asked rather than allowed outright. */
     readonly reason: string
@@ -269,6 +286,17 @@ function reasonFor(
 function policyPath(value: string): string {
     const normalised = posix.normalize(value.replaceAll("\\", "/"))
     return normalised.startsWith("./") ? normalised.slice(2) : normalised
+}
+
+/** Long enough for any path a person reads; a prompt is not the place for a 4 KB one. */
+const WORKDIR_MAX_CHARS = 512
+
+/** A directory as a prompt may show it. A name can hold a newline, which would draw a second line. */
+function shownDir(value: string): string {
+    const line = [...stripControl(value).replace(/\s/g, " ")]
+    if (line.length <= WORKDIR_MAX_CHARS) return line.join("")
+    const half = Math.floor((WORKDIR_MAX_CHARS - 1) / 2)
+    return `${line.slice(0, half).join("")}…${line.slice(-half).join("")}`
 }
 
 function stringArg(value: unknown): string | undefined {
@@ -446,6 +474,8 @@ async function decideAndRun(
         }
     }
 
+    /** How an approval that was asked for and not granted ended. Unset when a rule decided. */
+    let asked: "approver" | "error" | "abandoned" | undefined
     let decision = authorize({
         policy: input.policy,
         query: { slug: spec.slug, ...(match === undefined ? {} : { match }) },
@@ -462,12 +492,18 @@ async function decideAndRun(
 
     if (decision.effect === "ask" && input.approve !== undefined) {
         const approvalId = newApprovalId()
+        const workdir = entry.tool.workdirOf?.(entry.args, input.context)
+        const { parentTurnId, parentSessionKey } = input.eventContext
         const request: ApprovalRequest = {
             approvalId,
             agentId: input.context.agentId,
             sessionKey: input.context.sessionKey,
+            turnId: input.context.turnId,
+            ...(parentTurnId === undefined ? {} : { parentTurnId }),
+            ...(parentSessionKey === undefined ? {} : { parentSessionKey }),
             ...call,
             ...(match === undefined ? {} : { match: stripControl(match) }),
+            ...(workdir === undefined ? {} : { workdir: shownDir(workdir) }),
             mutating: spec.mutating,
             reason: decision.reason,
             signal: input.context.signal,
@@ -477,9 +513,8 @@ async function decideAndRun(
         // emitted its own would make the question visible only to itself — so a second observer of
         // the session, the firehose, or an audit log would see the turn simply stop.
         //
-        // The event carries the full `eventContext` — agent, session and turn. The request carries
-        // the agent and the session, the two an approver cannot work without once a process hosts
-        // several agents and a key can be narrowed to some of their sessions. The turn stays off it.
+        // The event's envelope carries agent, session and turn, so its payload repeats none of them.
+        // The request has no envelope and carries all three.
         input.bus.emit(
             "approval.requested",
             {
@@ -487,6 +522,7 @@ async function decideAndRun(
                 slug: request.slug,
                 callId: request.callId,
                 ...(request.match === undefined ? {} : { match: request.match }),
+                ...(request.workdir === undefined ? {} : { workdir: request.workdir }),
                 mutating: request.mutating,
                 reason: request.reason,
             },
@@ -522,6 +558,7 @@ async function decideAndRun(
             input.eventContext,
         )
 
+        if (!outcome.granted) asked = outcome.by
         decision = outcome.granted
             ? { effect: "allow", reason: "A person approved this call." }
             : {
@@ -552,7 +589,7 @@ async function decideAndRun(
     )
     return decision.gated === true
         ? gatedResult(call, source, input.onMutate)
-        : refusedResult(call, decision.reason)
+        : refusedResult(call, decision.reason, asked)
 }
 
 export async function executeIntents(input: ExecuteInput): Promise<ExecuteOutcome> {

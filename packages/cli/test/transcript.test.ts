@@ -1240,6 +1240,7 @@ describe("questions a turn is waiting on", () => {
                 slug: "exec",
                 callId: "c1",
                 match: "git push",
+                workdir: "/srv/other",
                 mutating: true,
                 reason: "No rule matched exec.",
             }),
@@ -1262,6 +1263,7 @@ describe("questions a turn is waiting on", () => {
         expect(state.approvals?.[0]).toMatchObject({
             slug: "exec",
             match: "git push",
+            workdir: "/srv/other",
             mutating: true,
         })
         expect(run([settled("ap_1")], state).approvals?.map((view) => view.approvalId)).toEqual([

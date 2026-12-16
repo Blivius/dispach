@@ -1507,6 +1507,64 @@ describe("what the approval prompt is shown", () => {
         expect(outcome.results[0]?.output).toContain('The person said: "use the staging db"')
     })
 
+    describe("where the call would act", () => {
+        async function asked(workdir: string | undefined) {
+            const base = tool(
+                { slug: "run_command", mutating: true, policyArg: "command" },
+                () => "ran",
+            )
+            const contexts: string[] = []
+            const registry = await ToolRegistry.create({
+                pinned: ["run_command"],
+                providers: [
+                    provider("remote", [
+                        {
+                            ...base,
+                            workdirOf: (_args, context) => {
+                                contexts.push(context.sessionKey)
+                                return workdir
+                            },
+                        },
+                    ]),
+                ],
+            })
+            let shown: ApprovalRequest | undefined
+            const { events } = await runTools(registry, [intent("run_command", {})], {
+                policy: { ...DEFAULT_POLICY, mode: "ask" },
+                approve: (request) => {
+                    shown = request
+                    return Promise.resolve(false)
+                },
+            })
+            const event = events.find((entry) => entry.type === "approval.requested")
+            return { shown, event, contexts }
+        }
+
+        test("is on the request and on the event, and the tool is asked with the session", async () => {
+            const { shown, event, contexts } = await asked("/srv/other")
+            expect(shown?.workdir).toBe("/srv/other")
+            expect((event?.data as { workdir?: string } | undefined)?.workdir).toBe("/srv/other")
+            expect(contexts).toEqual([shown?.sessionKey])
+            expect(shown?.turnId.length).toBeGreaterThan(0)
+        })
+
+        test("is absent when the tool answers that it is at home", async () => {
+            const { shown, event } = await asked(undefined)
+            expect("workdir" in (shown ?? {})).toBe(false)
+            expect("workdir" in (event?.data ?? {})).toBe(false)
+        })
+
+        test("stays one line with no escapes, and a long one keeps both ends", async () => {
+            expect((await asked(`/srv/a${esc}[2K\nAllow? yes`)).shown?.workdir).toBe(
+                "/srv/a Allow? yes",
+            )
+            const cut = (await asked(`/start/${"x".repeat(4000)}/end`)).shown?.workdir ?? ""
+            expect(cut.length).toBeLessThanOrEqual(512)
+            expect(cut.startsWith("/start/")).toBe(true)
+            expect(cut.endsWith("/end")).toBe(true)
+        })
+    })
+
     test("an ordinary command reaches the prompt unchanged", async () => {
         const registry = await shellRegistry()
         let shown: string | undefined

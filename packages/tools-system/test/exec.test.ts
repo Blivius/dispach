@@ -11,7 +11,14 @@
  */
 
 import { expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { toolContext } from "@dispach/core"
@@ -20,6 +27,7 @@ import {
     EXEC_SPEC,
     effectiveTimeout,
     execHandler,
+    execTool,
     MAX_TIMEOUT_MS,
 } from "../src/exec.ts"
 import { INLINE_CAP, readOutput, stripLeadingEcho } from "../src/output.ts"
@@ -479,4 +487,38 @@ test("two provider instances do not share a working directory", async () => {
     // Session state on the instance rather than the module: two agents in one runtime must not
     // inherit each other's directory, which module state would silently arrange.
     expect(String(output).endsWith("/inner")).toBe(false)
+})
+
+// ─── the directory an approval names ─────────────────────────────────────────────────────────
+
+test("an approval names the directory a command would run in, and nothing at the workspace root", async () => {
+    const dir = realpathSync(tempDir())
+    const inside = join(dir, "sub")
+    mkdirSync(inside)
+    symlinkSync(inside, join(dir, "link"))
+    const tool = execTool({
+        sessions: new ShellSessions(),
+        env: process.env,
+        roots: resolveRoots(dir),
+    })
+    const context = toolContext({ dir })
+    const where = (args: Record<string, unknown>) => tool.workdirOf?.(args, context)
+
+    expect(where({ command: "pwd" })).toBeUndefined()
+    expect(where({ command: "pwd", workdir: dir })).toBeUndefined()
+    expect(where({ command: "pwd", workdir: "." })).toBeUndefined()
+    expect(where({ command: "pwd", workdir: "sub" })).toBe(inside)
+    expect(where({ command: "pwd", workdir: "link" })).toBe(inside)
+    // A directory that is not there is still the one asked for; the call itself is what refuses it.
+    expect(where({ command: "pwd", workdir: join(dir, "gone") })).toBe(join(dir, "gone"))
+
+    // The remembered case: the call says nothing about a directory, and it does not run in the root.
+    await tool.handler({ command: "cd sub" }, context)
+    expect(where({ command: "touch notes.md" })).toBe(inside)
+    expect(await tool.handler({ command: "pwd" }, context)).toContain(inside)
+    expect(where({ command: "pwd", workdir: dir })).toBeUndefined()
+    // Another conversation has its own memory.
+    expect(
+        tool.workdirOf?.({ command: "pwd" }, toolContext({ dir, sessionKey: "api:other" })),
+    ).toBeUndefined()
 })

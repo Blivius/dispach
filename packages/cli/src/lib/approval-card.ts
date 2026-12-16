@@ -40,11 +40,36 @@ export type CardOutcome =
 /** Rows the command may take before the rest is counted rather than shown. */
 export const CARD_COMMAND_MAX_ROWS = 8
 
+/** Rows a directory is cut to fit. A wide-character path may take one or two more; they are charged. */
+const CARD_WORKDIR_MAX_ROWS = 2
+
 /** The border's two rows and the key hint under the card. */
 const CARD_CHROME_ROWS = 3
 
 /** Border and one column of padding on each side. */
 const CARD_INSET = 4
+
+/** `run --plain`'s question: the card's facts on one line each. */
+export function plainQuestion(view: Omit<ApprovalView, "approvalId" | "mutating">): string {
+    const where = view.workdir === undefined ? "" : ` in ${view.workdir}`
+    const what = view.match === undefined ? "" : `: ${view.match}`
+    return `  ${view.reason}\n  Allow ${view.slug}${where}${what}? [y/N] `
+}
+
+/** `in <directory>`, cut in the middle so both the root and the last folder stay readable. */
+function whereRows(workdir: string | undefined, width: number): readonly string[] {
+    if (workdir === undefined) return []
+    const column = width - 3
+    const text = [...workdir]
+    const room = column * CARD_WORKDIR_MAX_ROWS - 1
+    const half = Math.floor(room / 2)
+    const shown =
+        text.length <= room
+            ? workdir
+            : `${text.slice(0, half).join("")}…${text.slice(-half).join("")}`
+    // Prefixed after wrapping: a path is one long word, and would leave `in` on a row of its own.
+    return wrapText(shown, column).map((line, index) => `${index === 0 ? "in " : "   "}${line}`)
+}
 
 export function cardTitle(slug: string): string {
     switch (slug) {
@@ -140,6 +165,8 @@ export function cardKey(
 export interface CardLayout {
     readonly title: string
     readonly reason: readonly string[]
+    /** Where the call would run, when not the workspace. Empty otherwise. */
+    readonly where: readonly string[]
     readonly command: readonly string[]
     /** Command rows not shown, beyond `CARD_COMMAND_MAX_ROWS`. */
     readonly hidden: number
@@ -159,6 +186,7 @@ export function cardLayout(
 ): CardLayout {
     const width = Math.max(10, columns - CARD_INSET)
     const command = view.match === undefined ? [] : wrapText(view.match, width - 2)
+    const where = whereRows(view.workdir, width - 2)
     const shown = command.slice(0, CARD_COMMAND_MAX_ROWS)
     const hidden = command.length - shown.length
     // The reason is the engine's sentence, which can run long; two rows say which rule or mode decided.
@@ -177,6 +205,7 @@ export function cardLayout(
     return {
         title: cardTitle(view.slug),
         reason,
+        where,
         command: shown,
         hidden,
         options,
@@ -186,6 +215,7 @@ export function cardLayout(
             CARD_CHROME_ROWS +
             1 +
             reason.length +
+            where.length +
             shown.length +
             (hidden > 0 ? 1 : 0) +
             options.length +

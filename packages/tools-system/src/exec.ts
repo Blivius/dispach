@@ -34,7 +34,7 @@ import { type Confinement, confinedTemp, confineUnsupported } from "./confine.ts
 import { execCommandEmpty, execConfineUnavailable, execWorkdirMissing } from "./errors.ts"
 import { humanBytes, readOutput, stripLeadingEcho } from "./output.ts"
 import { SYSTEM_PROVIDER_ID, spillDir } from "./paths.ts"
-import { locate, type Roots } from "./root.ts"
+import { locate, type Roots, real } from "./root.ts"
 import { runCommand } from "./run.ts"
 import type { ShellSessions } from "./session.ts"
 
@@ -157,6 +157,21 @@ function paths(
     }
 }
 
+/** Where a call would start: its own `workdir`, else where this session's last command ended. */
+function startDir(
+    args: Readonly<Record<string, unknown>>,
+    context: ToolContext,
+    options: ExecOptions,
+): { readonly wanted: string; readonly fromMemory: boolean } {
+    const remembered = options.sessions.lastCwd(context.sessionKey)
+    const base = remembered ?? options.roots.primary
+    const asked = typeof args.workdir === "string" ? args.workdir.trim() : ""
+    return {
+        wanted: asked === "" ? base : isAbsolute(asked) ? asked : resolve(base, asked),
+        fromMemory: asked === "" && remembered !== undefined,
+    }
+}
+
 export function execHandler(options: ExecOptions): ToolHandler {
     return async (args, context) => {
         const command = typeof args.command === "string" ? args.command.trim() : ""
@@ -166,10 +181,7 @@ export function execHandler(options: ExecOptions): ToolHandler {
         }
         if (command === "") throw execCommandEmpty()
 
-        const remembered = options.sessions.lastCwd(context.sessionKey)
-        const base = remembered ?? options.roots.primary
-        const asked = typeof args.workdir === "string" ? args.workdir.trim() : ""
-        const wanted = asked === "" ? base : isAbsolute(asked) ? asked : resolve(base, asked)
+        const { wanted, fromMemory } = startDir(args, context, options)
 
         let cwd: string
         try {
@@ -184,7 +196,6 @@ export function execHandler(options: ExecOptions): ToolHandler {
             // A remembered directory that has since been deleted must not fail every later call, so
             // the memory is cleared as part of reporting it. Asking again from a clean state is the
             // recovery, and the model is told that is what happened.
-            const fromMemory = asked === "" && remembered !== undefined
             if (fromMemory) options.sessions.forget(context.sessionKey)
             throw execWorkdirMissing(wanted, fromMemory)
         }
@@ -350,6 +361,11 @@ export function execTool(options: ExecOptions): Tool {
     return {
         spec: locate(EXEC_SPEC, options.roots, ["command", "workdir"], "shell"),
         handler: execHandler(options),
+        // Symlinks followed, as the handler does: a person approving a link is approving its target.
+        workdirOf: (args, context) => {
+            const dir = real(startDir(args, context, options).wanted)
+            return dir === real(options.roots.primary) ? undefined : dir
+        },
     }
 }
 

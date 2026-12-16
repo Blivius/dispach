@@ -91,12 +91,13 @@ export function chat() {
             type,
             data,
         } as AnyEvent)
-    const ask = (approvalId: string, match: string) =>
+    const ask = (approvalId: string, match: string, workdir?: string) =>
         event("approval.requested", {
             approvalId,
             slug: "exec",
             callId: approvalId,
             match,
+            ...(workdir === undefined ? {} : { workdir }),
             mutating: true,
             reason: "No rule matched exec, so it needs an answer from a person.",
         })

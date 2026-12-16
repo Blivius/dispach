@@ -16,6 +16,7 @@ import {
     cardKey,
     cardLayout,
     cardOptions,
+    plainQuestion,
 } from "#lib/approval-card"
 import type { KeyState } from "#lib/types"
 import { chat } from "../helpers/chat.tsx"
@@ -129,11 +130,19 @@ describe("the card on screen", () => {
         match: Array.from({ length: 20 }, (_, i) => `echo line ${i}`).join("\n"),
     }
 
+    const away: ApprovalView = { ...PUSH, workdir: "/srv/other" }
+    const deep: ApprovalView = {
+        ...long,
+        workdir: `/srv/${"a-long-directory-name/".repeat(20)}the-end`,
+    }
+
     for (const columns of [60, 80, 100]) {
         test(`draws exactly the rows it was charged, at ${columns} columns`, () => {
             for (const [view, state] of [
                 [PUSH, CARD_START],
                 [long, CARD_START],
+                [away, CARD_START],
+                [deep, CARD_START],
                 [
                     PUSH,
                     {
@@ -162,6 +171,29 @@ describe("the card on screen", () => {
         expect(frame.text).toContain("git push origin main")
         expect(frame.text).toContain("don't ask again for exec(git push:*)")
         expect(frame.text).toContain("2 more waiting")
+    })
+
+    test("says where the command runs when that is not the workspace, and nothing when it is", () => {
+        for (const columns of [60, 80, 100]) {
+            const text = (view: ApprovalView) =>
+                renderFrame(h(ApprovalCard, { view, state: CARD_START, columns, waiting: 1 }), {
+                    columns,
+                }).text
+            expect(text(away)).toContain("in /srv/other")
+            expect(text(PUSH)).not.toContain("  in /")
+            // Both ends survive the cut: the root, and the folder the command lands in.
+            expect(text(deep)).toContain("in /srv/")
+            expect(text(deep).replace(/[\s│]/g, "")).toContain("the-end")
+        }
+    })
+
+    test("run --plain asks with the directory in the same question", () => {
+        expect(plainQuestion(away)).toBe(
+            `  ${PUSH.reason}\n  Allow exec in /srv/other: git push origin main? [y/N] `,
+        )
+        expect(plainQuestion(PUSH)).toBe(
+            `  ${PUSH.reason}\n  Allow exec: git push origin main? [y/N] `,
+        )
     })
 
     test("a command too long to show says how much is hidden", () => {
@@ -195,6 +227,16 @@ describe("the card in the chat (Phase 43)", () => {
         await app.settle(SETTLE_MS)
         expect(app.frame().text).not.toContain("Run this command?")
         expect(attention.at(-1)).toBe("\u001b[23;0t")
+        app.unmount()
+    })
+
+    test("the directory in the event is on the card", async () => {
+        const { app, ask } = chat()
+        await app.settle(SETTLE_MS)
+        ask("ap_1", "touch notes.md", "/srv/other")
+        await app.settle(SETTLE_MS)
+        expect(app.frame().text).toContain("in /srv/other")
+        expect(app.frame().lines.length).toBeLessThanOrEqual(30)
         app.unmount()
     })
 

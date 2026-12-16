@@ -39,6 +39,12 @@ export function ApprovalCard({ view, state, columns, waiting }: ApprovalCardProp
                         {line}
                     </Text>
                 ))}
+                {layout.where.map((line, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: wrapped rows have no identity but position
+                    <Text key={`w${index}`} color={THEME.info} wrap="truncate">
+                        {`  ${line}`}
+                    </Text>
+                ))}
                 {layout.command.map((line, index) => (
                     // biome-ignore lint/suspicious/noArrayIndexKey: wrapped rows have no identity but position
                     <Text key={`c${index}`} color={THEME.emphasis} wrap="truncate">

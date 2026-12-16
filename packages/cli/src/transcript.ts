@@ -297,14 +297,21 @@ function reduceEvent(state: TranscriptState, event: AnyEvent): TranscriptState {
     // Before the subagent branch, which drops what it does not draw: a child turn's question is still a
     // question this person has to answer, and dropping it left the turn waiting on nobody.
     if (event.type === "approval.requested") {
-        const { approvalId, slug, match, mutating, reason } = event.data
+        const { approvalId, slug, match, workdir, mutating, reason } = event.data
         const queued = state.approvals ?? []
         if (queued.some((view) => view.approvalId === approvalId)) return state
         return {
             ...state,
             approvals: [
                 ...queued,
-                { approvalId, slug, mutating, reason, ...(match === undefined ? {} : { match }) },
+                {
+                    approvalId,
+                    slug,
+                    mutating,
+                    reason,
+                    ...(match === undefined ? {} : { match }),
+                    ...(workdir === undefined ? {} : { workdir }),
+                },
             ],
         }
     }

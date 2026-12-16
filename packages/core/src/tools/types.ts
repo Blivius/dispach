@@ -351,6 +351,19 @@ export interface Tool {
      * about the artifact, not about the tool. It can only lower trust; `untrusted` on the spec wins.
      */
     readonly trustOf?: (args: Readonly<Record<string, unknown>>) => Trust
+    /**
+     * The absolute directory this call would act in, when that is not where the tool acts by default;
+     * `undefined` at home. Shown beside `match` on an approval and used for nothing else: no rule
+     * matches it. Asked before the call runs and only when a person is about to be, so it must be
+     * quick, change nothing and not throw.
+     *
+     * A function rather than an argument's name, as `policyArg` is, because the argument is often not
+     * the answer: `exec` starts where the session's last command ended, with no `workdir` in the call.
+     */
+    readonly workdirOf?: (
+        args: Readonly<Record<string, unknown>>,
+        context: ToolContext,
+    ) => string | undefined
 }
 
 /**
