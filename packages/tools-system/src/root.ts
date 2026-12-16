@@ -36,11 +36,11 @@
  * not read outside one directory would be answering a different question than the one anyone asked.
  */
 
-import { existsSync, realpathSync } from "node:fs"
+import { existsSync, readlinkSync } from "node:fs"
 import { homedir } from "node:os"
-import { isAbsolute, relative, resolve, sep } from "node:path"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { JsonSchemaNode, ToolSpec } from "@dispach/core"
-import { fileReadOutsideRoot } from "./errors.ts"
+import { fileLinkUnresolved, fileReadOutsideRoot } from "./errors.ts"
 
 /**
  * Expand a leading `~` before anything compares the path to a root.
@@ -70,6 +70,12 @@ export interface Roots {
      * are out of reach too. `exec` is not bound by it, which its description says.
      */
     readonly confineReads: boolean
+    /**
+     * Where `primary` and `extra` really are, links followed, and what a path is compared with. Fixed
+     * when the roots are resolved: a shell confined to the agent's directory can replace `workspace/`
+     * with a link, and following that one later would make its target a root.
+     */
+    readonly real: readonly string[]
 }
 
 /**
@@ -86,19 +92,63 @@ export function resolveRoots(
 ): Roots {
     const base = resolve(agentDir)
     const workspace = resolve(base, WORKSPACE_DIR)
-    return {
-        primary: existsSync(workspace) ? workspace : base,
-        extra: writeRoots.map((entry) =>
-            isAbsolute(entry) ? resolve(entry) : resolve(base, entry),
-        ),
-        confineReads,
-    }
+    const primary = existsSync(workspace) ? workspace : base
+    const extra = writeRoots.map((entry) =>
+        isAbsolute(entry) ? resolve(entry) : resolve(base, entry),
+    )
+    return { primary, extra, confineReads, real: [primary, ...extra].map(real) }
 }
 
-/** A path with its symlinks followed, or as given when it does not exist yet. */
-function real(path: string): string {
+/** Links followed before giving up, as on Linux: past it the kernel refuses the path as well. */
+const MAX_LINKS = 40
+
+/**
+ * An absolute path with its symlinks followed, the part that does not exist yet kept as written.
+ *
+ * Not `realpath`, which fails on a path that is about to be created, and that is the one a write has to
+ * check. One name at a time, as the kernel does it, because a dangling link is also followed: writing
+ * through it creates its target. And `..` inside a link means the parent of where the link leads, so it
+ * cannot be collapsed as text.
+ *
+ * Throws when it cannot tell. The kernel walks the short path as written and may still arrive where this
+ * could not follow, so a guess would be a check on a different file than the one opened. The two ways
+ * there need no luck: links whose targets add up to more than the system's path limit, and a target
+ * that is not valid UTF-8, which is changed on its way into a string.
+ */
+export function leadsTo(path: string): string {
+    const rest = path.split(sep)
+    let at: string = sep
+    let links = 0
+    while (rest.length > 0) {
+        const next = join(at, rest.shift() ?? "")
+        let target: string
+        try {
+            target = readlinkSync(next)
+        } catch (cause) {
+            const code = (cause as NodeJS.ErrnoException).code ?? String(cause)
+            // Not a link (EINVAL), or not there yet. Any other answer leaves it unknown.
+            if (code !== "EINVAL" && code !== "ENOENT" && code !== "ENOTDIR") {
+                throw fileLinkUnresolved(path, code)
+            }
+            at = next
+            continue
+        }
+        if (target.includes("\ufffd")) throw fileLinkUnresolved(path, "a link is not valid UTF-8")
+        links += 1
+        if (links > MAX_LINKS) throw fileLinkUnresolved(path, "too many links")
+        if (isAbsolute(target)) at = sep
+        rest.unshift(...target.split(sep))
+    }
+    return at
+}
+
+/**
+ * `leadsTo`, or the path as written when that cannot be followed. Only for a path nobody has to be
+ * stopped at: one a person configured, or one that is shown. A check on the model's path uses `leadsTo`.
+ */
+export function real(path: string): string {
     try {
-        return realpathSync(path)
+        return leadsTo(path)
     } catch {
         return path
     }
@@ -110,9 +160,7 @@ function real(path: string): string {
  * `/var` → `/private/var` would otherwise refuse every path under a temp root.
  */
 export function assertReadable(absolute: string, roots: Roots): void {
-    if (!roots.confineReads) return
-    const target = real(absolute)
-    if (writable(roots).some((root) => within(target, real(root)))) return
+    if (!roots.confineReads || isWritable(absolute, roots)) return
     throw fileReadOutsideRoot(absolute, writable(roots))
 }
 
@@ -128,9 +176,10 @@ export function writable(roots: Roots): readonly string[] {
     return [roots.primary, ...roots.extra]
 }
 
-/** True when this path may be written. */
+/** True when what this path leads to, links followed, is inside a writable root. */
 export function isWritable(absolute: string, roots: Roots): boolean {
-    return writable(roots).some((root) => within(absolute, root))
+    const target = leadsTo(absolute)
+    return roots.real.some((root) => within(target, root))
 }
 
 /**

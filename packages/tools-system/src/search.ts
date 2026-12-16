@@ -30,7 +30,7 @@ import { grepPatternInvalid } from "./errors.ts"
 import { resolvePath } from "./files.ts"
 import { SYSTEM_PROVIDER_ID } from "./paths.ts"
 import { secretReason } from "./protect.ts"
-import { assertReadable, locate, type Roots } from "./root.ts"
+import { assertReadable, leadsTo, locate, type Roots } from "./root.ts"
 import type { ShellSessions } from "./session.ts"
 import { globToRegExp, walk } from "./walk.ts"
 
@@ -124,8 +124,8 @@ function rootFor(
 ): string {
     const given = typeof args.path === "string" && args.path.trim() !== "" ? args.path : "."
     const root = resolvePath(given, options.sessions, key, options.roots.primary)
-    // ponytail: the starting directory is checked, not each file a walk reaches through a symlink
-    // inside it; check per file if a workspace is ever expected to hold links out.
+    // The starting directory is enough: the walk skips every link it meets, to a file or a directory,
+    // so nothing it returns is outside where it started.
     assertReadable(root, options.roots)
     return root
 }
@@ -180,6 +180,8 @@ export function grepHandler(options: SearchOptions): ToolHandler {
             ...(fileGlob === undefined ? {} : { accept: (rel) => fileGlob.test(rel) }),
         })
 
+        // The start may itself be a link, and the walk's names below it do not say to where.
+        const start = leadsTo(root)
         const hits: string[] = []
         let scanned = 0
         let capped = false
@@ -190,8 +192,10 @@ export function grepHandler(options: SearchOptions): ToolHandler {
                 break
             }
             // Never searched, so a match cannot quote a secret line (`grep KEY` over a workspace with
-            // a `.env` in it).
-            if (secretReason(`${root}/${relative}`) !== undefined) continue
+            // a `.env` in it), under either name the start has.
+            const secret =
+                secretReason(`${start}/${relative}`) ?? secretReason(`${root}/${relative}`)
+            if (secret !== undefined) continue
             let text: string
             try {
                 const bytes = await readFile(`${root}/${relative}`)

@@ -44,7 +44,7 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   `root.ts` is an allow root — it anticipates nothing, because everything outside is refused and the
   exceptions are `tools.providerConfig.writeRoots`, which only a manifest edit can add. Deny lists
   fail open on the unknown case; roots fail closed. `protect` still wins *inside* the root. And
-  **resolve the path before comparing it to a root**, or `<root>/../../etc/passwd` passes.
+  **resolve the path, and follow its links with `leadsTo`, before comparing it to a root**, or `<root>/../../etc/passwd` passes.
 - **The write root does not bind `exec`, and "confined" is only true without a shell.** Verified live:
   a `--system full` agent had `file_write` refused outside the root and then did it with `echo … >`.
   All the root can decide is where a shell *starts*. That is why `init` has a `write` level between

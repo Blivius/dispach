@@ -32,8 +32,8 @@
  * one and reporting success.
  */
 
-import { appendFile, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises"
-import { dirname, isAbsolute, resolve } from "node:path"
+import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises"
+import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { stripControl, type Tool, type ToolHandler } from "@dispach/core"
 import {
     fileEditAmbiguous,
@@ -47,8 +47,19 @@ import {
     fileTooLarge,
 } from "./errors.ts"
 import { SYSTEM_PROVIDER_ID } from "./paths.ts"
-import { protectedReason, secretReason } from "./protect.ts"
-import { assertReadable, expandTilde, isWritable, locate, type Roots, writable } from "./root.ts"
+import { credentialReason, PROTECTED_NAMES, protectedReason, secretReason } from "./protect.ts"
+import {
+    assertReadable,
+    expandTilde,
+    isWritable,
+    leadsTo,
+    locate,
+    type Roots,
+    real,
+    WORKSPACE_DIR,
+    within,
+    writable,
+} from "./root.ts"
 import type { ShellSessions } from "./session.ts"
 
 /**
@@ -216,16 +227,63 @@ export function resolvePath(
  * The root is checked first because it is the cheaper and broader question — "may this agent change
  * anything here at all" — and the protected set second, because a protected file *inside* the root is
  * still protected. Both refusals name what would change the answer, except the one that nothing does.
+ *
+ * Both look at where the path leads, not only at how it is written: a link in the workspace would
+ * otherwise carry a write out of the roots, or onto the `.env` beside it.
+ *
+ * What remains: the check and the write are two steps, so a link put in place between them is followed. A
+ * command left running in the background can win that race, a confined one included. And a hard link has
+ * no target to see.
  */
 function assertWritable(path: string, options: FileOptions): void {
-    if (!isWritable(path, options.roots)) {
-        throw fileOutsideRoot(path, writable(options.roots))
+    const target = leadsTo(path)
+    const shown = target === path ? path : `${path} (which leads to ${target})`
+    if (!isWritable(target, options.roots)) {
+        throw fileOutsideRoot(shown, writable(options.roots))
     }
-    const refusal = protectedReason(path, {
-        agentDir: options.agentDir,
-        ...(options.protect === undefined ? {} : { extra: options.protect }),
+    const agentDir = resolve(options.agentDir)
+    const refusal =
+        credentialReason(target) ??
+        [path, ...knownNames(target, agentDir, options)]
+            .map((name) =>
+                protectedReason(name, {
+                    agentDir,
+                    ...(options.protect === undefined ? {} : { extra: options.protect }),
+                }),
+            )
+            .find((reason) => reason !== undefined)
+    if (refusal !== undefined) throw fileProtected(shown, refusal)
+}
+
+/**
+ * What a real path is called in the terms the protected set is written in: under the agent's directory
+ * and each root as configured, any of which may be behind a link.
+ *
+ * Not the real path itself, which a person never wrote: `protect: [volume]` would refuse everything in
+ * a workspace that happens to live on `/mnt/volume`. A protected file that is itself a link is the other
+ * direction, so each one is followed and stands for what it leads to.
+ */
+function knownNames(target: string, agentDir: string, options: FileOptions): string[] {
+    const { roots, protect = [] } = options
+    const names: string[] = []
+    const add = (dir: string, base: string) => {
+        if (within(target, base)) names.push(join(dir, relative(base, target)))
+    }
+    writable(roots).forEach((dir, i) => {
+        add(dir, roots.real[i] ?? dir)
     })
-    if (refusal !== undefined) throw fileProtected(path, refusal)
+    // A workspace linked to `.data` beside it is the workspace, not the runtime state a dot means there.
+    const home = real(agentDir)
+    const workspace = roots.real[0] ?? roots.primary
+    if (!(within(workspace, home) && within(target, workspace))) add(agentDir, home)
+
+    const files = [agentDir, join(agentDir, WORKSPACE_DIR)].flatMap((dir) =>
+        PROTECTED_NAMES.map((name) => join(dir, name)),
+    )
+    for (const file of [...files, ...protect.filter(isAbsolute)]) {
+        if (within(target, real(file))) names.push(file)
+    }
+    return names
 }
 
 function numberArg(value: unknown): number | undefined {
@@ -242,8 +300,8 @@ export function fileReadHandler(options: FileOptions): ToolHandler {
         )
 
         assertReadable(path, options.roots)
-        // The real path: a symlink named `notes.txt` that points at `.env` is still `.env`.
-        const secret = secretReason(await realpath(path).catch(() => path)) ?? secretReason(path)
+        // Where it leads as well: a symlink named `notes.txt` that points at `.env` is still `.env`.
+        const secret = secretReason(path) ?? secretReason(leadsTo(path))
         if (secret !== undefined) throw fileSecret(path, secret)
 
         let size: number
