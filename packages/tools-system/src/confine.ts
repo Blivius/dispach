@@ -32,12 +32,13 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { statSync } from "node:fs"
-import { mkdir, writeFile } from "node:fs/promises"
+import { writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import { BRAND } from "@dispach/core"
 import { spillDir } from "./paths.ts"
+import { makeOutputDir } from "./root.ts"
 
 /** What a confined command may read on Linux besides its own roots: the system's programs and libraries. */
 const SYSTEM_READ = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys"]
@@ -120,7 +121,7 @@ export const LIMIT_KEYS = [
     "fileSizeMb",
 ] as const
 
-/** The agent's private temp: `TMPDIR`, `HOME` and the command's own status files live here. */
+/** The agent's private temp: `TMPDIR` and `HOME`. The command's, so nothing the runtime opens is here. */
 export function confinedTemp(agentDir: string): string {
     return join(agentDir, ".tmp")
 }
@@ -176,6 +177,10 @@ function lookFor(env: NodeJS.ProcessEnv): { path?: string; why: string } {
  * system's folders and the agent's roots; macOS keeps its tools all over the disk, so there the home
  * folder and the folder of agents are closed instead, the agent's own roots excepted. `.git/config`
  * stays writable, as under the launcher; sandhold still keeps `.git/hooks` and the shell's startup files.
+ *
+ * The runtime's output folders are closed, the agent's own excepted for reading: macOS reads the temp
+ * directory by default, and an operator's writeRoots may cover it. Landlock only adds, so under the
+ * Python launcher such a writeRoot does open them to a command.
  */
 export function sandholdSettings(
     confinement: Confinement,
@@ -187,9 +192,13 @@ export function sandholdSettings(
     const own = confinement.writable.includes(confinement.agentDir) ? [] : [confinement.agentDir]
     const network = confinement.network
     return {
-        denyRead: platform === "linux" ? ["/"] : [home, dirname(confinement.agentDir), ...own],
+        denyRead:
+            platform === "linux"
+                ? ["/"]
+                : [home, dirname(confinement.agentDir), spillDir(), ...own],
         read: platform === "linux" ? [...SYSTEM_READ, ...readable] : readable,
         write: confinement.writable,
+        denyWrite: [spillDir()],
         allowGitConfig: true,
         network:
             network === undefined
@@ -215,7 +224,7 @@ export async function confinedCommand(
         const settings = JSON.stringify(sandholdSettings(confinement))
         const name = createHash("sha256").update(settings).digest("hex").slice(0, 16)
         const path = join(spillDir(), `sandhold-${name}.json`)
-        await mkdir(spillDir(), { recursive: true })
+        await makeOutputDir()
         await writeFile(path, settings, { mode: 0o600 })
         return { file: sandhold, args: ["--settings", path, "--", file, ...args] }
     }

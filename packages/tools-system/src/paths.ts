@@ -20,7 +20,9 @@ export const SYSTEM_PROVIDER_ID = "system"
  * Kept between runs on purpose: a spilled output file is handed to the model as a path, and deleting
  * it at the end of the turn would break the one thing spilling exists to make possible. The operating
  * system reclaims this directory on its own schedule, which is what it is for.
+ *
+ * One per user: on Linux everyone shares `/tmp`, and a folder another user made is not ours to write.
  */
 export function spillDir(): string {
-    return join(tmpdir(), `${BRAND.slug}-${SYSTEM_PROVIDER_ID}`)
+    return join(tmpdir(), `${BRAND.slug}-${SYSTEM_PROVIDER_ID}-${process.geteuid?.() ?? 0}`)
 }

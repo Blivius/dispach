@@ -19,14 +19,14 @@
  */
 
 import { statSync } from "node:fs"
-import { mkdir, rm } from "node:fs/promises"
+import { rm } from "node:fs/promises"
 import { delimiter, join } from "node:path"
 import type { ScriptRunner, ScriptRunRequest, ScriptRunResult } from "@dispach/core"
-import { type Confinement, confinedTemp, confineUnsupported } from "./confine.ts"
+import { type Confinement, confineUnsupported } from "./confine.ts"
 import { childEnv, type EnvPolicy } from "./env.ts"
 import { execConfineUnavailable } from "./errors.ts"
 import { readOutput } from "./output.ts"
-import { spillDir } from "./paths.ts"
+import { makeOutputDir, outputDir } from "./root.ts"
 import { runCommand } from "./run.ts"
 
 export interface SystemScriptRunnerOptions {
@@ -84,14 +84,11 @@ export class SystemScriptRunner implements ScriptRunner {
             const why = confineUnsupported(confine)
             if (why !== undefined) throw execConfineUnavailable(why)
         }
-        const dir =
-            confine === undefined ? spillDir() : join(confinedTemp(confine.agentDir), "spill")
-        await mkdir(dir, { recursive: true })
+        const dir = await makeOutputDir(confine && outputDir(confine.agentDir))
         // Named from the command rather than a clock or a counter, both of which make a test
         // non-deterministic — the same trick `exec` uses for the same reason.
         const stamp = fingerprint([request.command, ...request.args].join(" "))
         const outPath = join(dir, `skill-${stamp}.out`)
-        const statusPath = join(dir, `skill-${stamp}.status`)
 
         const line = [request.command, ...request.args].map(quote).join(" ")
         const run = await runCommand({
@@ -103,12 +100,10 @@ export class SystemScriptRunner implements ScriptRunner {
             background: false,
             signal: request.signal,
             outPath,
-            statusPath,
             ...(confine === undefined ? {} : { confine }),
         })
 
         const observation = await readOutput(outPath)
-        await rm(statusPath, { force: true })
         // Kept when it spilled or when the child is still writing to it — in both cases the path is the
         // only way back to the output, and deleting it is the one thing that cannot be undone.
         if (!observation.spilled && run.ending !== "backgrounded") {

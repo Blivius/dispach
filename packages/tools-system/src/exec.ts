@@ -27,14 +27,14 @@
  * rather than the first — and a small model reaches for whatever the catalogue makes easiest.
  */
 
-import { mkdir, realpath, rm, stat } from "node:fs/promises"
-import { dirname, isAbsolute, join, resolve } from "node:path"
+import { realpath, rm, stat } from "node:fs/promises"
+import { isAbsolute, join, resolve } from "node:path"
 import type { Tool, ToolContext, ToolHandler, ToolProviderContext } from "@dispach/core"
-import { type Confinement, confinedTemp, confineUnsupported } from "./confine.ts"
+import { type Confinement, confineUnsupported } from "./confine.ts"
 import { execCommandEmpty, execConfineUnavailable, execWorkdirMissing } from "./errors.ts"
 import { humanBytes, readOutput, stripLeadingEcho } from "./output.ts"
-import { SYSTEM_PROVIDER_ID, spillDir } from "./paths.ts"
-import { locate, type Roots, real } from "./root.ts"
+import { SYSTEM_PROVIDER_ID } from "./paths.ts"
+import { locate, makeOutputDir, type Roots, real } from "./root.ts"
 import { runCommand } from "./run.ts"
 import type { ShellSessions } from "./session.ts"
 
@@ -142,21 +142,6 @@ function numberArg(value: unknown): number | undefined {
     return typeof value === "number" && Number.isFinite(value) ? value : undefined
 }
 
-/** Where this call's output and status files live. Unique per call, so nothing collides. */
-function paths(
-    context: ToolContext,
-    callSalt: string,
-    confine?: Confinement,
-): { out: string; status: string } {
-    // A confined command writes its own status file, and the shared spill directory would hand it
-    // every other agent's command output, so it gets its own.
-    const dir = confine === undefined ? spillDir() : join(confinedTemp(confine.agentDir), "spill")
-    return {
-        out: resolve(dir, `${context.turnId}-${callSalt}.log`),
-        status: resolve(dir, `${context.turnId}-${callSalt}.status`),
-    }
-}
-
 /** Where a call would start: its own `workdir`, else where this session's last command ended. */
 function startDir(
     args: Readonly<Record<string, unknown>>,
@@ -207,8 +192,11 @@ export function execHandler(options: ExecOptions): ToolHandler {
         const clamped =
             requested !== undefined && requested !== DEFAULT_TIMEOUT_MS && timeoutMs < requested
         const background = args.background === true
-        const files = paths(context, hashCall(command, context.turnId), options.confine)
-        await mkdir(dirname(files.out), { recursive: true })
+        // Named per call, so nothing collides.
+        const outPath = join(
+            await makeOutputDir(options.roots.output),
+            `${context.turnId}-${hashCall(command, context.turnId)}.log`,
+        )
 
         const run = await runCommand({
             command,
@@ -218,8 +206,7 @@ export function execHandler(options: ExecOptions): ToolHandler {
             pty: args.pty === true,
             background,
             signal: context.signal,
-            outPath: files.out,
-            statusPath: files.status,
+            outPath,
             ...(options.confine === undefined ? {} : { confine: options.confine }),
         })
 
@@ -229,15 +216,14 @@ export function execHandler(options: ExecOptions): ToolHandler {
             options.sessions.remember(context.sessionKey, run.cwdAfter)
         }
 
-        const read = await readOutput(files.out)
+        const read = await readOutput(outPath)
         const observation =
             args.pty === true ? { ...read, head: stripLeadingEcho(read.head) } : read
 
-        // The status file has served its purpose either way. The output file is kept only when the
-        // model was told where to find it — otherwise it is a temp file nobody will ever open.
-        await rm(files.status, { force: true })
+        // Kept only when the model was told where to find it — otherwise it is a temp file nobody will
+        // ever open.
         if (!observation.spilled && run.ending !== "backgrounded") {
-            await rm(files.out, { force: true })
+            await rm(outPath, { force: true })
         }
 
         return render({
@@ -247,7 +233,7 @@ export function execHandler(options: ExecOptions): ToolHandler {
             observation,
             clamped,
             timeoutMs,
-            path: files.out,
+            path: outPath,
             confined: options.confine !== undefined,
         })
     }
@@ -321,6 +307,11 @@ export function render(input: RenderInput): string {
         if (/^sandhold: the command (passed|wrote a file past)/m.test(said)) {
             notes.push(
                 "A resource limit stopped it (tools.providers.system.limits), which a person sets. Do less at once, or ask them for more.",
+            )
+        }
+        if (/^sandhold: .* is denied inside a write root/m.test(said)) {
+            notes.push(
+                "Nothing ran. tools.providers.system.writeRoots covers the folder the runtime keeps command output in, and this system cannot keep it closed. A person narrows writeRoots, or starts the runtime with TMPDIR outside them; you cannot.",
             )
         }
     }

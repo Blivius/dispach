@@ -6,9 +6,18 @@
  */
 
 import { afterEach, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    realpathSync,
+    statSync,
+    writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import {
     type PluginContext,
     type ScriptRunner,
@@ -23,8 +32,10 @@ import {
     sandholdSettings,
 } from "../src/confine.ts"
 import plugin from "../src/index.ts"
+import { spillDir } from "../src/paths.ts"
 import { confinementFor } from "../src/provider.ts"
-import { resolveRoots } from "../src/root.ts"
+import { outputDir, resolveRoots } from "../src/root.ts"
+import { reapBackgrounded } from "../src/run.ts"
 
 /** Two agents side by side, as in one silo, and the runtime's secret in the environment. */
 async function silo(config: Record<string, unknown>) {
@@ -50,14 +61,16 @@ async function silo(config: Record<string, unknown>) {
         },
     } as unknown as PluginContext)
     const provider = await factory?.({ dir, env, config, agentId: "a" })
-    const [exec] = (await provider?.resolve(["exec"])) ?? []
-    const run = async (command: string) => {
+    const tool = async (slug: string, args: Record<string, unknown>) => {
+        const [found] = (await provider?.resolve([slug])) ?? []
         try {
-            return String(await exec?.handler({ command }, toolContext({ agentId: "a", dir })))
+            return String(await found?.handler(args, toolContext({ agentId: "a", dir })))
         } catch (error) {
             return `THREW ${(error as { code?: string }).code}`
         }
     }
+    const run = (command: string, extra: Record<string, unknown> = {}) =>
+        tool("exec", { command, ...extra })
     const script = async (command: string) => {
         try {
             return (
@@ -75,13 +88,21 @@ async function silo(config: Record<string, unknown>) {
             return `THREW ${(error as { code?: string }).code}`
         }
     }
-    return { root, dir, other, run, script }
+    return { root, dir, other, run, script, tool }
 }
 
+/** Past the inline cap, so the runtime keeps the file and names it. */
+const LONG = "i=0; while [ $i -lt 900 ]; do echo 0123456789; i=$((i+1)); done; echo LAST"
+const REFUSED = /Permission denied|Operation not permitted/
+const pathIn = (text: string) => /(\/\S+\.(?:log|out))/.exec(text)?.[1] ?? "no path"
+
 const home = process.env.HOME
+const temp = process.env.TMPDIR
 const named = process.env.DISPACH_SANDHOLD
 afterEach(() => {
     process.env.HOME = home
+    if (temp === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = temp
     if (named === undefined) delete process.env.DISPACH_SANDHOLD
     else process.env.DISPACH_SANDHOLD = named
     resetConfineSupport()
@@ -103,7 +124,7 @@ test("confine: workspace grants the workspace, the temp and the writeRoots, and 
         join(real, ".tmp"),
         "/data/shared",
     ])
-    expect(c.readable?.map(at)).toEqual([join(real, "skills")])
+    expect(c.readable?.map(at)).toEqual([join(real, "skills"), outputDir(dir)])
     // The temp exists before the ruleset is made: Landlock can only allow a path that is there.
     expect(existsSync(join(dir, ".tmp"))).toBe(true)
     expect(confinementFor(dir, resolveRoots(dir, [], true)).writable).toEqual([resolve(dir)])
@@ -186,22 +207,27 @@ test("sandhold reads on Linux what the launcher lets it read, and on macOS loses
     const real = resolve(dir)
     expect(sandholdSettings(agent, "linux", "/home/u")).toEqual({
         denyRead: ["/"],
-        read: ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys"],
+        read: [
+            ...["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys"],
+            outputDir(dir),
+        ],
         write: [real],
+        // Deeper than a writeRoot that covers the temp directory, so it wins there.
+        denyWrite: [spillDir()],
         allowGitConfig: true,
         network: "any",
     })
     // The agent's own folder is a write root, so it is not denied as well: a tie would go to the deny.
-    expect(sandholdSettings(agent, "darwin", "/Users/u").denyRead).toEqual([
-        "/Users/u",
-        resolve(dir, ".."),
-    ])
+    const own = sandholdSettings(agent, "darwin", "/Users/u")
+    // macOS reads the temp directory by default, where every agent's command output is kept.
+    expect(own.denyRead).toEqual(["/Users/u", resolve(dir, ".."), spillDir()])
+    expect(own.read).toEqual([outputDir(dir)])
     const workspace = confinementFor(dir, resolveRoots(dir, [], true), "workspace", "none", {
         wallSeconds: 60,
     })
     const mac = sandholdSettings(workspace, "darwin", "/Users/u")
-    expect(mac.denyRead).toEqual(["/Users/u", resolve(dir, ".."), real])
-    expect(mac.read).toEqual([join(real, "skills")])
+    expect(mac.denyRead).toEqual(["/Users/u", resolve(dir, ".."), spillDir(), real])
+    expect(mac.read).toEqual([join(real, "skills"), outputDir(dir)])
     expect(mac.network).toBe("none")
     expect(mac.limits).toEqual({ wallSeconds: 60 })
     const listed = confinementFor(dir, resolveRoots(dir, [], true), "agent", {
@@ -288,5 +314,137 @@ test.if(sandhold)(
         const stopped = await run("sleep 5")
         expect(stopped).toContain("its time limit of 1 s")
         expect(stopped).toContain("tools.providers.system.limits")
+    },
+)
+
+for (const confine of ["agent", "workspace"] as const) {
+    test.if(confineUnsupported() === undefined)(
+        `confine: ${confine}: a command's output is kept where no confined command can put a link`,
+        async () => {
+            const { dir, other, run, script } = await silo({ confine })
+            // The runtime used to open its files in here, through whatever the last command left.
+            await run(`rm -rf $TMPDIR/spill; ln -s ${other} $TMPDIR/spill`)
+            const outputs = [await run(LONG), await script(LONG)]
+            expect(readdirSync(other)).toEqual(["workspace"])
+            for (const said of outputs) {
+                const path = pathIn(said)
+                expect(dirname(path)).toBe(outputDir(dir))
+                expect(existsSync(path)).toBe(true)
+                for (const change of [
+                    `echo x >> ${path}`,
+                    `rm ${path}`,
+                    `mv ${dirname(path)} ${dir}`,
+                ])
+                    expect(await run(change)).toMatch(REFUSED)
+            }
+            expect(statSync(outputDir(dir)).mode & 0o777).toBe(0o700)
+        },
+    )
+
+    test.if(confineUnsupported() === undefined)(
+        `confine: ${confine}: a link in place of the status file does not show another file`,
+        async () => {
+            const { root, dir, run } = await silo({ confine })
+            // The status was read back by path, so a link there showed line 2 of any file.
+            writeFileSync(join(root, "secret"), "0\nline-two")
+            const leak = `echo ran; for f in $TMPDIR/spill/*.log ${outputDir(dir)}/*.log; do
+ln -s ${join(root, "secret")} "\${f%.log}.status" 2>/dev/null; done; exec true`
+            const said = await run(leak)
+            expect(said).toContain("ran")
+            expect(said).not.toContain("line-two")
+        },
+    )
+
+    test.if(confineUnsupported() === undefined)(
+        `confine: ${confine}: an agent reads its own command output back and no other agent's`,
+        async () => {
+            const { dir, run, script, tool } = await silo({ confine })
+            const path = pathIn(await run(LONG))
+            const skill = pathIn(await script(LONG))
+            const stranger = await silo({ confine })
+            for (const at of [path, skill]) {
+                for (const reader of [run, script]) {
+                    // The end only: macOS's shell first says it cannot read the directory it starts in.
+                    expect((await reader(`tail -n 1 ${at}`)).trimEnd()).toMatch(/(?:^|\n)LAST$/)
+                }
+                expect(await tool("file_read", { path: at, offset: 901 })).toContain("LAST")
+                expect(await tool("grep", { pattern: "LAST", path: dirname(at) })).toContain("LAST")
+                expect(await tool("glob", { pattern: "*", path: dirname(at) })).toContain(
+                    basename(at),
+                )
+                for (const reader of [stranger.run, stranger.script]) {
+                    expect(await reader(`cat ${at}`)).toMatch(REFUSED)
+                    expect(await reader(`ls ${spillDir()}`)).toMatch(REFUSED)
+                }
+                expect(await stranger.tool("file_read", { path: at })).toContain("outside_root")
+                for (const slug of ["grep", "glob"]) {
+                    for (const at of [outputDir(dir), spillDir()]) {
+                        expect(await stranger.tool(slug, { pattern: "L", path: at })).toContain(
+                            "outside_root",
+                        )
+                    }
+                }
+            }
+
+            const started = await run("echo early; sleep 1; echo late; sleep 20", {
+                background: true,
+            })
+            try {
+                expect(started).toContain("Still running")
+                const wait = `for i in 1 2 3 4 5 6 7 8 9; do grep late ${pathIn(started)} && break; sleep 0.5; done`
+                expect(await run(wait)).toBe("late")
+            } finally {
+                reapBackgrounded()
+            }
+        },
+    )
+
+    test.if(confineUnsupported() === undefined)(
+        `confine: ${confine}: the exit code and the directory come back, with and without a terminal`,
+        async () => {
+            const { dir, run, script } = await silo({ confine })
+            const sub = join(realpathSync(dir), "workspace", "sub")
+            mkdirSync(sub)
+            // Seatbelt allows a command no terminal of its own, so under sandhold macOS has only the first.
+            for (const pty of process.platform === "darwin" ? [false] : [false, true]) {
+                const out = await run(`cd ${sub}; test -t 1 && echo tty; cat; (exit 7) # ends`, {
+                    pty,
+                    workdir: dir,
+                })
+                expect(out).toContain("exit code 7")
+                expect(out).toContain(`The working directory is now ${sub}`)
+                expect(out.includes("tty")).toBe(pty)
+                expect(await run("pwd")).toBe(sub)
+            }
+            expect(await script("cat; echo done; exit 3")).toMatch(/(?:^|\n)done\n$/)
+        },
+    )
+}
+
+test("with confineReads alone, file_read opens the output path exec names", async () => {
+    const { run, tool } = await silo({ confineReads: true })
+    const path = pathIn(await run(LONG))
+    expect(await tool("file_read", { path, offset: 901 })).toContain("LAST")
+    const stranger = await silo({ confineReads: true })
+    expect(await stranger.tool("file_read", { path })).toContain("outside_root")
+})
+
+test.if(sandhold)(
+    "a writeRoot that covers the temp directory does not open the runtime's output folders",
+    async () => {
+        // A temp directory of its own: sandhold looks through a whole write root before it starts.
+        const temp = mkdtempSync(join(tmpdir(), "confine-temp-"))
+        process.env.TMPDIR = temp
+        const { dir, other, run } = await silo({ confine: "agent", writeRoots: [temp] })
+        expect(dirname(spillDir())).toBe(temp)
+        const own = outputDir(dir)
+        const said = await run(
+            `rmdir ${own}; mv ${own} ${dir}/moved; ln -s ${other} ${own}; echo x`,
+        )
+        // Held by a mount where the system has user namespaces, else sandhold runs nothing at all.
+        expect(said).toMatch(
+            /Nothing ran\. tools\.providers\.system\.writeRoots|denied|not permitted|Read-only/,
+        )
+        expect(lstatSync(own).isDirectory()).toBe(true)
     },
 )

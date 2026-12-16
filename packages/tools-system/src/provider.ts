@@ -45,7 +45,7 @@ import { childEnv, type EnvPolicy, envPolicy } from "./env.ts"
 import { execTool } from "./exec.ts"
 import { fileTools } from "./files.ts"
 import { SYSTEM_PROVIDER_ID } from "./paths.ts"
-import { type Roots, resolveRoots } from "./root.ts"
+import { outputDir, type Roots, resolveRoots } from "./root.ts"
 import { reapBackgrounded } from "./run.ts"
 import { searchTools } from "./search.ts"
 import { ShellSessions } from "./session.ts"
@@ -220,6 +220,7 @@ const CONFIG_KEYS = [
  * Everything a confined command may change. `agent`: the agent's directory and the operator's
  * writeRoots. `workspace` (0.2.7): the workspace and the agent's temp (made here, since Landlock can
  * only allow a path that exists) and the writeRoots, with the agent's skills readable for their scripts.
+ * Both may read the agent's own command output, whose path the model is given.
  */
 export function confinementFor(
     dir: string,
@@ -233,13 +234,16 @@ export function confinementFor(
         ...(network === undefined ? {} : { network }),
         ...(limits === undefined ? {} : { limits }),
     }
-    if (scope === "agent") return { agentDir, writable: [agentDir, ...roots.extra], ...held }
+    const output = outputDir(agentDir)
+    if (scope === "agent") {
+        return { agentDir, writable: [agentDir, ...roots.extra], readable: [output], ...held }
+    }
     const temp = confinedTemp(agentDir)
     mkdirSync(temp, { recursive: true })
     return {
         agentDir,
         writable: [join(agentDir, "workspace"), temp, ...roots.extra],
-        readable: [join(agentDir, "skills")],
+        readable: [join(agentDir, "skills"), output],
         ...held,
     }
 }

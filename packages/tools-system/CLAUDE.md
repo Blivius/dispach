@@ -65,5 +65,10 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
 - **sandhold's settings file must live where a confined command cannot write.** It decides the next
   command's reach, so one written into the agent's `.tmp` (a write root) could be rewritten by the
   command it confines and widen every later one. It goes in the runtime's spill directory, named by its
-  content. And read `HOME` before `homedir()`: Bun's keeps the value it started with, so a test that
+  content. The same goes for anything the runtime opens by path: command output lived in `.tmp/spill`, and a
+  command replaced the folder with a link to another agent's (21.52). And read `HOME` before `homedir()`: Bun's keeps the value it started with, so a test that
   moves `HOME` saw macOS's deny list built from the real one.
+- **`/bin/sh` is bash on macOS and dash in the image, so test a change to `WRAPPER` under both.** dash has no
+  two-digit descriptors and bash keeps saved ones at 10: a command's own `exec 10>file` landed on the status
+  under bash only. Use `bash --posix`, which is what `sh` is there. The sandhold half of the suite runs only
+  with `DISPACH_SANDHOLD` set or the platform package built; without either it tests the Python launcher.
