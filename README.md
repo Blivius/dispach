@@ -222,7 +222,7 @@ decisions, is in [`docs/00-DECISIONS.md`](docs/00-DECISIONS.md).
 
 | Commitment | Why |
 | --- | --- |
-| **Native where supported, NLT fallback** | `init` writes native function calling where the model supports it, and natural-language tool calling (NLT) otherwise. On the multi-turn harness benchmark native tied or beat NLT on every model; NLT fell to 50–68% on four by announcing a call and not making it ([`evals/harness`](evals/harness/)). NLT still wins single-call fixtures ([`evals/tools`](evals/tools/); [arXiv 2607.03953](https://arxiv.org/abs/2607.03953)). A manifest without `dialect` keeps NLT. |
+| **Native where supported, NLT fallback** | `init` writes native function calling where the model supports it, and natural-language tool calling (NLT) otherwise. On the multi-turn harness benchmark <!-- benchmark:dialect -->native scored at or above NLT on 19 of 26 models, clearly ahead on 5; NLT was ahead on 7, outside the 95% intervals only on Llama 4 Maverick (99 of 125 runs against 32)<!-- /benchmark --> ([`evals/harness`](evals/harness/)). Where NLT falls behind, the model typically announces a call and does not make it. NLT still wins single-call fixtures ([`evals/tools`](evals/tools/); [arXiv 2607.03953](https://arxiv.org/abs/2607.03953)). A manifest without `dialect` keeps NLT. |
 | **Dialect is config, never auto-detected** | Behaviour must not change silently when the model changes. |
 | **Tools are pinned at load, not searched at runtime** | Search-then-execute is two-hop reasoning, which is where small models fail. |
 | **Progressive 5-stage compaction** | Starts at 60% context pressure instead of one lossy summarise at 95%. Long conversations checkpoint so they stop paying for compaction on every turn, and can compact on demand. |

@@ -69,14 +69,14 @@
         },
         {
             "section": "Tool dialect (NLT vs native)",
-            "claim": "Native ties or beats NLT on every model on multi-turn tool work; NLT falls to 50–68% on Grok 4.7, Kimi K3, Gemma 4 26B-A4B and GPT-6 Luna",
-            "evidence": "`evals/harness/summary.json`, `evals/harness/runs/sweep-4f3e00a/results.json` (2026-10-23)",
+            "claim": "Native scores at or above NLT on 19 of 26 models on multi-turn tool work, clearly ahead on 5 (NLT 49% on GPT-6 Luna, 53% on Nemotron 3.5 Lightning, 57% on Kimi K3); NLT is ahead on 7, clearly only on Llama 4 Maverick (99 of 125 runs against 32)",
+            "evidence": "`evals/harness/summary.json` (sweeps `5a2dabf` and `042e8db`, 2026-11-28 and 2026-11-29); the sentence in the README and on the benchmarks page is generated from it by `scripts/bench/summary.ts`",
             "scope": "25 multi-turn tasks × 5 repeats per model, tools executed and graded by final state, pinned providers",
-            "limitation": "One benchmark; qwen3.5-9b under NLT paused at 52 of 125 runs",
+            "limitation": "One benchmark. Six of NLT's seven leads are 1–8 runs of 125, inside the 95% intervals",
             "status": "verified",
             "files": [
                 "evals/harness/summary.json",
-                "evals/harness/runs/sweep-4f3e00a/results.json"
+                "scripts/bench/summary.ts"
             ]
         },
         {

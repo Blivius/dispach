@@ -1615,9 +1615,10 @@ export interface GeneratedFile {
  */
 /**
  * The generated dialect (decision 14.125): native where the capability registry says the model calls
- * tools natively, NLT otherwise. Measured on fourteen models, native tied or beat NLT on thirteen and NLT
- * fell to 37-62% on five, by announcing a call and not making it. Written as a literal, so an existing
- * agent keeps the dialect it has and none changes when its model does.
+ * tools natively, NLT otherwise. On the harness benchmark (developer-docs/runtime/benchmarks.md) native
+ * scored at or above NLT on most models; NLT is ahead on a few, clearly only on Llama 4 Maverick. NLT's
+ * failure behind the default is a model announcing a call and not making it. Written as a literal, so
+ * an existing agent keeps the dialect it has and none changes when its model does.
  */
 function dialectLines(model: string): readonly string[] {
     return matchCapabilities(model).capabilities.nativeTools

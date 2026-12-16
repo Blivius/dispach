@@ -1,14 +1,21 @@
 import { describe, expect, test } from "bun:test"
 import { summarise } from "../../../scripts/bench/report.ts"
 import type { RunRow } from "../../../scripts/bench/run.ts"
-import { build, passK, readme, standing } from "../../../scripts/bench/summary.ts"
+import {
+    build,
+    dialectSentence,
+    dialects,
+    passK,
+    readme,
+    standing,
+} from "../../../scripts/bench/summary.ts"
 
 describe("bench summary", () => {
     const summary = build()
 
     test("the README's table is replaced between its markers and nothing else moves", () => {
         const strip =
-            "| <!-- benchmark:headline -->old<!-- /benchmark --> | <!-- benchmark:rivals -->old<!-- /benchmark --> |\n"
+            "| <!-- benchmark:headline -->old<!-- /benchmark --> | <!-- benchmark:rivals -->old<!-- /benchmark --> | <!-- benchmark:dialect -->old<!-- /benchmark --> |\n"
         const text = `${strip}intro\n<!-- benchmark:start -->\nold table\n<!-- benchmark:end -->\noutro\n`
         const out = readme(text, summary)
         expect(out).toContain("<!-- benchmark:headline -->**Ahead on ")
@@ -20,6 +27,40 @@ describe("bench summary", () => {
         expect(out).not.toContain("old table")
         // Running it twice changes nothing, which is what `--check` relies on.
         expect(readme(out, summary)).toBe(out)
+    })
+
+    test("dialects: counts every model measured both ways, a clear lead by non-overlapping intervals", () => {
+        const c = (pass: number, low: number, high: number) => ({ pass, n: 125, low, high })
+        const fixture = {
+            ...summary,
+            models: [
+                { name: "A", native: c(120, 0.9, 0.98), nlt: c(60, 0.4, 0.57) },
+                { name: "B", native: c(110, 0.81, 0.93), nlt: c(118, 0.89, 0.97) },
+                { name: "C", native: c(32, 0.19, 0.34), nlt: c(99, 0.71, 0.85) },
+                { name: "D", native: c(100, 0.73, 0.87), nlt: c(100, 0.73, 0.87) },
+                {
+                    name: "E",
+                    native: c(100, 0.73, 0.87),
+                    nlt: { ...c(52, 0.3, 0.5), paused: true },
+                },
+                { name: "F", native: c(100, 0.73, 0.87) },
+            ],
+        } as unknown as Parameters<typeof dialects>[0]
+        const d = dialects(fixture)
+        expect(d.models).toBe(4)
+        expect(d.nativeAtOrAbove).toBe(2)
+        expect(d.nativeClear).toBe(1)
+        expect(d.nltAhead.map((m) => m.name)).toEqual(["B", "C"])
+        expect(dialectSentence(fixture)).toBe(
+            "native scored at or above NLT on 2 of 4 models, clearly ahead on 1; NLT was ahead on 2, outside the 95% intervals only on C (99 of 125 runs against 32)",
+        )
+    })
+
+    test("the published dialect sentence matches the committed table", () => {
+        const d = dialects(summary)
+        expect(d.nativeAtOrAbove + d.nltAhead.length).toBe(d.models)
+        expect(d.nltAhead.length).toBeGreaterThan(0)
+        expect(dialectSentence(summary)).not.toContain("every model")
     })
 
     test("a README without the markers is refused, never appended to", () => {
