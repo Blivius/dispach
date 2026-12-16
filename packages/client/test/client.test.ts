@@ -22,7 +22,9 @@ import {
     type Provisioner,
     type SecretAdmin,
 } from "@dispach/server"
-import { createClient, DispachError, isEvent } from "../src/index.ts"
+import { missingQuestion, readConversation, stillWaiting } from "../../web/src/lib/open.ts"
+import { asOwn, emptyFor, reduce, withUser } from "../../web/src/lib/transcript.ts"
+import { createClient, DispachError, isEvent, type PendingApproval } from "../src/index.ts"
 import { turnStreamItems } from "../src/stream.ts"
 
 const MANIFEST = `apiVersion: dispach/v1
@@ -613,6 +615,8 @@ describe("approvals", () => {
             // Everything a prompt needs to be rendered without a second request.
             expect(waiting[0]?.slug).toBe("memory_write")
             expect(waiting[0]?.mutating).toBe(true)
+            expect(waiting[0]?.turnId).toBe(turn.turnId)
+            expect(waiting[0]?.sessionKey).toBe(turn.sessionKey)
             expect(waiting[0]?.reason.length).toBeGreaterThan(0)
             expect(waiting[0]?.requestedAt).toMatch(/^\d{4}-/)
 
@@ -628,6 +632,147 @@ describe("approvals", () => {
             expect(await turn.text()).toBe("I'll save that.\n\ndone")
             expect((await turn.get()).status).toBe("final")
             expect(await agent.approvals()).toEqual([])
+        } finally {
+            await runtime.stop()
+        }
+    })
+
+    test("a page that opens the conversation afterwards sees the turn, the question and the answer", async () => {
+        // What the web page does on every route into a conversation, against the real server: another
+        // client asked, and this one has only the listing to go on.
+        const approvals = createApprovalRegistry()
+        const { client, runtime } = await harness({
+            manifest: ASK_MANIFEST,
+            approvals,
+            reply: ["I'll save that.\nACTION: memory_write\ntext: a note\nEND", "All done."],
+        })
+        try {
+            const agent = client.agent("assistant")
+            const sessionKey = "local:abc123"
+            await agent.send("save a note", { sessionKey })
+            let waiting = await agent.approvals()
+            for (let attempt = 0; attempt < 300 && waiting.length === 0; attempt += 1) {
+                await new Promise((resolve) => setTimeout(resolve, 10))
+                waiting = await agent.approvals()
+            }
+            const asked = waiting[0] as PendingApproval
+            for (const turnId of [undefined, asked.turnId]) {
+                const opened = await readConversation(agent, sessionKey, {
+                    turnId,
+                    stale: () => false,
+                })
+                // Nothing of a running turn is stored yet, so its message can only come from here.
+                expect(opened).toEqual({
+                    rows: [],
+                    turn: { turnId: asked.turnId, input: "save a note" },
+                    shown: new Set([asked.turnId]),
+                })
+            }
+
+            let page = withUser(emptyFor("nlt"), "save a note")
+            for await (const item of agent
+                .turn(asked.turnId)
+                .stream({ chunks: true, children: true })) {
+                page = reduce(page, asOwn(item, asked.turnId))
+                const card = page.rows.find((row) => row.kind === "approval")
+                // Answered by somebody else: this page only watches, and its card settles.
+                if (card?.kind === "approval" && card.settled === undefined) {
+                    expect(card.approvalId).toBe(asked.approvalId)
+                    await agent.approve(card.approvalId, true).catch(() => {})
+                }
+            }
+            expect(page.running).toBe(false)
+            expect(page.rows.filter((row) => row.kind === "user")).toHaveLength(1)
+            expect(page.rows.find((row) => row.kind === "approval")).toMatchObject({
+                settled: "granted",
+            })
+            const replies = page.rows.flatMap((row) => (row.kind === "reply" ? [row.text] : []))
+            expect(replies.filter((text) => text.includes("All done."))).toHaveLength(1)
+            expect(replies.join("\n")).not.toContain("ACTION")
+
+            // Opened again once it is over: the same turn, from the history, and nothing to follow.
+            const after = await readConversation(agent, sessionKey, {
+                turnId: asked.turnId,
+                stale: () => false,
+            })
+            expect(after?.turn).toBeUndefined()
+            expect(after?.rows.filter((row) => row.kind === "user")).toHaveLength(1)
+        } finally {
+            await runtime.stop()
+        }
+    })
+
+    test("a subagent's question is shown and answered in the conversation that ran it", async () => {
+        const approvals = createApprovalRegistry()
+        const { client, runtime } = await harness({
+            manifest: `${ASK_MANIFEST}    allow: [now]
+subagents:
+  - name: clock
+    task: Note the time.
+    tools: [now, memory_write]
+    route:
+      tools: [now]
+`,
+            approvals,
+            // The child is the one offered `submit_artifact`; each side walks its own script.
+            modelFetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+                const body = String(init?.body ?? "")
+                const step = (JSON.parse(body) as { messages: { role: string }[] }).messages.filter(
+                    (message) => message.role === "assistant",
+                ).length
+                const script = body.includes("submit_artifact")
+                    ? [
+                          "ACTION: memory_write\ntext: a note\nEND",
+                          "ACTION: submit_artifact\nsummary: Noted.\nEND",
+                      ]
+                    : ["ACTION: now\nEND"]
+                const content = script[step] ?? "All done."
+                return new Response(
+                    `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`,
+                    { headers: { "content-type": "text/event-stream" } },
+                )
+            }) as typeof fetch,
+        })
+        try {
+            const agent = client.agent("assistant")
+            const sessionKey = "local:abc123"
+            const turn = await agent.send("what time is it?", { sessionKey })
+            let listed = await agent.approvals()
+            for (let attempt = 0; attempt < 300 && listed.length === 0; attempt += 1) {
+                await new Promise((resolve) => setTimeout(resolve, 10))
+                listed = await agent.approvals()
+            }
+            expect(listed[0]?.sessionKey).toStartWith("subagent:")
+            expect(listed[0]).toMatchObject({
+                parentSessionKey: sessionKey,
+                parentTurnId: turn.turnId,
+            })
+            const question = missingQuestion(
+                stillWaiting(listed, "assistant", []),
+                sessionKey,
+                [],
+            ) as PendingApproval
+            const opened = await readConversation(agent, question.sessionKey, {
+                turnId: question.turnId,
+                stale: () => false,
+            })
+            expect(opened?.turn?.input).toBe("what time is it?")
+
+            let page = emptyFor("nlt")
+            for await (const item of agent
+                .turn(question.turnId)
+                .stream({ chunks: true, children: true })) {
+                page = reduce(page, asOwn(item, question.turnId))
+                const card = page.rows.find(
+                    (row) => row.kind === "approval" && row.settled === undefined,
+                )
+                if (card?.kind === "approval")
+                    await agent.approve(card.approvalId, true).catch(() => {})
+            }
+            expect(page.rows.find((row) => row.kind === "approval")).toMatchObject({
+                approvalId: question.approvalId,
+                settled: "granted",
+            })
         } finally {
             await runtime.stop()
         }

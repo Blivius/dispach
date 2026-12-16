@@ -21,6 +21,10 @@ const TIMEOUT_MS = 8000
 
 export interface ListedModel {
     readonly id: string
+    /**
+     * What to show in a picker, and often the model's *maximum* (Ollama's `/api/show`, models.dev). Never written to a
+     * manifest: the number a server actually loaded the model with is a `MeasuredWindow`, read by `measuredWindow`.
+     */
     readonly context?: number
     readonly output?: number
     readonly cost?: CatalogueModel["cost"]
@@ -256,6 +260,31 @@ const ollama: Lister = async (options, get) => {
     )
 }
 
+/** The context LM Studio loaded this model with; absent until it is loaded, when only the maximum is known. */
+export function lmstudioLoaded(row: Json): number | undefined {
+    return positive(row.loaded_context_length)
+}
+
+/** The context llama-server was started with, from its `/props`. */
+export function llamacppLoaded(props: Json | undefined): number | undefined {
+    return positive(record(props?.default_generation_settings)?.n_ctx)
+}
+
+/**
+ * The context Ollama loaded this model with, from its `/api/ps`; absent while the model is not loaded. Ollama accepts
+ * a name in any case, without its tag (`:latest`) and with its default host and namespace, and lists the short one.
+ */
+export function ollamaLoaded(ps: Json | undefined, model: string): number | undefined {
+    const full = (name: string) => {
+        const short = name.toLowerCase().replace(/^(registry\.ollama\.ai\/)?(library\/)?/, "")
+        return /:[^/]*$/.test(short) ? short : `${short}:latest`
+    }
+    const row = (Array.isArray(ps?.models) ? ps.models : [])
+        .map(record)
+        .find((entry) => typeof entry?.name === "string" && full(entry.name) === full(model))
+    return positive(row?.context_length)
+}
+
 /** LM Studio's richer listing: type (`llm`, `vlm`, `embeddings`) and the loaded or maximum context. */
 const lmstudio: Lister = async (options, get) => {
     const root = rootOf(options.baseUrl)
@@ -265,7 +294,7 @@ const lmstudio: Lister = async (options, get) => {
     return (Array.isArray(body?.data) ? body.data : []).flatMap((row): ListedModel[] => {
         const entry = record(row)
         if (typeof entry?.id !== "string" || entry.type === "embeddings") return []
-        const context = positive(entry.loaded_context_length) ?? positive(entry.max_context_length)
+        const context = lmstudioLoaded(entry) ?? positive(entry.max_context_length)
         const capabilities = entry.capabilities
         return [
             {
@@ -291,7 +320,7 @@ const llamacpp: Lister = async (options, get) => {
                 bearer(options.apiKey),
             ),
         )
-        const context = positive(record(props?.default_generation_settings)?.n_ctx)
+        const context = llamacppLoaded(props)
         return context === undefined ? listed : listed.map((model) => ({ ...model, context }))
     } catch {
         return listed
@@ -329,7 +358,7 @@ export function filterListed(
         const context = model.context ?? entry?.context
         const output = model.output ?? entry?.output
         models.push({
-            id: model.id,
+            ...model,
             ...(context === undefined ? {} : { context }),
             ...(output === undefined ? {} : { output }),
             ...(entry?.cost === undefined ? {} : { cost: entry.cost }),

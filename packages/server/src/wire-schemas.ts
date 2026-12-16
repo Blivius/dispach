@@ -957,6 +957,10 @@ export const ProvisionResult = z.looseObject({
     dir: z.string(),
     files: z.array(z.string()),
     adopted: z.array(z.string()),
+    /** Secret answers left empty whose variable the server's environment already sets. Step names, never a value. */
+    secretsFromEnv: z.array(z.string()).optional(),
+    /** What will work badly though nothing failed: `model_window_small`, a local model server's small context. */
+    warnings: z.array(ErrorDetailSchema).optional(),
     /** Present when the agent was written and could not be started. */
     error: ErrorDetailSchema.optional(),
 })
@@ -1330,9 +1334,25 @@ export const ApprovalList = z.looseObject({
             approvalId: str,
             agentId: str,
             sessionKey: str,
+            turnId: annotate(
+                str,
+                "The turn that is waiting: follow it to see the conversation live.",
+            ),
+            parentTurnId: annotate(
+                str.optional(),
+                "When a subagent is asking: the turn that ran it, whose stream carries this question.",
+            ),
+            parentSessionKey: annotate(
+                str.optional(),
+                "When a subagent is asking: the conversation that turn is in.",
+            ),
             slug: str,
             callId: str,
             match: str.optional(),
+            workdir: annotate(
+                str.optional(),
+                "The directory the call would run in, when it is not the tool's usual one.",
+            ),
             mutating: z.boolean(),
             reason: str,
             requestedAt: str,

@@ -29,6 +29,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve, sep } from "node:path"
 import {
+    type ErrorDetail,
     HarnessError,
     loadManifest,
     resolveCapabilities,
@@ -36,6 +37,8 @@ import {
     ruleBudgetFailure,
 } from "@dispach/core"
 import {
+    COMPOSIO_KEY_ENV,
+    composioEnabled,
     dirFor,
     type GeneratedFile,
     INIT_DEFAULTS,
@@ -44,6 +47,7 @@ import {
     nextQuestion,
     type PartialAnswers,
     planFiles,
+    providerFor,
     type Question,
     type QuestionDefaults,
     type RoleAnswer,
@@ -52,8 +56,12 @@ import {
     SECRET_STEPS,
     STEP_ORDER,
     slugify,
+    TELEGRAM_TOKEN_ENV,
     validateAnswer,
+    webBackendByValue,
+    windowKey,
 } from "#lib/init-flow"
+import { type MeasuredWindow, measuredWindow, smallWindowWarning } from "#lib/measure-window"
 import { sharedHostToken } from "#lib/sandbox"
 
 export const FLAG_FOR: Record<InitStep, string> = {
@@ -869,6 +877,8 @@ export interface ProvisionRequest {
     /** A subset of the steps. Anything absent takes its default, as `init --yes` does, except `WIRE_DEFAULTS`. */
     readonly answers: Readonly<Record<string, string>>
     readonly defaults: QuestionDefaults
+    /** What the model's server loaded it with, from `provisionWindow`. Absent, only the registry sizes the prompt. */
+    readonly window?: MeasuredWindow | undefined
 }
 
 export interface ProvisionResult {
@@ -877,6 +887,64 @@ export interface ProvisionResult {
     readonly manifestPath: string
     /** Relative paths written, so a caller can report what it made without re-reading the disk. */
     readonly files: readonly string[]
+    /** Secret answers left empty whose variable the server's environment already sets. Step names, never a value. */
+    readonly secretsFromEnv?: readonly string[]
+    /** What will work badly though nothing failed: a local server's small context (`smallWindowWarning`). */
+    readonly warnings?: readonly ErrorDetail[]
+}
+
+/**
+ * The window a *local* model server loaded its model with, asked once before `provisionAgent` writes.
+ *
+ * Local only: a hosted model's window is in the registry or the catalogue, and a create must not wait on somebody
+ * else's endpoint. Undefined for answers that name no local model; `provisionAgent` then refuses or defaults them.
+ *
+ * Asked again here because the server may have been raised since the check. When it no longer says, what the check
+ * read (`defaults.windows`) stands: Ollama unloads the main model to check a fallback on a machine with room for one.
+ */
+export async function provisionWindow(
+    raw: Readonly<Record<string, string>>,
+    defaults: QuestionDefaults,
+): Promise<MeasuredWindow | undefined> {
+    const role = roleFor(provisionAnswers(raw, defaults), defaults, "main")
+    if (role === undefined || role.id === "" || role.baseUrl === undefined) return undefined
+    const checked = defaults.windows?.[windowKey(role)]
+    if (providerFor(role.provider, defaults)?.group !== "local") return checked
+    // The typed key only: one of this host's own does not go to a URL a caller chose.
+    const now = await measuredWindow(role.baseUrl, role.id, {
+        ...(role.apiKey === undefined ? {} : { apiKey: role.apiKey }),
+    })
+    return now ?? checked
+}
+
+/** See `ProvisionResult.secretsFromEnv`. */
+function secretsFromEnv(answers: InitAnswers, defaults: QuestionDefaults): readonly string[] {
+    const variables: readonly (readonly [InitStep, string | undefined, string | undefined])[] = [
+        ["apiKey", answers.apiKey, answers.roles?.main.apiKeyEnv],
+        ["fallbackApiKey", answers.fallbackApiKey, answers.roles?.fallback?.apiKeyEnv],
+        [
+            "webKey",
+            answers.webKey,
+            answers.web === "search"
+                ? webBackendByValue(answers.webBackend ?? "tavily")?.apiKeyEnv
+                : undefined,
+        ],
+        [
+            "composioKey",
+            answers.composioKey,
+            composioEnabled(answers) ? COMPOSIO_KEY_ENV : undefined,
+        ],
+        [
+            "telegramToken",
+            answers.telegramToken,
+            answers.telegram === "connected" ? TELEGRAM_TOKEN_ENV : undefined,
+        ],
+    ]
+    return variables.flatMap(([step, typed, name]) =>
+        typed === undefined && name !== undefined && defaults.envKeys?.has(name) === true
+            ? [step]
+            : [],
+    )
 }
 
 /**
@@ -948,13 +1016,21 @@ export function provisionAgent(input: ProvisionRequest): ProvisionResult {
         })
     }
     const targetDir = resolve(derived)
-    const files = planFiles({ ...answers, dir: targetDir })
+    const files = planFiles({ ...answers, dir: targetDir }, input.window)
     writeAgentFiles(targetDir, files)
+    const fromEnv = secretsFromEnv(answers, input.defaults)
+    const small = smallWindowWarning(
+        providerFor(answers.roles?.main.provider, input.defaults),
+        answers.model,
+        input.window,
+    )
 
     return {
         agentId: slug,
         dir: targetDir,
         manifestPath: join(targetDir, "agent.yaml"),
         files: files.map((file) => file.relPath),
+        ...(fromEnv.length === 0 ? {} : { secretsFromEnv: fromEnv }),
+        ...(small === undefined ? {} : { warnings: [small] }),
     }
 }

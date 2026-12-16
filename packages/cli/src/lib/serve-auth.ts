@@ -7,9 +7,9 @@
 import type { FetchLike } from "@dispach/core"
 import { listBedrockModels } from "@dispach/model-bedrock"
 import type { KeySignInOption, ModelListingWire, ProvidersOption } from "@dispach/server"
-import { type CatalogueProvider, providerById } from "#lib/catalogue"
+import { type CatalogueProvider, keyEnvFor, providerById } from "#lib/catalogue"
 import { loadCatalogue } from "#lib/catalogue-store"
-import { listModels, type ModelListing } from "#lib/model-list"
+import { filterListed, listModels, type ModelListing } from "#lib/model-list"
 import { keyEnding, readSavedKey, removeKey, saveKey } from "#lib/saved-keys"
 import { beginOpenRouter, exchangeOpenRouter, OPENROUTER_AUTH, openRouterCode } from "#lib/sign-in"
 
@@ -96,7 +96,7 @@ export async function listProvider(
     if (provider === undefined) return undefined
     const key = keyFor(provider, request, env)
     if (typeof key === "object") return key
-    if (provider.lister === "bedrock") return bedrockListing(request, key)
+    if (provider.lister === "bedrock") return bedrockListing(provider, request, key)
     return listModels({
         provider,
         baseUrl: request.baseUrl ?? provider.baseUrl,
@@ -106,7 +106,7 @@ export async function listProvider(
 }
 
 /** The body's key, a named saved credential, the provider's own saved one, or its variable — in that order. */
-function keyFor(
+export function keyFor(
     provider: CatalogueProvider,
     request: {
         readonly apiKey?: string | undefined
@@ -142,13 +142,12 @@ function keyFor(
             hint: "`auth list` names the saved ones; `auth add <provider>` saves one.",
         }
     }
-    return (
-        readSavedKey(provider.id, env)?.key ??
-        (provider.keyEnv === undefined ? undefined : env[provider.keyEnv])
-    )
+    const name = keyEnvFor(provider, (candidate) => (env[candidate] ?? "") !== "")
+    return readSavedKey(provider.id, env)?.key ?? (name === undefined ? undefined : env[name])
 }
 
 async function bedrockListing(
+    provider: CatalogueProvider,
     request: { readonly region?: string | undefined; readonly profile?: string | undefined },
     bearerToken: string | undefined,
 ): Promise<ModelListing> {
@@ -165,7 +164,8 @@ async function bedrockListing(
             ...(request.profile === undefined ? {} : { profile: request.profile }),
             ...(bearerToken === undefined ? {} : { bearerToken }),
         })
-        return { ok: true, models: models.map((model) => ({ ...model })), hidden: 0 }
+        // The HTTP listings' own rule: a profile whose model this region does not list arrives with no modality.
+        return { ok: true, ...filterListed(models, provider.models) }
     } catch (error) {
         return {
             ok: false,

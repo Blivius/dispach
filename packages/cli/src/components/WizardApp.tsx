@@ -27,12 +27,15 @@ import { type FilterOption, filterOptions } from "#lib/fuzzy"
 import {
     listingKey,
     type PartialAnswers,
+    providerFor,
     type Question,
     type QuestionDefaults,
     type RoleAnswer,
     roleFor,
+    windowKey,
 } from "#lib/init-flow"
-import { listRole, signIn, verifyRole } from "#lib/init-live"
+import { listRole, localWindow, signIn, verifyRole } from "#lib/init-live"
+import { smallWindowWarning } from "#lib/measure-window"
 import { screenColumns } from "#lib/screen"
 import { moveSelect } from "#lib/select"
 import { GLYPH, THEME } from "#lib/theme"
@@ -73,8 +76,11 @@ export interface WizardAppProps {
     readonly title: string
     readonly given: PartialAnswers
     readonly defaults: QuestionDefaults
-    /** The collected answers, or undefined when the person backed out. */
-    readonly onDone: (answers: PartialAnswers | undefined) => void
+    /**
+     * The collected answers, or undefined when the person backed out, and the defaults they were answered under: what
+     * a listing or a sign-in taught them decides what the answers resolve to.
+     */
+    readonly onDone: (answers: PartialAnswers | undefined, defaults: QuestionDefaults) => void
 }
 
 /**
@@ -96,7 +102,8 @@ type Live =
     | { readonly kind: "listing"; readonly provider: string }
     | { readonly kind: "verifying"; readonly model: string }
     | {
-          readonly kind: "unverified"
+          /** `small` passed the check, on a local server that loaded it with too little room for an agent. */
+          readonly kind: "unverified" | "small"
           readonly check: string
           readonly model: string
           readonly message: string
@@ -106,6 +113,8 @@ type Live =
 
 const SIGNIN_CHOICES = ["try again", "go back"] as const
 const VERIFY_CHOICES = ["try again", "pick another model", "keep it anyway"] as const
+/** Enter keeps the model: a small context is a warning, not a refusal. */
+const SMALL_CHOICES = ["use it as it is", "pick another model", "check again"] as const
 
 /** The role a sign-in is still owed for: chosen, and nothing saved on this machine yet. */
 function owedSignIn(
@@ -188,8 +197,8 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
     )
 
     const finish = useCallback(
-        (answers: PartialAnswers | undefined) => {
-            onDone(answers)
+        (answers: PartialAnswers | undefined, learned: QuestionDefaults) => {
+            onDone(answers, learned)
             exit()
         },
         [onDone, exit],
@@ -281,10 +290,26 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
         void (async () => {
             const outcome = await verifyRole(role, process.env)
             if (outcome.ok) {
-                setChecked((current) => new Set([...current, check]))
+                const window = await localWindow(role, state.defaults, process.env)
+                dispatch({
+                    kind: "defaults",
+                    defaults: { windows: { ...state.defaults.windows, [windowKey(role)]: window } },
+                })
                 setLastCheck(
                     `${role.id} answered in ${outcome.elapsedMs} ms${outcome.toolCall ? " and called the tool" : ""}`,
                 )
+                const small = smallWindowWarning(
+                    providerFor(role.provider, state.defaults),
+                    role.id,
+                    window,
+                    check.startsWith("fallbackModel|") ? "fallback" : "main",
+                )
+                if (small !== undefined) {
+                    const { message, hint } = small
+                    setLive({ kind: "small", check, model: role.id, message, hint, index: 0 })
+                    return
+                }
+                setChecked((current) => new Set([...current, check]))
                 setLive({ kind: "idle" })
                 return
             }
@@ -297,7 +322,7 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
                 index: 0,
             })
         })()
-    }, [active, pendingCheck, live.kind])
+    }, [active, pendingCheck, live.kind, state.defaults])
 
     // The cursor in a filtered list belongs to one question and one filter: change either and it is back on the
     // question's default (the top row once anything is typed). Derived, not reset in an effect.
@@ -316,8 +341,8 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
               )
 
     useEffect(() => {
-        if (state.phase === "done") finish(partialOf(state))
-        if (state.phase === "aborted") finish(undefined)
+        if (state.phase === "done") finish(partialOf(state), state.defaults)
+        if (state.phase === "aborted") finish(undefined, state.defaults)
     }, [state, finish])
 
     useKeys((input, key) => {
@@ -353,18 +378,23 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
                 }
                 return
             }
-            if (live.kind === "unverified") {
-                const choice = chooseFrom(VERIFY_CHOICES, live.index, intent, (index) =>
+            if (live.kind === "unverified" || live.kind === "small") {
+                const choices: readonly (
+                    | (typeof VERIFY_CHOICES)[number]
+                    | (typeof SMALL_CHOICES)[number]
+                )[] = live.kind === "small" ? SMALL_CHOICES : VERIFY_CHOICES
+                const choice = chooseFrom(choices, live.index, intent, (index) =>
                     setLive({ ...live, index }),
                 )
-                if (choice === "try again") setLive({ kind: "idle" })
+                if (choice === "try again" || choice === "check again") setLive({ kind: "idle" })
                 if (choice === "pick another model") {
                     dispatch({ kind: "back" })
                     setLive({ kind: "idle" })
                 }
-                if (choice === "keep it anyway") {
+                if (choice === "keep it anyway" || choice === "use it as it is") {
                     setChecked((current) => new Set([...current, live.check]))
-                    setLastCheck(`${live.model} kept without a passing check`)
+                    if (choice === "keep it anyway")
+                        setLastCheck(`${live.model} kept without a passing check`)
                     setLive({ kind: "idle" })
                 }
             }
@@ -467,8 +497,13 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
         )
     }
 
-    if (live.kind === "signin" || live.kind === "unverified") {
-        const choices = live.kind === "signin" ? SIGNIN_CHOICES : VERIFY_CHOICES
+    if (live.kind === "signin" || live.kind === "unverified" || live.kind === "small") {
+        const choices =
+            live.kind === "signin"
+                ? SIGNIN_CHOICES
+                : live.kind === "small"
+                  ? SMALL_CHOICES
+                  : VERIFY_CHOICES
         const failed = live.kind === "signin" ? live.failed : live.message
         return (
             <Box flexDirection="column">
@@ -481,7 +516,9 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
                     lines={[
                         live.kind === "signin"
                             ? "nothing is written until you confirm · ^C quits"
-                            : `${live.model} did not pass the check`,
+                            : live.kind === "small"
+                              ? `${live.model} passed, with a small context`
+                              : `${live.model} did not pass the check`,
                     ]}
                 />
                 <Box marginTop={1} flexDirection="column" paddingLeft={2}>
@@ -506,11 +543,11 @@ export function WizardApp({ title, given, defaults, onDone }: WizardAppProps) {
                     ) : null}
                     {failed === undefined ? null : (
                         <Box marginTop={1} flexDirection="column">
-                            <Text color={THEME.error}>
-                                {GLYPH.error}
+                            <Text color={live.kind === "small" ? THEME.warning : THEME.error}>
+                                {live.kind === "small" ? "" : GLYPH.error}
                                 {failed}
                             </Text>
-                            {live.kind === "unverified" && live.hint !== undefined ? (
+                            {live.kind !== "signin" && live.hint !== undefined ? (
                                 <Text dimColor>{live.hint}</Text>
                             ) : null}
                             <Box marginTop={1}>

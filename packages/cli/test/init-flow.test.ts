@@ -127,7 +127,7 @@ describe("nextQuestion", () => {
                 { ...deepseek, baseUrl: "https://api.deepseek.com/v1", apiKey: "" },
                 DEFAULTS,
             )?.fallback,
-        ).toBe("deepseek-v4-flash")
+        ).toBe("deepseek-flash")
         expect(
             nextQuestion({ user: "a", name: "b", purpose: "c", preset: "custom" }, DEFAULTS)
                 ?.fallback,

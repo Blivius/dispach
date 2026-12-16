@@ -547,10 +547,22 @@ export interface PendingApproval {
     readonly approvalId: string
     /** Which agent is asking. Always the agent in the path — a listing never crosses agents. */
     readonly agentId: string
+    /** Which conversation is asking. */
+    readonly sessionKey: string
+    /** The turn that is waiting: `turn(turnId).stream()` shows it live, this question included. */
+    readonly turnId: string
+    /**
+     * When a subagent is asking: the turn that ran it, and that turn's conversation. Open those instead;
+     * the parent's stream carries the question with `children: true`.
+     */
+    readonly parentTurnId?: string
+    readonly parentSessionKey?: string
     readonly slug: string
     readonly callId: string
     /** The command or path a rule would match — what the person actually needs to read. */
     readonly match?: string
+    /** The directory it would run in, when that is not the tool's usual one. Show it beside `match`. */
+    readonly workdir?: string
     readonly mutating: boolean
     readonly reason: string
     readonly requestedAt: string
@@ -977,6 +989,13 @@ export interface ProvisionedAgentLike {
     /** Relative paths written, so a caller can report what it made without re-reading the disk. */
     readonly files: readonly string[]
     readonly adopted: readonly string[]
+    /**
+     * Secret answers left empty whose variable the server's environment already sets, by step (`apiKey`). Nothing to
+     * fill in for these. Never a value.
+     */
+    readonly secretsFromEnv?: readonly string[]
+    /** What will work badly though nothing failed: `model_window_small`, a local model server's small context. */
+    readonly warnings?: readonly WireError[]
     readonly error?: WireError
 }
 

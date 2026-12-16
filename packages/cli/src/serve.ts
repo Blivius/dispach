@@ -50,9 +50,10 @@ import { setChannelCredential, setChannelEnabled, unpairChannel } from "#lib/cha
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
 import { isLoopbackHost } from "#lib/daemon-plan"
 import { claimSignals, onExit } from "#lib/exit"
-import type { QuestionDefaults } from "#lib/init-flow"
-import { listRole, verifyRole } from "#lib/init-live"
+import { type QuestionDefaults, windowKey } from "#lib/init-flow"
+import { environmentDefaults, listRole, localWindow, verifyRole } from "#lib/init-live"
 import { claimHostLease, HOST_LEASE, hostableAgents, manifestForId } from "#lib/lifecycle"
+import type { MeasuredWindow } from "#lib/measure-window"
 import { claimManifest } from "#lib/owner"
 import { planCredentialsPath } from "#lib/plan"
 import {
@@ -64,7 +65,7 @@ import {
     scriptRunner,
     TOOL_PROVIDERS,
 } from "#lib/providers"
-import { provisionAgent, provisionRole, provisionSteps } from "#lib/provision"
+import { provisionAgent, provisionRole, provisionSteps, provisionWindow } from "#lib/provision"
 import { relayClient } from "#lib/relay-client"
 import {
     agentsDir,
@@ -125,7 +126,10 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
         agentDirBase: agentsDir(env),
         catalogue: (await loadCatalogue({ refresh: false })).catalogue,
         keysTo: "agent",
+        ...environmentDefaults(env),
     })
+    /** What a local server loaded each model checked over the wire with, for the create that follows. */
+    const windows: Record<string, MeasuredWindow | undefined> = {}
     const drainMs = drainFrom(env)
     const loopStallS = loopStallFrom(env)
 
@@ -609,8 +613,14 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
                 providers: providersRoutes(env),
                 provision: {
                     steps: async (answers) => provisionSteps(await provisionDefaults(), answers),
-                    create: async (answers) =>
-                        provisionAgent({ answers, defaults: await provisionDefaults() }),
+                    create: async (answers) => {
+                        const defaults = { ...(await provisionDefaults()), windows }
+                        return provisionAgent({
+                            answers,
+                            defaults,
+                            window: await provisionWindow(answers, defaults),
+                        })
+                    },
                     // The wizard's own listing and check, over the role `POST /v1/agents` would write (42b).
                     models: async (answers, slot) =>
                         listingWire(
@@ -620,7 +630,8 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
                             ),
                         ),
                     verify: async (answers, slot) => {
-                        const role = provisionRole(answers, await provisionDefaults(), slot)
+                        const defaults = await provisionDefaults()
+                        const role = provisionRole(answers, defaults, slot)
                         if (role.id === "")
                             throw new HarnessError({
                                 code: "provision_model_required",
@@ -628,7 +639,11 @@ export async function serveCommand(options: ServeOptions): Promise<number> {
                                 hint: "Send answers.model, or answers.fallbackModel for the fallback; POST /v1/provision/models lists what the provider serves.",
                                 field: slot === "main" ? "model" : "fallbackModel",
                             })
-                        return verifyRole(role, env)
+                        const outcome = await verifyRole(role, env)
+                        // Read now, while the model is surely loaded: checking the fallback may unload it.
+                        if (outcome.ok && slot === "main")
+                            windows[windowKey(role)] = await localWindow(role, defaults, env)
+                        return outcome
                     },
                     // Over this runtime's own store, so the agent is adopted already owned.
                     claim: async (manifestPath) => {

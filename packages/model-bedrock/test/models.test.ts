@@ -44,4 +44,32 @@ describe("bedrockModelsFrom", () => {
             { id: "eu.anthropic.claude-sonnet-4-6", name: "EU Claude Sonnet 4.6", profile: true },
         ])
     })
+
+    test("a profile is judged by the model it routes to, and an unlisted model is kept", () => {
+        const arn = (id: string) => [
+            { modelArn: `arn:aws:bedrock:eu-west-1::foundation-model/${id}` },
+            { modelArn: `arn:aws:bedrock:eu-north-1::foundation-model/${id}` },
+        ]
+        const ids = bedrockModelsFrom(
+            [
+                { modelId: "cohere.embed-v4:0", outputModalities: ["EMBEDDING"] },
+                { modelId: "stability.stable-style-transfer-v1:0", outputModalities: ["IMAGE"] },
+                { modelId: "anthropic.claude-sonnet-4-6", outputModalities: ["TEXT"] },
+            ],
+            [
+                "cohere.embed-v4:0",
+                "stability.stable-style-transfer-v1:0",
+                "anthropic.claude-sonnet-4-6",
+                "anthropic.claude-released-today",
+            ].map((id) => ({
+                inferenceProfileId: `eu.${id}`,
+                status: "ACTIVE",
+                models: arn(id),
+            })),
+        ).map((model) => model.id)
+        expect(ids).toEqual([
+            "eu.anthropic.claude-released-today",
+            "eu.anthropic.claude-sonnet-4-6",
+        ])
+    })
 })

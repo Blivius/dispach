@@ -304,6 +304,62 @@ describe("what serve injects", () => {
         expect(await signIn.logout()).toBe(true)
     })
 
+    test("a listing reads the provider's key from whichever of its variables is set", async () => {
+        const sent: (string | null)[] = []
+        const routes = providersRoutes({ ...sandbox(), GEMINI_API_KEY: KEY }, (async (
+            _url: unknown,
+            init?: RequestInit,
+        ) => {
+            sent.push(new Headers(init?.headers).get("x-goog-api-key"))
+            return Response.json({ models: [] })
+        }) as typeof fetch)
+        expect((await routes.models("google", {}))?.ok).toBe(true)
+        expect(sent).toEqual([KEY])
+    })
+
+    /** Over a fake control plane, so the whole path runs: the SDK's two listings, then the picker's filter. */
+    test("a Bedrock listing hides what is not a chat model, and counts it", async () => {
+        const server = Bun.serve({
+            port: 0,
+            fetch: (request) =>
+                new URL(request.url).pathname === "/foundation-models"
+                    ? Response.json({ modelSummaries: [] })
+                    : Response.json({
+                          inferenceProfileSummaries: [
+                              "eu.cohere.embed-v4:0",
+                              "eu.anthropic.claude-released-today",
+                          ].map((inferenceProfileId) => ({
+                              inferenceProfileId,
+                              inferenceProfileName: inferenceProfileId,
+                              status: "ACTIVE",
+                          })),
+                      }),
+        })
+        const before = process.env.AWS_ENDPOINT_URL_BEDROCK
+        process.env.AWS_ENDPOINT_URL_BEDROCK = `http://127.0.0.1:${server.port}`
+        try {
+            const listed = await providersRoutes(sandbox()).models("amazon-bedrock", {
+                region: "eu-west-1",
+                apiKey: "fake-bearer",
+            })
+            expect(listed).toEqual({
+                ok: true,
+                hidden: 1,
+                models: [
+                    {
+                        id: "eu.anthropic.claude-released-today",
+                        name: "eu.anthropic.claude-released-today",
+                        profile: true,
+                    },
+                ],
+            })
+        } finally {
+            if (before === undefined) delete process.env.AWS_ENDPOINT_URL_BEDROCK
+            else process.env.AWS_ENDPOINT_URL_BEDROCK = before
+            await server.stop(true)
+        }
+    })
+
     test("a listing uses the named credential, refuses a missing one, and knows no stranger", async () => {
         const env = sandbox()
         await saveKey("openrouter@work", { key: KEY, keyEnv: "OPENROUTER_API_KEY" }, env)

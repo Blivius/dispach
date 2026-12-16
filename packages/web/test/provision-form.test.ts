@@ -17,6 +17,7 @@ import {
     askable,
     blankSecrets,
     carryAnswers,
+    checkInTurn,
     initialAnswers,
     missingAnswers,
     payloadFor,
@@ -34,6 +35,19 @@ function step(partial: Partial<ProvisionStepLike> & { readonly step: string }): 
         ...partial,
     }
 }
+
+test("models are checked one after the other, the main one first", async () => {
+    // Together, a server with room for one model unloads the main one before its size is read.
+    const log: string[] = []
+    const results = await checkInTurn(["main", "fallback"], async (slot) => {
+        log.push(`start ${slot}`)
+        await Promise.resolve()
+        log.push(`end ${slot}`)
+        return slot
+    })
+    expect(log).toEqual(["start main", "end main", "start fallback", "end fallback"])
+    expect(results).toEqual(["main", "fallback"])
+})
 
 /** Two levels of condition, because one level is right today and wrong at the next capability. */
 const STEPS: readonly ProvisionStepLike[] = [

@@ -57,6 +57,7 @@ import {
     type Catalogue,
     type CatalogueProvider,
     type CatalogueTransport,
+    keyEnvFor,
     LOCAL_PROVIDERS,
 } from "#lib/catalogue"
 import type { DetectedServer } from "#lib/local-probe"
@@ -169,12 +170,17 @@ export function providerFor(
 }
 
 /** The model `--yes` writes for a provider, where the old presets suggest one. */
-function suggestedModel(provider: CatalogueProvider | undefined): string {
+function suggestedModel(provider: CatalogueProvider | undefined, region?: string): string {
     if (provider === undefined) return ""
     const preset = PRESETS.find(
         (candidate) => (PRESET_ALIASES[candidate.id] ?? candidate.id) === provider.id,
     )
-    return preset?.modelId ?? ""
+    const id = preset?.modelId ?? ""
+    if (region === undefined) return id
+    // Bedrock's suggestion is a cross-region profile, and its prefix is where it may be called from: the `eu.` one is
+    // refused in us-east-1. The region now follows AWS_REGION, so the profile has to follow the region.
+    const geography = region.startsWith("eu-") ? "eu" : region.startsWith("us-") ? "us" : "global"
+    return id.replace(/^eu\./, `${geography}.`)
 }
 
 function providerHint(provider: CatalogueProvider, defaults: QuestionDefaults): string {
@@ -329,8 +335,14 @@ function connectionFor(
         readonly defaults: QuestionDefaults
     },
 ): Omit<RoleAnswer, "id"> {
+    const baseUrl = given.baseUrl ?? provider.baseUrl
+    // A local server wants a key when the probe of its default port said so, or when listing it with none, at the
+    // address given, was refused: the probe never sees one on another host.
+    const unkeyed =
+        given.defaults.listings?.[listingKey({ provider: provider.id, id: "", baseUrl })]
     const locked =
-        given.defaults.detected?.find((server) => server.id === provider.id)?.needsKey === true
+        given.defaults.detected?.find((server) => server.id === provider.id)?.needsKey === true ||
+        (unkeyed?.ok === false && unkeyed.kind === "unauthorized")
     const auth: AuthMethod | undefined =
         given.credential !== undefined
             ? "saved"
@@ -355,21 +367,31 @@ function connectionFor(
             : undefined)
     const keyed = auth === "key"
     const typed = given.apiKey === undefined || given.apiKey === "" ? undefined : given.apiKey
+    // Another of the provider's names only when nothing was typed: a typed key written under a name the environment
+    // also sets would lose to it at run time.
+    const keyEnv =
+        typed === undefined
+            ? keyEnvFor(provider, (name) => given.defaults.envKeys?.has(name) === true)
+            : provider.keyEnv
     return {
         provider: provider.id,
         ...(api === undefined ? {} : { api }),
-        ...(bedrock || plan ? {} : { baseUrl: given.baseUrl ?? provider.baseUrl }),
+        ...(bedrock || plan ? {} : { baseUrl }),
         ...(bedrock
-            ? { region: given.region ?? presetById("bedrock")?.region ?? "us-east-1" }
+            ? {
+                  region:
+                      given.region ??
+                      given.defaults.awsRegion ??
+                      presetById("bedrock")?.region ??
+                      "us-east-1",
+              }
             : {}),
         ...(bedrock && auth === "profile" && given.profile !== undefined
             ? { profile: given.profile }
             : {}),
         ...(plan ? { plan: true } : {}),
         ...(credential === undefined ? {} : { credential }),
-        ...(keyed
-            ? { apiKeyEnv: given.apiKeyEnv ?? provider.keyEnv ?? CUSTOM_PROVIDER.keyEnv ?? "" }
-            : {}),
+        ...(keyed ? { apiKeyEnv: given.apiKeyEnv ?? keyEnv ?? CUSTOM_PROVIDER.keyEnv ?? "" } : {}),
         ...(keyed && typed !== undefined ? { apiKey: typed } : {}),
     }
 }
@@ -386,8 +408,14 @@ export function listingKey(role: RoleAnswer): string {
         role.region ?? "",
         role.profile ?? "",
         role.credential ?? "",
+        role.apiKeyEnv ?? "",
         role.apiKey?.slice(-4) ?? "",
     ].join("|")
+}
+
+/** What a role's loaded window is kept under: its connection and its model. */
+export function windowKey(role: RoleAnswer): string {
+    return `${listingKey(role)}|${role.id}`
 }
 
 function modelHint(model: ListedModel): string {
@@ -449,7 +477,7 @@ export interface InitAnswers {
      * (21.1). Its connection steps are asked only for a provider other than the main one.
      */
     readonly fallback?: string
-    /** Asked only when the fallback provider has no known endpoint (a custom one, Azure). */
+    /** Asked when the fallback provider has no known endpoint (a custom one, Azure) or is a local server. */
     readonly fallbackBaseUrl?: string
     readonly fallbackRegion?: string
     /** Typed, never a flag; saved like the main key (21.20). */
@@ -1248,6 +1276,8 @@ export interface QuestionDefaults {
      * the listing and the check use, and it beats the agent's `.env` at run time, so it is not "not set yet".
      */
     readonly envKeys?: ReadonlySet<string>
+    /** The region the environment names (`AWS_REGION`, then `AWS_DEFAULT_REGION`), already a valid region name. */
+    readonly awsRegion?: string
     /**
      * Where a typed key ends up: the machine store (`init`, 21.20) or the agent's own `.env` (`POST /v1/agents`, which
      * writes no file outside the agent). Only the key prompts read it. Absent is the machine store.
@@ -1255,6 +1285,8 @@ export interface QuestionDefaults {
     readonly keysTo?: "machine" | "agent"
     /** Live model listings, by `listingKey`. The wizard fills these in as it goes; a scripted run has none. */
     readonly listings?: Readonly<Record<string, ModelListing>>
+    /** What local servers loaded the checked models with, by `windowKey`. Filled in by each check; no question reads it. */
+    readonly windows?: Readonly<Record<string, MeasuredWindow | undefined>>
 }
 
 /** Above this many options a list is filtered by typing. */
@@ -1330,9 +1362,16 @@ export function nextQuestion(
         // Asked when the key is the way in. An explicit --api-key-env lands in `partial` first, so the keyed-proxy
         // override survives; a keyless local server is asked only when it refused an unauthenticated request.
         if (step === "apiKey" && main?.apiKeyEnv === undefined) continue
+        // A cloud provider's endpoint is the catalogue's. A local server's is only a guess: it may be on another host,
+        // and from inside a container `localhost` is never it, so it is asked as the main model's is.
         if (
             step === "fallbackBaseUrl" &&
-            !(separateFallback && other?.baseUrl === "" && other.transport !== "bedrock-converse")
+            !(
+                separateFallback &&
+                other !== undefined &&
+                (other.baseUrl === "" || other.group === "local") &&
+                other.transport !== "bedrock-converse"
+            )
         )
             continue
         if (
@@ -1414,6 +1453,7 @@ export function nextQuestion(
                 return {
                     step,
                     prompt:
+                        defaults.keysTo !== "agent" &&
                         main?.apiKeyEnv !== undefined &&
                         defaults.envKeys?.has(main.apiKeyEnv) === true
                             ? `${provider?.name ?? "Model"} API key — ${main.apiKeyEnv} is set here, enter keeps using it`
@@ -1427,7 +1467,13 @@ export function nextQuestion(
                     optional: true,
                 }
             case "model":
-                return modelQuestion(step, main, "main", defaults, suggestedModel(provider))
+                return modelQuestion(
+                    step,
+                    main,
+                    "main",
+                    defaults,
+                    suggestedModel(provider, main?.region),
+                )
             case "fallback": {
                 // A plan answers only its owner, here, so it needs a fallback from somewhere else (21.1).
                 const plan = main?.plan === true
@@ -1453,17 +1499,22 @@ export function nextQuestion(
                 }
             }
             case "fallbackBaseUrl":
-                return { step, prompt: `${other?.name ?? "Fallback"} base URL`, fallback: "" }
+                return {
+                    step,
+                    prompt: `${other?.name ?? "Fallback"} base URL`,
+                    fallback: other?.baseUrl ?? "",
+                }
             case "fallbackRegion":
                 return {
                     step,
                     prompt: "AWS region for the fallback",
-                    fallback: main?.region ?? "us-east-1",
+                    fallback: main?.region ?? defaults.awsRegion ?? "us-east-1",
                 }
             case "fallbackApiKey":
                 return {
                     step,
                     prompt:
+                        defaults.keysTo !== "agent" &&
                         fallbackRole?.apiKeyEnv !== undefined &&
                         defaults.envKeys?.has(fallbackRole.apiKeyEnv) === true
                             ? `${other?.name ?? "Fallback"} API key — ${fallbackRole.apiKeyEnv} is set here, enter keeps using it`
@@ -1479,7 +1530,7 @@ export function nextQuestion(
                     fallbackRole,
                     "fallback",
                     defaults,
-                    separateFallback ? suggestedModel(other) : "",
+                    separateFallback ? suggestedModel(other, fallbackRole?.region) : "",
                     other?.id === provider?.id ? partial.model : undefined,
                 )
             case "webBackend":
@@ -2728,7 +2779,7 @@ function fallbackLines(role: RoleAnswer | undefined): readonly string[] {
             ``,
             `    # Tried when the main model is unreachable, overloaded or out of credit. A whole role each:`,
             `    # fallbacks:`,
-            `    #   - id: deepseek-v4-flash`,
+            `    #   - id: deepseek-flash`,
             `    #     baseUrl: https://api.deepseek.com`,
             `    #     apiKeyEnv: DEEPSEEK_API_KEY`,
         ]
@@ -2740,6 +2791,35 @@ function fallbackLines(role: RoleAnswer | undefined): readonly string[] {
         `    fallbacks:`,
         `      - ${(first ?? "").trimStart()}`,
         ...rest,
+    ]
+}
+
+/** Room for a reply from a model that thinks first. What every model with the window for it gets. */
+const RESERVE_OUTPUT = 8192
+
+/**
+ * `context.reserveOutput`, capped at a quarter of the window the runtime will resolve.
+ *
+ * A model the registry does not know resolves to 8,192 tokens, and a reserve of 8,192 is refused at load: `init` wrote
+ * thirteen files and then said so, for every llama.cpp and most Ollama models. The window is the one written below,
+ * else the registry's answer for this id, which is how `loadManifest` resolves it.
+ */
+function reserveLines(model: string, window: MeasuredWindow | undefined): readonly string[] {
+    const resolved = window?.tokens ?? matchCapabilities(model).capabilities.contextWindow
+    const reserve = Math.max(1, Math.min(RESERVE_OUTPUT, Math.floor(resolved / 4)))
+    return [
+        `  # How much of the window to keep free for the reply, so the prompt cannot crowd it out.`,
+        `  # This is NOT a cap on what the model may generate — nothing is sent as max_tokens unless`,
+        ...(reserve === RESERVE_OUTPUT
+            ? [
+                  `  # you set model.main.maxTokens. Generous because a reasoning model thinks here too.`,
+              ]
+            : [
+                  `  # you set model.main.maxTokens. A quarter of the ${resolved}-token window this model`,
+                  `  # resolves to, so the prompt keeps the rest. If the server loads it with more, set`,
+                  `  # context.window to that number and raise this with it, up to about ${RESERVE_OUTPUT}.`,
+              ]),
+        `  reserveOutput: ${reserve}`,
     ]
 }
 
@@ -2823,17 +2903,15 @@ function manifestFor(answers: InitAnswers, window: MeasuredWindow | undefined): 
         `  # Tier 2 — re-asserted after the history, where attention is strongest.`,
         `  reminder: REMINDER.md`,
         ``,
-        `  # How much of the window to keep free for the reply, so the prompt cannot crowd it out.`,
-        `  # This is NOT a cap on what the model may generate — nothing is sent as max_tokens unless`,
-        `  # you set model.main.maxTokens. Generous because a reasoning model thinks here too.`,
-        `  reserveOutput: 8192`,
+        ...reserveLines(answers.model, window),
         ...(window === undefined
             ? []
             : [
                   ``,
                   `  # The window the endpoint published for ${answers.model} when this file was made, from`,
                   `  # ${window.source}. A fact about the endpoint, not the model: change it if the`,
-                  `  # model is served somewhere else.`,
+                  `  # model is served somewhere else, or a local server loads it with another size. Never`,
+                  `  # set it above the loaded size: some servers then cut the prompt with no error.`,
                   `  window: ${window.tokens}`,
               ]),
         ``,

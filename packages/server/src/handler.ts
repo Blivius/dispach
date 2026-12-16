@@ -526,6 +526,10 @@ export interface ProvisionedWire {
     readonly manifestPath: string
     readonly dir: string
     readonly files: readonly string[]
+    /** Secret answers left empty whose variable the server's environment already sets. Step names, never a value. */
+    readonly secretsFromEnv?: readonly string[]
+    /** What will work badly though nothing failed, such as a local model server's small context. */
+    readonly warnings?: readonly ErrorDetail[]
 }
 
 /** Which of a form's two models a listing or a check is for. */
@@ -2125,6 +2129,11 @@ export function createHandler(options: HandlerOptions): ServerHandler {
              * them to create a second one. `201` with `adopted: false` and the reason is the honest
              * answer — the thing they asked for exists, and it is not running yet.
              */
+            const secretsFromEnv =
+                created.secretsFromEnv === undefined
+                    ? {}
+                    : { secretsFromEnv: created.secretsFromEnv }
+            const warnings = created.warnings === undefined ? {} : { warnings: created.warnings }
             try {
                 if (template === undefined) await provision.claim?.(created.manifestPath)
                 const admitted = await runtime.adopt(created.manifestPath)
@@ -2133,6 +2142,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         id: created.agentId,
                         dir: created.dir,
                         files: created.files,
+                        ...secretsFromEnv,
+                        ...warnings,
                         adopted: admitted.map((agent) => agent.id),
                     },
                     201,
@@ -2143,6 +2154,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         id: created.agentId,
                         dir: created.dir,
                         files: created.files,
+                        ...secretsFromEnv,
+                        ...warnings,
                         adopted: [],
                         error: isHarnessError(error)
                             ? error.toDetail()

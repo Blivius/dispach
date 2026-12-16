@@ -85,7 +85,7 @@ describe("the happy path", () => {
         const partial = partialOf(state)
         expect(partial.user).toBe("Moeen")
         expect(partial.preset).toBe("deepseek")
-        expect(partial.model).toBe("deepseek-v4-flash")
+        expect(partial.model).toBe("deepseek-flash")
         // Nobody chose a directory, so the confirm screen has to derive the one `complete()` will write:
         // an empty row here is the last thing read before the files land.
         expect(partial.dirChoice).toBe(undefined)
@@ -165,7 +165,7 @@ describe("back navigation", () => {
         expect(currentQuestion(state)?.fallback).toBe("https://api.deepseek.com/v1")
         state = commit(state) // its endpoint
         state = answer(state, "") // no key yet
-        expect(currentQuestion(state)?.fallback).toBe("deepseek-v4-flash")
+        expect(currentQuestion(state)?.fallback).toBe("deepseek-flash")
     })
 
     test("declining the confirm screen reopens the last question", () => {

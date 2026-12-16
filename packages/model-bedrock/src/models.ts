@@ -36,18 +36,26 @@ interface ProfileSummary {
     readonly inferenceProfileId?: string | undefined
     readonly inferenceProfileName?: string | undefined
     readonly status?: string | undefined
+    /** The foundation model it routes to, once per region: `arn:aws:bedrock:<region>::foundation-model/<id>`. */
+    readonly models?: readonly { readonly modelArn?: string | undefined }[] | undefined
 }
 
 /**
  * Keep what an agent can call: text out, active, and on demand for a bare id. A model offered only through a profile
  * (`INFERENCE_PROFILE` without `ON_DEMAND`) is dropped as a bare id because calling it that way is refused; its
- * profile carries it instead.
+ * profile carries it instead. A profile says nothing about what it answers with, so it is judged by the model it routes
+ * to; one whose model this region does not list is kept, because a newer model is often reachable only this way.
  */
 export function bedrockModelsFrom(
     foundation: readonly FoundationSummary[],
     profiles: readonly ProfileSummary[],
 ): BedrockModel[] {
     const models: BedrockModel[] = []
+    const notText = new Set(
+        foundation
+            .filter((model) => model.outputModalities?.includes("TEXT") === false)
+            .map((model) => model.modelId),
+    )
     for (const model of foundation) {
         if (model.modelId === undefined) continue
         if (model.outputModalities !== undefined && !model.outputModalities.includes("TEXT"))
@@ -65,6 +73,7 @@ export function bedrockModelsFrom(
     for (const profile of profiles) {
         if (profile.inferenceProfileId === undefined) continue
         if (profile.status !== undefined && profile.status !== "ACTIVE") continue
+        if (profile.models?.some((model) => notText.has(model.modelArn?.split("/").pop()))) continue
         models.push({
             id: profile.inferenceProfileId,
             profile: true,

@@ -142,7 +142,7 @@ export const COMMANDS: readonly CommandSpec[] = [
                 name: "fallback-base-url",
                 kind: "string",
                 placeholder: "url",
-                help: "the fallback's endpoint, for a custom one",
+                help: "the fallback's endpoint, for a custom or a local one",
             },
             {
                 name: "fallback-region",

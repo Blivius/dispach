@@ -204,6 +204,36 @@ describe("creating an agent", () => {
         await runtime.stop()
     })
 
+    test("the secrets the server's environment answers are passed on, and absent otherwise", async () => {
+        const dir = workspace(OTHER)
+        const provisioner = fakeProvisioner(`${dir}/agent.yaml`)
+        const body = async (provision: Provisioner) => {
+            const { runtime, call } = await harness({
+                token: TOKEN,
+                provision,
+                origin: { host: "127.0.0.1" },
+            })
+            try {
+                const response = await local(call)("POST", "/v1/agents", {
+                    body: { answers: { name: "x" } },
+                })
+                expect(response.status).toBe(201)
+                return (await response.json()) as Record<string, unknown>
+            } finally {
+                await runtime.stop()
+            }
+        }
+        expect(await body(provisioner)).not.toHaveProperty("secretsFromEnv")
+        const named: Provisioner = {
+            ...provisioner,
+            create: async (answers) => ({
+                ...(await provisioner.create(answers)),
+                secretsFromEnv: ["apiKey"],
+            }),
+        }
+        expect((await body(named)).secretsFromEnv).toEqual(["apiKey"])
+    })
+
     test("a manifest that cannot be adopted is still a 201, with the reason", async () => {
         const dir = workspace()
         // The same id this harness already hosts, so `adopt` refuses with `agent_already_hosted`.

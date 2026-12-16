@@ -266,7 +266,7 @@ describe("initCommand", () => {
             env: STUB_ENV,
         })
         expect(loaded.manifest.id).toBe("milo")
-        expect(loaded.manifest.model.main.id).toBe("deepseek-v4-flash")
+        expect(loaded.manifest.model.main.id).toBe("deepseek-flash")
 
         const { workspace, warnings } = resolveWorkspace(loaded, {
             delimiters: "markdown",
@@ -455,6 +455,39 @@ describe("initCommand", () => {
         expect(out).toContain(`${BRAND.slug} channels pair milo telegram`)
         // The service is the default too; a container's supervisor already does its job, so it is not offered there.
         if (!inContainer()) expect(out).toContain(`${BRAND.slug} daemon install`)
+    })
+
+    test("--yes says which key variable it found in the environment, and only when it found one", async () => {
+        const names = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"]
+        const before = names.map((name) => [name, process.env[name]] as const)
+        const write = process.stdout.write.bind(process.stdout)
+        const printed = async () => {
+            let out = ""
+            process.stdout.write = ((chunk: string) => {
+                out += chunk
+                return true
+            }) as typeof process.stdout.write
+            try {
+                const dir = scratch()
+                const google = { ...FLAGS, dir, provider: "google", model: "gemini-2.5-pro" }
+                expect(await initCommand(google)).toBe(EXIT_OK)
+            } finally {
+                process.stdout.write = write
+            }
+            return out
+        }
+        try {
+            for (const name of names) delete process.env[name]
+            expect(await printed()).not.toContain("using the key in")
+            process.env.GEMINI_API_KEY = "sk-in-the-environment"
+            const out = await printed()
+            expect(out).toContain("using the key in GEMINI_API_KEY, set in your environment\n")
+            expect(out).not.toContain("sk-in-the-environment")
+        } finally {
+            for (const [name, value] of before)
+                if (value === undefined) delete process.env[name]
+                else process.env[name] = value
+        }
     })
 
     test("the commented blocks are real config: uncommenting phases now loads", async () => {

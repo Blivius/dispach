@@ -29,18 +29,20 @@ import {
     type InitStep,
     modelKeys,
     planFiles,
+    providerFor,
     type QuestionDefaults,
     SKILLS_CHOICES,
     slugify,
     TELEGRAM_TOKEN_ENV,
     validateAnswer,
     webBackendByValue,
+    windowKey,
 } from "#lib/init-flow"
-import { initDefaults, saveTypedKey } from "#lib/init-live"
+import { initDefaults, localWindow, probeKey, saveTypedKey } from "#lib/init-live"
 import { findAndInstallSkill } from "#lib/init-skills"
 import { type PairOutcome, pairLater, pairWhatsApp } from "#lib/init-whatsapp"
 import { negotiateKeyboard } from "#lib/keyboard"
-import { measuredWindow } from "#lib/measure-window"
+import { measuredWindow, smallWindowWarning } from "#lib/measure-window"
 import { resolveModeFromProcess } from "#lib/output"
 import { claimManifest } from "#lib/owner"
 import { checkAgentLoads, complete, FLAG_FOR, fillDefaults, writeAgentFiles } from "#lib/provision"
@@ -92,7 +94,7 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     // The catalogue and what this machine has saved, before the first question: a flag naming a provider is checked
     // against the same list the wizard offers. Only at a terminal is models.dev asked for a newer copy and are the
     // local ports probed; `--yes` reads the vendored snapshot and reaches no network.
-    const defaults = await initDefaults(agentsDir(), process.env, interactive)
+    let defaults = await initDefaults(agentsDir(), process.env, interactive)
     const partial = fromFlags(options, defaults)
 
     if (interactive) {
@@ -101,7 +103,10 @@ async function runInit(options: InitOptions): Promise<InitResult> {
         // backed out, and nothing is written.
         const collected = await runWizard(partial, defaults)
         if (collected === undefined) return { kind: "aborted" }
-        Object.assign(partial, collected)
+        Object.assign(partial, collected.answers)
+        // With what the wizard learned: a local server that refused its listing has a key now, and resolved against
+        // the defaults from before the first question its role would be keyless and the key dropped.
+        defaults = collected.defaults
     } else {
         fillDefaults(
             partial,
@@ -112,22 +117,29 @@ async function runInit(options: InitOptions): Promise<InitResult> {
 
     // Asked once, here, and never at boot: the endpoint's own window beats the registry's guess by
     // model id (decision 14.124). Unknown is fine; the registry stays in charge.
-    const completed = await savedKeys(complete(partial, defaults))
+    const given = complete(partial, defaults)
+    const completed = await savedKeys(given)
     // The wizard runs a sign-in itself, so only a scripted run can arrive here with one unfinished.
     if (!interactive) refuseUnfinishedSignIn(completed, defaults)
-    const keyForProbe =
-        completed.apiKey ??
-        (completed.apiKeyEnv === undefined ? undefined : process.env[completed.apiKeyEnv])
+    // From the role before its typed key was saved: a local server started with `--api-key` answers nothing without it.
+    const main = given.roles?.main
+    const keyForProbe = main === undefined ? undefined : probeKey(main, defaults, process.env)
     // Only when someone is at the keyboard or asked for it: `init --yes` and a pipe reach no network.
     // Not probed for Bedrock: the probe speaks chat-completions, and there is no URL to ask.
-    const window =
-        (interactive || options.measureWindow === true) && completed.baseUrl !== ""
-            ? await measuredWindow(completed.baseUrl, completed.model, {
-                  ...(keyForProbe === undefined || keyForProbe === ""
-                      ? {}
-                      : { apiKey: keyForProbe }),
-              })
-            : undefined
+    // What the wizard read right after its check wins: Ollama answers only while the model is loaded.
+    const ask = interactive || options.measureWindow === true
+    const fallback = given.roles?.fallback
+    const [window, fallbackWindow] = await Promise.all([
+        (main && defaults.windows?.[windowKey(main)]) ??
+            (ask && completed.baseUrl !== ""
+                ? measuredWindow(completed.baseUrl, completed.model, {
+                      ...(keyForProbe === undefined ? {} : { apiKey: keyForProbe }),
+                  })
+                : undefined),
+        fallback &&
+            (defaults.windows?.[windowKey(fallback)] ??
+                (ask ? localWindow(fallback, defaults, process.env) : undefined)),
+    ])
     const answers = completed
     const targetDir = resolve(process.cwd(), answers.dir)
 
@@ -137,6 +149,19 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     // was silence, not permission.
     const note = outsideSandboxNote(targetDir)
     if (note !== undefined) process.stderr.write(`${note}\n`)
+    // The wizard showed this too, on a screen that is gone by now; here it stays above the next steps.
+    for (const warning of [
+        main && smallWindowWarning(providerFor(main.provider, defaults), main.id, window),
+        fallback &&
+            smallWindowWarning(
+                providerFor(fallback.provider, defaults),
+                fallback.id,
+                fallbackWindow,
+                "fallback",
+            ),
+    ])
+        if (warning !== undefined)
+            process.stderr.write(`warning: ${warning.message}\n  hint: ${warning.hint}\n`)
     const manifestPath = join(targetDir, "agent.yaml")
     const files = planFiles(answers, window)
 
@@ -195,6 +220,11 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     // is missing, and a refusal falls back to naming the command. The one outcome that must not
     // happen is a silent skip after somebody said yes.
     process.stdout.write(`wrote ${files.length} files to ${targetDir} — validated ok\n`)
+    // The wizard said so at the key question; a scripted run would otherwise not know which variable it chose.
+    if (!interactive)
+        for (const [name, value] of modelKeys(answers))
+            if (value === "" && (process.env[name] ?? "") !== "")
+                process.stdout.write(`using the key in ${name}, set in your environment\n`)
 
     // After the load check, so a skill is only ever added to an agent already known to be valid; before
     // the service install, so what gets started is the finished agent rather than one a skill lands in a
@@ -440,28 +470,34 @@ function fromFlags(
  *
  * Same shape as run.ts's rich path: literal `import("ink")`, `markTerminalDirty()` before the
  * render, `exitOnCtrlC: false` (the wizard owns ^C as abort), `onExit` unmount. The component
- * calls `onDone` with the collected answers (or undefined on abort) and exits itself; the value
- * is read after `waitUntilExit`.
+ * calls `onDone` with the collected answers (or undefined on abort) and the defaults they were
+ * answered under, and exits itself; both are read after `waitUntilExit`.
  */
 async function runWizard(
     partial: Partial<Record<InitStep, string>>,
     defaults: QuestionDefaults,
-): Promise<Partial<Record<InitStep, string>> | undefined> {
+): Promise<
+    | {
+          readonly answers: Partial<Record<InitStep, string>>
+          readonly defaults: QuestionDefaults
+      }
+    | undefined
+> {
     const [{ render }, { createElement }, { WizardApp }] = await Promise.all([
         import("ink"),
         import("react"),
         import("#components/WizardApp"),
     ])
 
-    let collected: Partial<Record<InitStep, string>> | undefined
+    let collected: Awaited<ReturnType<typeof runWizard>>
     markTerminalDirty()
     const instance = render(
         createElement(WizardApp, {
             title: `${BRAND.name} ${VERSION}`,
             given: partial,
             defaults,
-            onDone: (answers) => {
-                collected = answers
+            onDone: (answers, learned) => {
+                collected = answers === undefined ? undefined : { answers, defaults: learned }
             },
         }),
         { exitOnCtrlC: false, ...negotiateKeyboard() },

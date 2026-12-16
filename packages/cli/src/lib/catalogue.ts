@@ -54,6 +54,8 @@ export interface CatalogueProvider {
     readonly baseUrl: string
     /** The provider's own key variable, when it names one: `OPENAI_API_KEY`. */
     readonly keyEnv?: string
+    /** Other names the provider reads the same key from (`GEMINI_API_KEY` beside `GOOGLE_API_KEY`). See `keyEnvFor`. */
+    readonly otherKeyEnvs?: readonly string[]
     /** A local server that takes no key unless it was started with one. */
     readonly keyless: boolean
     readonly lister: ListerKind
@@ -281,10 +283,31 @@ function transportOf(npm: string | undefined): CatalogueTransport {
  * the AWS chain). Prefer a name that says key or token.
  */
 export function keyEnvOf(env: readonly string[] | undefined): string | undefined {
-    const name = env?.find((candidate) => /(_API_KEY|_TOKEN|_KEY)$/.test(candidate)) ?? env?.[0]
-    // A name that starts with a digit cannot be exported by any shell (`302AI_API_KEY`), so it gets a leading
-    // underscore, which keeps it recognisable and valid (decision 21.19).
-    return name !== undefined && /^[0-9]/.test(name) ? `_${name}` : name
+    const name = env?.find((candidate) => KEY_NAME.test(candidate)) ?? env?.[0]
+    return name === undefined ? undefined : exportable(name)
+}
+
+/** A variable whose value is the secret, by its name: never `AZURE_RESOURCE_NAME` or `GOOGLE_CLOUD_PROJECT`. */
+const KEY_NAME = /(_API_KEY|_TOKEN|_KEY)$/
+
+/**
+ * A name that starts with a digit cannot be exported by any shell (`302AI_API_KEY`), so it gets a leading
+ * underscore, which keeps it recognisable and valid (decision 21.19).
+ */
+const exportable = (name: string): string => (/^[0-9]/.test(name) ? `_${name}` : name)
+
+/**
+ * The variable to read a provider's key from: its own, unless only another of its names is set.
+ *
+ * models.dev lists three for Google and the first is not the one most people export, so a `GEMINI_API_KEY` already in
+ * the environment was ignored and the agent was written naming a variable nobody had set.
+ */
+export function keyEnvFor(
+    provider: CatalogueProvider,
+    isSet: (name: string) => boolean,
+): string | undefined {
+    if (provider.keyEnv === undefined || isSet(provider.keyEnv)) return provider.keyEnv
+    return provider.otherKeyEnvs?.find(isSet) ?? provider.keyEnv
 }
 
 function modelsOf(provider: SnapshotProvider): CatalogueModel[] {
@@ -328,6 +351,14 @@ export function buildCatalogue(snapshot: CatalogueSnapshot): Catalogue {
         }
         const transport = override?.transport ?? transportOf(provider.npm)
         const keyEnv = override?.keyEnv ?? keyEnvOf(provider.env)
+        // None where an override names the key: Bedrock's other names are the AWS chain's, not a key to paste.
+        const otherKeyEnvs =
+            override?.keyEnv !== undefined
+                ? []
+                : (provider.env ?? [])
+                      .filter((name) => KEY_NAME.test(name))
+                      .map(exportable)
+                      .filter((name) => name !== keyEnv)
         const entry: CatalogueProvider = {
             id,
             name: provider.name,
@@ -335,6 +366,7 @@ export function buildCatalogue(snapshot: CatalogueSnapshot): Catalogue {
             transport,
             baseUrl: baseUrl.replace(/\/+$/, ""),
             ...(keyEnv === undefined ? {} : { keyEnv }),
+            ...(otherKeyEnvs.length === 0 ? {} : { otherKeyEnvs }),
             keyless: false,
             lister:
                 override?.lister ?? (transport === "anthropic-messages" ? "anthropic" : "openai"),

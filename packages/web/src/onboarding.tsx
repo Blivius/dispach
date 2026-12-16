@@ -243,6 +243,12 @@ export function Created(props: {
                     )}
                 </p>
             )}
+            {props.result.warnings?.map((warning) => (
+                <div key={warning.code} className="warning">
+                    <p className="warning-message">{warning.message}</p>
+                    <p className="hint">{warning.hint}</p>
+                </div>
+            ))}
             {props.blank.length === 0 ? null : (
                 <div className="blank-secrets">
                     <p>
@@ -296,7 +302,7 @@ export function Onboarding(props: {
         return (
             <Created
                 result={props.result}
-                blank={blankSecrets(props.offer.steps, props.answers)}
+                blank={blankSecrets(props.offer.steps, props.answers, props.result.secretsFromEnv)}
                 onOpen={props.onOpen}
             />
         )

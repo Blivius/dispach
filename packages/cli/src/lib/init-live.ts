@@ -10,15 +10,45 @@
 import { BRAND, CHATGPT_AUTH, planCredentials } from "@dispach/core"
 import { bedrockTransport } from "@dispach/model-bedrock"
 import { loadCatalogue } from "#lib/catalogue-store"
-import { CUSTOM_PROVIDER, type QuestionDefaults, type RoleAnswer } from "#lib/init-flow"
+import {
+    CUSTOM_PROVIDER,
+    providerFor,
+    type QuestionDefaults,
+    type RoleAnswer,
+    validateAnswer,
+} from "#lib/init-flow"
 import { detectLocalServers } from "#lib/local-probe"
+import { type MeasuredWindow, measuredWindow } from "#lib/measure-window"
 import { listModels, type ModelListing } from "#lib/model-list"
 import { planCredentialsPath } from "#lib/plan"
 import { canonicalName, listSaved, readSavedKey, savedKeySource, saveKey } from "#lib/saved-keys"
-import { listProvider } from "#lib/serve-auth"
+import { keyFor, listProvider } from "#lib/serve-auth"
 import { type VerifyOutcome, verifyModel } from "#lib/verify-model"
 
 type Env = Readonly<Record<string, string | undefined>>
+
+/**
+ * What the pure flow may know about an environment: which names are set, never a value, and the AWS region.
+ *
+ * Shared by `init` and `serve`'s provisioner, so both name the key variable and the region the process really has.
+ */
+export function environmentDefaults(env: Env): Pick<QuestionDefaults, "envKeys" | "awsRegion"> {
+    const region = [env.AWS_REGION, env.AWS_DEFAULT_REGION].find(
+        (value) => value !== undefined && value !== "",
+    )
+    return {
+        envKeys: new Set(
+            Object.entries(env)
+                .filter(([, value]) => value !== undefined && value !== "")
+                .map(([name]) => name),
+        ),
+        // Checked here because it becomes a question's default, and a default that fails its own question never ends
+        // the scripted walk.
+        ...(region !== undefined && validateAnswer("region", region).ok
+            ? { awsRegion: region.trim() }
+            : {}),
+    }
+}
 
 /**
  * The catalogue and what this machine already has. `live` is a person at a terminal: only then is models.dev asked
@@ -42,12 +72,7 @@ export async function initDefaults(
             saved.filter((entry) => entry.keyEnding !== undefined).map((entry) => entry.name),
         ),
         planSignedIn: saved.some((entry) => entry.accounts.some((account) => account.plan)),
-        // Names only: the pure flow decides wording from whether a key is exported, and never sees one.
-        envKeys: new Set(
-            Object.entries(env)
-                .filter(([, value]) => value !== undefined && value !== "")
-                .map(([name]) => name),
-        ),
+        ...environmentDefaults(env),
     }
 }
 
@@ -55,6 +80,56 @@ export async function initDefaults(
 function keyOf(role: RoleAnswer, env: Env): string | undefined {
     if (role.apiKey !== undefined) return role.apiKey
     return role.apiKeyEnv === undefined ? undefined : env[role.apiKeyEnv]
+}
+
+/**
+ * The key `init` asks the endpoint's window with: the listing's own rule (`keyFor`), so a window the listing could
+ * read is one the probe can, and a saved key still goes only to its provider's own endpoint.
+ */
+export function probeKey(
+    role: RoleAnswer,
+    defaults: QuestionDefaults,
+    env: Env,
+): string | undefined {
+    const provider = providerFor(role.provider, defaults)
+    if (provider === undefined) return undefined
+    const key = keyFor(
+        provider,
+        {
+            baseUrl: role.baseUrl,
+            apiKey: keyOf(role, env) || undefined,
+            credential: role.credential,
+        },
+        env,
+    )
+    return typeof key === "string" && key !== "" ? key : undefined
+}
+
+/**
+ * What a role's *local* server loaded its model with, or undefined for a hosted provider, which is not contacted. A
+ * custom endpoint may be either, so it is asked, and answers only when a local server's own route did.
+ *
+ * The wizard and `POST /v1/provision/verify` ask right after the check loaded the model. Asked later, Ollama may have unloaded it to make room for
+ * the fallback, and the answer would be unknown.
+ */
+export async function localWindow(
+    role: RoleAnswer,
+    defaults: QuestionDefaults,
+    env: Env,
+): Promise<MeasuredWindow | undefined> {
+    const custom = role.provider === CUSTOM_PROVIDER.id
+    if (
+        role.baseUrl === undefined ||
+        (!custom && providerFor(role.provider, defaults)?.group !== "local")
+    )
+        return undefined
+    const apiKey = probeKey(role, defaults, env)
+    const window = await measuredWindow(
+        role.baseUrl,
+        role.id,
+        apiKey === undefined ? {} : { apiKey },
+    )
+    return custom && window?.server === undefined ? undefined : window
 }
 
 /**

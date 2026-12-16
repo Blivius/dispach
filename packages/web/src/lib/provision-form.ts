@@ -133,14 +133,17 @@ export function payloadFor(
  * the one thing no route can fix: `.env` is a **protected path**, so neither the agent nor the API
  * can fill it in afterwards. Named by the step's own `prompt` rather than by an environment
  * variable, because a step-to-variable map here would be a second copy of the one the generated
- * `.env` already writes as comments.
+ * `.env` already writes as comments. `fromEnv` is the created agent's `secretsFromEnv`: the steps the
+ * server's own environment answers, which only the server can know and which need nothing filled in.
  */
 export function blankSecrets(
     steps: readonly ProvisionStepLike[],
     answers: Answers,
+    fromEnv: readonly string[] = [],
 ): readonly ProvisionStepLike[] {
     return visibleSteps(steps, answers).filter(
-        (step) => step.secret && (answers[step.step] ?? "").trim() === "",
+        (step) =>
+            step.secret && (answers[step.step] ?? "").trim() === "" && !fromEnv.includes(step.step),
     )
 }
 
@@ -187,6 +190,21 @@ export function carryAnswers(
         if (untouched || gone) out[step.step] = step.fallback
     }
     return out
+}
+
+/**
+ * Check each model in turn, the main one first, and answer in that order.
+ *
+ * Never together: a local server with room for one model unloads it to load the other, and the host reads the size
+ * the main model was loaded with right after its own check.
+ */
+export async function checkInTurn<Slot, Result>(
+    slots: readonly Slot[],
+    check: (slot: Slot) => Promise<Result>,
+): Promise<readonly Result[]> {
+    const results: Result[] = []
+    for (const slot of slots) results.push(await check(slot))
+    return results
 }
 
 /**

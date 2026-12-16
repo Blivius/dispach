@@ -268,6 +268,37 @@ describe("what it says after creating one", () => {
     })
 })
 
+test("a created agent's warning is shown with its hint", () => {
+    const html = form(initialAnswers(STEPS), {
+        result: {
+            id: "milo",
+            dir: "/agents/milo",
+            files: [],
+            adopted: ["milo"],
+            warnings: [{ code: "model_window_small", message: "4,096 tokens", hint: "raise it" }],
+        },
+    })
+    expect(html).toContain("4,096 tokens")
+    expect(html).toContain("raise it")
+})
+
+describe("a key the server already has", () => {
+    test("is not reported as needed; one it does not have still is", () => {
+        const created = (secretsFromEnv?: readonly string[]) =>
+            form(initialAnswers(STEPS), {
+                result: {
+                    id: "milo",
+                    dir: "/agents/milo",
+                    files: [],
+                    adopted: ["milo"],
+                    ...(secretsFromEnv === undefined ? {} : { secretsFromEnv }),
+                },
+            })
+        expect(created(["apiKey"])).not.toContain("needed before this works")
+        expect(created()).toContain("needed before this works: Model API key")
+    })
+})
+
 describe("the model fields (42b)", () => {
     const withModel = offer({
         steps: [

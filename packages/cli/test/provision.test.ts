@@ -14,10 +14,11 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test"
+import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { type HarnessError, loadManifest } from "@dispach/core"
+import { join, resolve } from "node:path"
+import { BRAND, type HarnessError, loadManifest } from "@dispach/core"
 import { loadCatalogue } from "#lib/catalogue-store"
 import { dirFor, INIT_DEFAULTS, SECRET_STEPS, STEP_ORDER } from "#lib/init-flow"
 import {
@@ -25,6 +26,7 @@ import {
     provisionAgent,
     provisionRole,
     provisionSteps,
+    provisionWindow,
     toProvisionStep,
 } from "#lib/provision"
 // The console's own module, imported rather than copied, so the drift test below compares the value it sends.
@@ -252,7 +254,15 @@ describe("the branches a single walk cannot reach", () => {
          */
         expect(named("region")?.requires).toEqual({ step: "preset", value: "amazon-bedrock" })
         expect(named("profile")?.requires).toEqual({ step: "auth", value: "profile" })
-        expect(named("fallbackBaseUrl")?.requires).toEqual({ step: "fallback", value: "custom" })
+        // The first provider whose endpoint is asked: a local one, whose address is only a guess. A form re-walks
+        // when the choice changes, so `custom` and every other local server open it there.
+        expect(named("fallbackBaseUrl")?.requires).toEqual({ step: "fallback", value: "ollama" })
+        for (const fallback of ["custom", "ollama"]) {
+            const rewalked = provisionSteps(defaults(), { fallback })
+            expect(
+                rewalked.find((step) => step.step === "fallbackBaseUrl")?.requires,
+            ).toBeUndefined()
+        }
         expect(named("fallbackModel")?.requires).toEqual({ step: "fallback", value: "openai" })
     })
 
@@ -802,6 +812,203 @@ describe("what init no longer asks, over the wire (21.34)", () => {
     })
 })
 
+describe("what the server's own machine already knows", () => {
+    const answers = { user: "M", name: "Milo", purpose: "x", preset: "deepseek" }
+
+    test("a key left empty that the server's environment sets is named, and only then", () => {
+        // Found live: the console said "needed before this works" about an agent that was answering.
+        const envKeys = new Set(["DEEPSEEK_API_KEY"])
+        const created = (extra: Record<string, string>, env?: ReadonlySet<string>) =>
+            provisionAgent({
+                answers: { ...answers, ...extra },
+                defaults: { ...defaults(), ...(env === undefined ? {} : { envKeys: env }) },
+            }).secretsFromEnv
+        expect(created({}, envKeys)).toEqual(["apiKey"])
+        // A form sends the field it left empty rather than leaving it out.
+        expect(created({ apiKey: "" }, envKeys)).toEqual(["apiKey"])
+        expect(created({})).toBeUndefined()
+        // Typed, so it was not left empty; and a switched-off search has no key to want.
+        expect(created({ apiKey: "sk-x" }, envKeys)).toBeUndefined()
+        expect(created({ apiKey: "sk-x" }, new Set(["TAVILY_API_KEY"]))).toBeUndefined()
+        expect(created({ apiKey: "sk-x", web: "search" }, new Set(["TAVILY_API_KEY"]))).toEqual([
+            "webKey",
+        ])
+    })
+
+    test("a local server is asked what it loaded, and the file says it; a hosted one is not asked", async () => {
+        const real = globalThis.fetch
+        const urls: string[] = []
+        globalThis.fetch = (async (url: unknown) => {
+            urls.push(String(url))
+            return String(url).endsWith("/props")
+                ? Response.json({ default_generation_settings: { n_ctx: 4096 } })
+                : new Response("", { status: 404 })
+        }) as typeof globalThis.fetch
+        try {
+            const base = defaults()
+            const local = {
+                ...answers,
+                preset: "ollama",
+                baseUrl: "http://gpu:8080/v1",
+                model: "nobody-knows-this-model",
+            }
+            const window = await provisionWindow(local, base)
+            const written = provisionAgent({ answers: local, defaults: base, window })
+            const { context } = loadManifest(written.manifestPath).manifest
+            expect([context.window, context.reserveOutput]).toEqual([4096, 1024])
+            expect(written.warnings?.map((warning) => warning.code)).toEqual(["model_window_small"])
+            const unknown = provisionAgent({
+                answers: { ...local, name: "quiet" },
+                defaults: base,
+            })
+            expect(unknown).not.toHaveProperty("warnings")
+
+            urls.length = 0
+            expect(await provisionWindow({ ...answers, model: "m" }, base)).toBeUndefined()
+            // Nothing named yet: refusing or defaulting that is `provisionAgent`'s job.
+            expect(await provisionWindow({ name: "x" }, base)).toBeUndefined()
+            expect(urls).toEqual([])
+        } finally {
+            globalThis.fetch = real
+        }
+    })
+})
+
+/** The end of the pipe: what `serve` hands the route. Every layer above can be right with one of them unconnected. */
+test("a served create knows the server's keys, region and local window", async () => {
+    const entry = resolve(import.meta.dirname, "..", "dist", "index.js")
+    if (!existsSync(entry)) {
+        console.warn(`skipped: ${entry} is missing; run \`bun run build\` first`)
+        return
+    }
+    const home = sandbox()
+    const local = { user: "M", name: "Host", purpose: "x", preset: "ollama", model: "weird" }
+    const host = provisionAgent({
+        answers: local,
+        defaults: { agentDirBase: join(home, "agents") },
+    })
+    const models = Bun.serve({
+        port: 0,
+        fetch: (request) =>
+            new URL(request.url).pathname === "/props"
+                ? Response.json({ default_generation_settings: { n_ctx: 4096 } })
+                : new Response("", { status: 404 }),
+    })
+    // An Ollama with room for one model: it lists only the last one asked.
+    let loaded: string | undefined
+    const ollama = Bun.serve({
+        port: 0,
+        fetch: async (request) => {
+            const { pathname } = new URL(request.url)
+            if (pathname === "/api/ps")
+                return Response.json({
+                    models: loaded === undefined ? [] : [{ name: loaded, context_length: 4096 }],
+                })
+            if (pathname !== "/v1/chat/completions") return new Response("", { status: 404 })
+            loaded = ((await request.json()) as { model: string }).model
+            const chunk = {
+                choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }],
+            }
+            return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+                headers: { "content-type": "text/event-stream" },
+            })
+        },
+    })
+    const child = spawn(process.execPath, [entry, "serve", host.manifestPath, "--port", "0"], {
+        cwd: home,
+        env: {
+            ...process.env,
+            HOME: home,
+            [`${BRAND.envPrefix}HOME`]: home,
+            [`${BRAND.envPrefix}NO_BOOTSTRAP`]: "1",
+            DEEPSEEK_API_KEY: "never-shown",
+            AWS_REGION: "us-west-2",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+    })
+    try {
+        let out = ""
+        const claim = await new Promise<{ url: string; token: string }>((done, fail) => {
+            const timer = setTimeout(() => fail(new Error(`never served:\n${out}`)), 20_000)
+            const read = (chunk: Buffer) => {
+                out += chunk.toString()
+                const found = /(http:\/\/127\.0\.0\.1:\d+)\/\?claim=(\S+)/.exec(out)
+                if (found?.[1] === undefined || found[2] === undefined) return
+                clearTimeout(timer)
+                done({ url: found[1], token: found[2] })
+            }
+            child.stdout.on("data", read)
+            child.stderr.on("data", read)
+        })
+        const post = async (path: string, body: unknown, token: string) => {
+            const response = await fetch(`${claim.url}${path}`, {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify(body),
+            })
+            return (await response.json()) as Record<string, unknown>
+        }
+        const { secret } = await post("/v1/keys", { label: "test" }, claim.token)
+        const key = String(secret)
+
+        const deep = { user: "M", name: "Deep", purpose: "x", preset: "deepseek" }
+        const created = await post("/v1/agents", { answers: deep }, key)
+        expect(created.secretsFromEnv).toEqual(["apiKey"])
+        expect(created.adopted).toEqual(["deep"])
+        expect(JSON.stringify(created)).not.toContain("never-shown")
+
+        const here = { ...local, name: "Local", baseUrl: `http://127.0.0.1:${models.port}/v1` }
+        const written = await post("/v1/agents", { answers: here }, key)
+        expect(readFileSync(join(String(written.dir), "agent.yaml"), "utf8")).toMatch(
+            /^ {2}window: 4096$/m,
+        )
+        expect(written.warnings).toMatchObject([{ code: "model_window_small" }])
+        expect(created).not.toHaveProperty("warnings")
+
+        // What the console does: check the main model, check the fallback (which unloads it), create. A custom
+        // endpoint is never asked by the create, so there the check's answer is the only one.
+        const base = `http://127.0.0.1:${ollama.port}/v1`
+        for (const preset of ["ollama", "custom"]) {
+            const answers = {
+                ...local,
+                ...{ name: `Two ${preset}`, preset, baseUrl: base, model: `${preset}-main:1b` },
+                ...{ fallback: "ollama", fallbackBaseUrl: base, fallbackModel: "spare:1b" },
+                ...(preset === "custom" ? { apiKey: "sk-x" } : {}),
+            }
+            for (const slot of ["main", "fallback"])
+                expect(await post("/v1/provision/verify", { answers, slot }, key)).toMatchObject({
+                    ok: true,
+                })
+            expect(loaded).toBe("spare:1b")
+            const two = await post("/v1/agents", { answers }, key)
+            expect(two.warnings).toMatchObject([
+                { message: expect.stringContaining(`Ollama loaded ${preset}-main:1b`) },
+            ])
+            expect(readFileSync(join(String(two.dir), "agent.yaml"), "utf8")).toMatch(
+                /^ {2}window: 4096$/m,
+            )
+        }
+
+        const walk = async (preset: string) =>
+            (await post("/v1/provision/steps", { answers: { preset } }, key)).steps as {
+                step: string
+                prompt: string
+                fallback: string
+            }[]
+        const region = (await walk("amazon-bedrock")).find((step) => step.step === "region")
+        expect(region?.fallback).toBe("us-west-2")
+        // A `read` caller gets this walk, so it names no variable this host has set.
+        expect(JSON.stringify(await walk("deepseek"))).not.toContain("is set here")
+    } finally {
+        child.kill()
+        await models.stop(true)
+        await ollama.stop(true)
+    }
+}, 40_000)
+
 describe("a form's answers re-walk the questions (42b)", () => {
     /**
      * `GET /v1/provision` is walked from the defaults, so a form that picked DeepSeek was still offered
@@ -821,7 +1028,7 @@ describe("a form's answers re-walk the questions (42b)", () => {
     test("what follows the provider is that provider's", async () => {
         const steps = provisionSteps(await withCatalogue(), { preset: "deepseek" })
         expect(fallbackOf(steps, "baseUrl")?.fallback).toBe("https://api.deepseek.com")
-        expect(fallbackOf(steps, "model")?.fallback).toBe("deepseek-v4-flash")
+        expect(fallbackOf(steps, "model")?.fallback).toBe("deepseek-flash")
         expect(fallbackOf(steps, "apiKey")?.prompt).toBe("DeepSeek API key")
         // The answer stays on the step it answers; the step's fallback is still the default.
         expect(fallbackOf(steps, "preset")?.fallback).toBe("openai")
