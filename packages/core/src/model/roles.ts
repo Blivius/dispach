@@ -319,11 +319,20 @@ export function windowReport(manifest: AgentManifest): readonly RoleWindow[] {
         const declared = manifest.model[role]
         const config = declared ?? manifest.model.main
         const configuredAs: ModelRole = (declared === undefined ? "main" : role) as ModelRole
+        const found = windowProvenance(config.id, config.capabilities)
+        // `context.window` beats the main model's own number wherever the prompt is budgeted, so a window `init`
+        // measured was being called a floor. The loader fills the field in, so only a different number is known to
+        // have been written. ponytail: one equal to the registry's still reads as the registry's; the loader would
+        // have to record which it was.
+        const window = configuredAs === "main" ? manifest.context.window : undefined
         return {
             role: role as ModelRole,
             configuredAs,
             modelId: config.id,
-            window: windowProvenance(config.id, config.capabilities),
+            window:
+                window === undefined || window === found.contextWindow
+                    ? found
+                    : { source: "manifest", pattern: undefined, contextWindow: window },
         }
     })
 }
