@@ -166,16 +166,6 @@ export function fileReadOutsideRoot(path: string, roots: readonly string[]): Too
     })
 }
 
-/** Where a path ends could not be worked out, so no check on it would mean anything. */
-export function fileLinkUnresolved(path: string, why: string): ToolError {
-    return new ToolError({
-        code: "file_link_unresolved",
-        message: `${path} was not opened: where it leads cannot be checked (${why}).`,
-        hint: "Nothing was read or changed. Links on the way are followed before a file is opened, and one of them could not be: it goes in a circle, its target is not plain text, the full path is too long, or a directory on the way may not be entered. Use the file's own path, without links.",
-        field: "path",
-    })
-}
-
 // ─── the agent's own configuration ───────────────────────────────────────────────────────
 
 export function configReadFailed(file: string, cause: string): ToolError {

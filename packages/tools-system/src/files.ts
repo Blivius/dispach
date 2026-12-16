@@ -32,9 +32,16 @@
  * one and reporting success.
  */
 
-import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises"
-import { dirname, isAbsolute, join, relative, resolve } from "node:path"
-import { stripControl, type Tool, type ToolHandler } from "@dispach/core"
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
+import {
+    type AgentFiles,
+    agentFiles,
+    isHarnessError,
+    stripControl,
+    type Tool,
+    type ToolHandler,
+    within,
+} from "@dispach/core"
 import {
     fileEditAmbiguous,
     fileEditNoMatch,
@@ -52,12 +59,10 @@ import {
     assertReadable,
     expandTilde,
     isWritable,
-    leadsTo,
     locate,
     type Roots,
     real,
     WORKSPACE_DIR,
-    within,
     writable,
 } from "./root.ts"
 import type { ShellSessions } from "./session.ts"
@@ -234,14 +239,10 @@ export function resolvePath(
  * still protected. Both refusals name what would change the answer, except the one that nothing does.
  *
  * Both look at where the path leads, not only at how it is written: a link in the workspace would
- * otherwise carry a write out of the roots, or onto the `.env` beside it.
- *
- * What remains: the check and the write are two steps, so a link put in place between them is followed. A
- * command left running in the background can win that race, a confined one included. And a hard link has
- * no target to see.
+ * otherwise carry a write out of the roots, or onto the `.env` beside it. `target` is that place, and the
+ * file then opened is the one there (`writer`). A hard link has no target to see.
  */
-function assertWritable(path: string, options: FileOptions): void {
-    const target = leadsTo(path)
+function assertWritable(path: string, target: string, options: FileOptions): void {
     const shown = target === path ? path : `${path} (which leads to ${target})`
     if (!isWritable(target, options.roots)) {
         throw fileOutsideRoot(shown, writable(options.roots))
@@ -258,6 +259,37 @@ function assertWritable(path: string, options: FileOptions): void {
             )
             .find((reason) => reason !== undefined)
     if (refusal !== undefined) throw fileProtected(shown, refusal)
+}
+
+/** For reading `path`: every check is made on the file that is opened, so a link swapped in is refused. */
+export function reader(path: string, roots: Roots): AgentFiles {
+    return agentFiles(roots.reach, {
+        check: (target) => {
+            assertReadable(path, target, roots)
+            // Where it leads as well: a symlink named `notes.txt` that points at `.env` is still `.env`.
+            const secret = secretReason(path) ?? secretReason(target)
+            if (secret !== undefined) throw fileSecret(path, secret)
+        },
+    })
+}
+
+/** The same for writing `path`. */
+function writer(path: string, options: FileOptions): AgentFiles {
+    return agentFiles(options.roots.reach, {
+        check: (target) => assertWritable(path, target, options),
+    })
+}
+
+/**
+ * Whether there is a file at `path`, its folders made when there is not. Each folder is checked as the
+ * file that goes in it, so making one is allowed exactly when writing the file is.
+ */
+function prepare(path: string, files: AgentFiles, options: FileOptions): boolean {
+    if (files.existsSync(path)) return true
+    agentFiles(options.roots.reach, {
+        check: (folder) => assertWritable(path, join(folder, basename(path)), options),
+    }).mkdirSync(dirname(path))
+    return false
 }
 
 /**
@@ -304,20 +336,18 @@ export function fileReadHandler(options: FileOptions): ToolHandler {
             options.roots.primary,
         )
 
-        assertReadable(path, options.roots)
-        // Where it leads as well: a symlink named `notes.txt` that points at `.env` is still `.env`.
-        const secret = secretReason(path) ?? secretReason(leadsTo(path))
-        if (secret !== undefined) throw fileSecret(path, secret)
-
+        const files = reader(path, options.roots)
         let size: number
         try {
-            size = (await stat(path)).size
-        } catch {
-            throw fileMissing(path)
+            size = files.statSync(path).size
+        } catch (error) {
+            // A file that may not be opened says so itself.
+            throw isHarnessError(error) ? error : fileMissing(path)
         }
         if (size > MAX_READ_BYTES) throw fileTooLarge(path, size, MAX_READ_BYTES)
-
-        const bytes = await readFile(path)
+        // Read again by the rule: under `confine` the same file, or a refusal.
+        const bytes = await files.readFile(path)
+        if (bytes.length > MAX_READ_BYTES) throw fileTooLarge(path, bytes.length, MAX_READ_BYTES)
         if (looksBinary(bytes)) throw fileIsBinary(path, size)
 
         // Escapes stripped here as well as in the trust renderer. A file that was downloaded can
@@ -350,23 +380,17 @@ export function fileWriteHandler(options: FileOptions): ToolHandler {
             context.sessionKey,
             options.roots.primary,
         )
-        assertWritable(path, options)
-
         const content = typeof args.content === "string" ? args.content : String(args.content ?? "")
-        const existed = await stat(path).then(
-            () => true,
-            () => false,
-        )
-
-        await mkdir(dirname(path), { recursive: true })
+        const files = writer(path, options)
+        const existed = prepare(path, files, options)
         // Append is how a file longer than one reply gets written: the cut-off repair tells the model
         // to split the work, and without it the only way to add a part was to replace the whole file.
         if (args.append === true) {
-            await appendFile(path, content, "utf8")
-            const total = (await stat(path)).size
+            await files.writeFile(path, content, { flag: "a" })
+            const total = files.statSync(path).size
             return `Appended ${content.length} characters to ${path}, now ${total} bytes.`
         }
-        await writeFile(path, content, "utf8")
+        await files.writeFile(path, content)
 
         // The count is stated so the model does not read the file back to check — a re-read after
         // every write doubles the steps of any editing task, and small models do it by default
@@ -384,16 +408,15 @@ export function fileEditHandler(options: FileOptions): ToolHandler {
             context.sessionKey,
             options.roots.primary,
         )
-        assertWritable(path, options)
-
+        const files = writer(path, options)
         const find = typeof args.find === "string" ? args.find : ""
         const replace = typeof args.replace === "string" ? args.replace : ""
 
         let before: string
         try {
-            before = await readFile(path, "utf8")
-        } catch {
-            throw fileMissing(path)
+            before = await files.readFile(path, "utf8")
+        } catch (error) {
+            throw isHarnessError(error) ? error : fileMissing(path)
         }
 
         const occurrences = find === "" ? 0 : before.split(find).length - 1
@@ -406,7 +429,7 @@ export function fileEditHandler(options: FileOptions): ToolHandler {
             args.all === true
                 ? before.split(find).join(replace)
                 : before.replace(find, () => replace)
-        await writeFile(path, after, "utf8")
+        await files.writeFile(path, after)
 
         const changed = args.all === true ? occurrences : 1
         return `Edited ${path} — ${replace === "" ? "deleted" : "replaced"} ${changed} occurrence${changed === 1 ? "" : "s"}. The file is now ${after.split("\n").length} lines.`

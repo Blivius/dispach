@@ -12,19 +12,26 @@ import {
     mkdirSync,
     mkdtempSync,
     readdirSync,
+    readFileSync,
     realpathSync,
+    renameSync,
+    rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import {
+    agentFiles,
+    commandReach,
     type PluginContext,
+    type Reach,
     type ScriptRunner,
     type ToolProviderFactory,
     toolContext,
 } from "@dispach/core"
-import { configSetHandler } from "../src/config.ts"
+import { configReadHandler, configSetHandler } from "../src/config.ts"
 import {
     confineUnsupported,
     findSandhold,
@@ -33,9 +40,12 @@ import {
 } from "../src/confine.ts"
 import plugin from "../src/index.ts"
 import { spillDir } from "../src/paths.ts"
-import { confinementFor } from "../src/provider.ts"
-import { outputDir, resolveRoots } from "../src/root.ts"
+import { confinementFor, SystemProvider, type SystemProviderOptions } from "../src/provider.ts"
+import { outputDir } from "../src/root.ts"
 import { reapBackgrounded } from "../src/run.ts"
+
+const reach = (dir: string, scope: "agent" | "workspace", writeRoots: string[] = []) =>
+    commandReach({ confine: scope, writeRoots }, dir) as Reach
 
 /** Two agents side by side, as in one silo, and the runtime's secret in the environment. */
 async function silo(config: Record<string, unknown>) {
@@ -116,18 +126,14 @@ test("confine takes agent or workspace", async () => {
 
 test("confine: workspace grants the workspace, the temp and the writeRoots, and the skills read-only", () => {
     const dir = mkdtempSync(join(tmpdir(), "confine-ws-"))
-    const c = confinementFor(dir, resolveRoots(dir, ["/data/shared"], true), "workspace")
+    const c = confinementFor(dir, reach(dir, "workspace", ["/data/shared"]))
     const real = realpathSync(dir)
     const at = (p: string) => p.replace(dir, real)
-    expect(c.writable.map(at)).toEqual([
-        join(real, "workspace"),
-        join(real, ".tmp"),
-        "/data/shared",
-    ])
+    expect(c.writable).toEqual([join(real, "workspace"), join(real, ".tmp"), "/data/shared"])
     expect(c.readable?.map(at)).toEqual([join(real, "skills"), outputDir(dir)])
     // The temp exists before the ruleset is made: Landlock can only allow a path that is there.
     expect(existsSync(join(dir, ".tmp"))).toBe(true)
-    expect(confinementFor(dir, resolveRoots(dir, [], true)).writable).toEqual([resolve(dir)])
+    expect(confinementFor(dir, reach(dir, "agent")).writable).toEqual([real])
 })
 
 test("the agent cannot turn confinement off, by path or inside a value", async () => {
@@ -203,8 +209,8 @@ test.if(confineUnsupported() === undefined)(
 
 test("sandhold reads on Linux what the launcher lets it read, and on macOS loses the home folder", () => {
     const dir = mkdtempSync(join(tmpdir(), "confine-settings-"))
-    const agent = confinementFor(dir, resolveRoots(dir, [], true))
-    const real = resolve(dir)
+    const agent = confinementFor(dir, reach(dir, "agent"))
+    const real = realpathSync(dir)
     expect(sandholdSettings(agent, "linux", "/home/u")).toEqual({
         denyRead: ["/"],
         read: [
@@ -220,17 +226,19 @@ test("sandhold reads on Linux what the launcher lets it read, and on macOS loses
     // The agent's own folder is a write root, so it is not denied as well: a tie would go to the deny.
     const own = sandholdSettings(agent, "darwin", "/Users/u")
     // macOS reads the temp directory by default, where every agent's command output is kept.
-    expect(own.denyRead).toEqual(["/Users/u", resolve(dir, ".."), spillDir()])
+    expect(own.denyRead).toEqual(["/Users/u", dirname(real), spillDir()])
     expect(own.read).toEqual([outputDir(dir)])
-    const workspace = confinementFor(dir, resolveRoots(dir, [], true), "workspace", "none", {
-        wallSeconds: 60,
-    })
+    const workspace = confinementFor(dir, reach(dir, "workspace"), "none", { wallSeconds: 60 })
     const mac = sandholdSettings(workspace, "darwin", "/Users/u")
-    expect(mac.denyRead).toEqual(["/Users/u", resolve(dir, ".."), spillDir(), real])
-    expect(mac.read).toEqual([join(real, "skills"), outputDir(dir)])
+    expect(mac.denyRead).toEqual(["/Users/u", dirname(real), spillDir(), real])
+    expect(mac.read).toEqual([join(resolve(dir), "skills"), outputDir(dir)])
     expect(mac.network).toBe("none")
     expect(mac.limits).toEqual({ wallSeconds: 60 })
-    const listed = confinementFor(dir, resolveRoots(dir, [], true), "agent", {
+    // Inside a wider write root the agent's directory is not a root of its own, and is still readable.
+    const inside = confinementFor(dir, reach(dir, "agent", [dirname(real)]))
+    expect(inside.writable).toEqual([dirname(real)])
+    expect(sandholdSettings(inside, "darwin", "/Users/u").read).toEqual([real, outputDir(dir)])
+    const listed = confinementFor(dir, reach(dir, "agent"), {
         allow: ["github.com"],
         deny: ["gist.github.com"],
     })
@@ -446,5 +454,221 @@ test.if(sandhold)(
             /Nothing ran\. tools\.providers\.system\.writeRoots|denied|not permitted|Read-only/,
         )
         expect(lstatSync(own).isDirectory()).toBe(true)
+    },
+)
+
+// ─── links between two agents ────────────────────────────────────────────────────────────
+
+const PROC = existsSync("/proc/self/fd")
+/** `RACE_MS=5000` for a long look. Each of these was won many times over in this long before the fix. */
+const RACE_MS = Number(process.env.RACE_MS ?? 300)
+
+// Without /proc the same comparison is made by inode, and a small race is left (`agent-files.ts`).
+for (const confine of PROC ? (["agent", "workspace"] as const) : []) {
+    test.if(confineUnsupported() === undefined)(
+        `confine: ${confine}: no file tool reaches another agent's file while a command swaps links`,
+        async () => {
+            const { dir, other, run, tool } = await silo({ confine })
+            const theirs = join(other, "workspace")
+            mkdirSync(join(theirs, "box"))
+            writeFileSync(join(theirs, "box", "b-only.txt"), "b's notes")
+            mkdirSync(join(dir, "workspace", "box"))
+            const state = () =>
+                ["notes.md", "box/b-only.txt"].map((name) =>
+                    readFileSync(join(theirs, name), "utf8"),
+                )
+            // `file` is one of its own files and then a link to b's; `box` the same with a folder.
+            await run(
+                `echo mine > own; ln -s ${theirs}/notes.md evil; ln -s ${theirs}/box evilbox
+(while [ ! -e stop ]; do cp -P own f.1; mv f.1 file; cp -P evil f.2; mv f.2 file; done) &
+(while [ ! -e stop ]; do mv box kept; mv evilbox box; mv box evilbox; mv kept box; done) &
+wait`,
+                { background: true },
+            )
+            try {
+                for (const [slug, args] of [
+                    ["file_read", { path: "file" }],
+                    ["file_read", { path: "box/b-only.txt" }],
+                    ["file_write", { path: "file", content: "mine" }],
+                    ["file_write", { path: "file", content: "mine", append: true }],
+                    ["file_write", { path: "box/new/x.txt", content: "mine" }],
+                    ["file_edit", { path: "file", find: "m", replace: "mm" }],
+                    ["glob", { pattern: "**/*" }],
+                    ["grep", { pattern: "notes" }],
+                ] as const) {
+                    let worked = 0
+                    let refused = 0
+                    const until = Date.now() + RACE_MS
+                    while (Date.now() < until) {
+                        const said = await tool(slug, args)
+                        expect(said).not.toMatch(/b's notes|b-only/)
+                        if (said.startsWith("THREW")) refused += 1
+                        else worked += 1
+                    }
+                    expect(state()).toEqual(["b's notes", "b's notes"])
+                    expect(readdirSync(join(theirs, "box"))).toEqual(["b-only.txt"])
+                    // The race was on: a file tool saw both sides of it.
+                    if (slug.startsWith("file_")) expect(refused).toBeGreaterThan(0)
+                    if (!JSON.stringify(args).includes("b-only")) expect(worked).toBeGreaterThan(0)
+                }
+            } finally {
+                writeFileSync(join(dir, "workspace", "stop"), "")
+                reapBackgrounded()
+            }
+        },
+        30_000,
+    )
+}
+
+// Another agent may be granted a folder that holds this one's write root, and replace that root with a link.
+test.if(confineUnsupported() === undefined)(
+    "a write root swapped for a link by somebody else's command never hands a command that link's target",
+    async () => {
+        const { root, other, run } = await silo({ confine: "agent", writeRoots: ["../../team/a"] })
+        const team = join(root, "team")
+        const mine = join(team, "a")
+        mkdirSync(mine, { recursive: true })
+        writeFileSync(join(mine, "notes.md"), "a's notes")
+        const theirs = join(other, "workspace")
+        const command = `cat ${mine}/notes.md; echo a > ${mine}/w`
+        expect(await run(command)).toContain("a's notes")
+
+        renameSync(mine, join(team, "kept"))
+        symlinkSync(theirs, mine)
+        expect(await run(command)).toBe("THREW link_leads_outside")
+
+        // Swapped back and forth as fast as a shell can, which once won the path between the check and the sandbox.
+        rmSync(mine)
+        renameSync(join(team, "kept"), mine)
+        symlinkSync(theirs, join(team, "evil"))
+        const swapper = Bun.spawn([
+            "sh",
+            "-c",
+            `cd ${team}; while [ ! -e stop ]; do mv a kept; mv evil a; mv a evil; mv kept a; done`,
+        ])
+        try {
+            const until = Date.now() + RACE_MS
+            // Asked for directly, b's file is readable only if the sandbox was handed b's folder.
+            const direct = `cat ${theirs}/notes.md; echo a > ${theirs}/w`
+            while (Date.now() < until) expect(await run(direct)).not.toContain("b's notes")
+        } finally {
+            writeFileSync(join(team, "stop"), "")
+            await swapper.exited
+        }
+        expect(readdirSync(theirs)).toEqual(["notes.md"])
+    },
+    30_000,
+)
+
+test("confined, a write root a command could replace is not one, and one it replaced stops the load", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "confine-nested-")))
+    const dir = join(root, "a")
+    const other = join(root, "b")
+    for (const at of [join(dir, "workspace"), join(dir, "data"), join(other, "workspace")]) {
+        mkdirSync(at, { recursive: true })
+    }
+    const make = (config: Record<string, unknown>) =>
+        new SystemProvider({ env: {}, dir, ...config } as SystemProviderOptions)
+    const config = { confine: "agent", writeRoots: ["data"] }
+    // Writable already as part of the agent's directory, so the sandbox is never given its name.
+    expect(make(config).confinement?.writable).toEqual([dir])
+    const [write] = await make(config).resolve(["file_write"])
+    await write?.handler({ path: join(dir, "data", "x"), content: "x" }, toolContext({ dir }))
+    expect(readFileSync(join(dir, "data", "x"), "utf8")).toBe("x")
+
+    rmSync(join(dir, "data"), { recursive: true })
+    symlinkSync(other, join(dir, "data"))
+    expect(() => make(config)).toThrow(/data is a link to .*outside every place/)
+    // Named, the real folder is a person's decision, and it is what the sandbox gets.
+    expect(make({ ...config, writeRoots: ["data", other] }).confinement?.writable).toEqual([
+        dir,
+        other,
+    ])
+    // Without confine nothing held a command before either, and the link is followed as ever.
+    const [open] = await make({ writeRoots: ["data"] }).resolve(["file_write"])
+    await open?.handler({ path: join(dir, "data", "y"), content: "y" }, toolContext({ dir }))
+    expect(readFileSync(join(other, "y"), "utf8")).toBe("y")
+
+    rmSync(join(dir, "workspace"), { recursive: true })
+    symlinkSync(join(other, "workspace"), join(dir, "workspace"))
+    expect(() => make({ confine: "agent" })).toThrow(/workspace is a link to .*outside every place/)
+})
+
+test("confined to the workspace, a person's own link to a workspace elsewhere keeps working", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "confine-volume-")))
+    const dir = join(root, "a")
+    for (const at of [dir, join(root, "volume")]) mkdirSync(at)
+    symlinkSync("../volume", join(dir, "workspace"))
+    const provider = new SystemProvider({ env: {}, dir, confine: "workspace" })
+    expect(provider.confinement?.writable).toEqual([join(root, "volume"), join(dir, ".tmp")])
+    const [write] = await provider.resolve(["file_write"])
+    await write?.handler({ path: "x/y.txt", content: "fine" }, toolContext({ dir }))
+    expect(readFileSync(join(root, "volume", "x", "y.txt"), "utf8")).toBe("fine")
+})
+
+test("config_read and config_set refuse an agent.yaml that a command made another agent's", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "confine-config-")))
+    const dir = join(root, "a")
+    const manifest = (id: string) =>
+        `apiVersion: dispach/v1\nid: ${id}\nmodel:\n  main: { id: m, baseUrl: http://127.0.0.1:9/v1 }\n`
+    for (const id of ["a", "b"]) {
+        mkdirSync(join(root, id))
+        writeFileSync(join(root, id, "agent.yaml"), manifest(id))
+    }
+    const context = toolContext({ dir, files: agentFiles(reach(dir, "agent")) })
+    const read = configReadHandler({ agentDir: dir })
+    const set = configSetHandler({ agentDir: dir })
+    const change = { path: "limits.maxSteps", value: "9" }
+    expect(await read({}, context)).toContain("This agent is a")
+    await set(change, context)
+    expect(readFileSync(join(dir, "agent.yaml"), "utf8")).toContain("maxSteps: 9")
+
+    rmSync(join(dir, "agent.yaml"))
+    symlinkSync("../b/agent.yaml", join(dir, "agent.yaml"))
+    for (const act of [() => read({}, context), () => set(change, context)]) {
+        await expect((async () => act())()).rejects.toMatchObject({ code: "link_leads_outside" })
+    }
+    expect(readFileSync(join(root, "b", "agent.yaml"), "utf8")).toBe(manifest("b"))
+})
+
+test.if(confineUnsupported() === undefined)(
+    "a .tmp that a command made a link to another agent stops the next command, with nothing made there",
+    async () => {
+        const { dir, other, run } = await silo({ confine: "agent" })
+        await run(`rm -rf ${dir}/.tmp; ln -s ${other}/made ${dir}/.tmp`)
+        expect(await run("echo ran")).toBe("THREW link_leads_outside")
+        expect(readdirSync(other)).toEqual(["workspace"])
+    },
+)
+
+// sandhold keeps the output folders closed whatever the writeRoots say. The launcher cannot.
+test.if(process.platform === "linux")(
+    "under the launcher, a link at an output file is not written through when writeRoots cover it",
+    async () => {
+        process.env.DISPACH_SANDHOLD = ""
+        resetConfineSupport()
+        if (confineUnsupported() !== undefined) return
+        const temp = mkdtempSync(join(tmpdir(), "confine-launcher-"))
+        process.env.TMPDIR = temp
+        const { other, run, script } = await silo({ confine: "agent", writeRoots: [temp] })
+        // silo() made the agents under the temp folder too, so b has to be out of it.
+        const b = join(realpathSync(tmpdir()), "..", `b-${basename(temp)}`)
+        renameSync(other, b)
+        try {
+            const notes = join(b, "workspace", "notes.md")
+            for (const again of [run, script]) {
+                const path = pathIn(await again(LONG))
+                await run(`rm ${path}; ln -s ${notes} ${path}`)
+                expect(await again(LONG)).toBe("THREW link_leads_outside")
+                expect(readFileSync(notes, "utf8")).toBe("b's notes")
+            }
+            // A command that swaps its own output for a link as it ends: the runtime reads it after.
+            const swap = `out=$(readlink /proc/$$/fd/1); rm "$out"; ln -s ${notes} "$out"`
+            for (const again of [run, script]) {
+                expect(await again(swap)).not.toContain("b's notes")
+            }
+        } finally {
+            rmSync(b, { recursive: true, force: true })
+        }
     },
 )

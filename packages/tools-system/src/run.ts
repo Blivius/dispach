@@ -38,9 +38,9 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process"
-import { type FileHandle, mkdir, open, rm } from "node:fs/promises"
+import { closeSync, readSync } from "node:fs"
 import { isAbsolute } from "node:path"
-import { subcommands } from "@dispach/core"
+import { plainFiles, subcommands } from "@dispach/core"
 import { type Confinement, confinedCommand, confinedTemp } from "./confine.ts"
 import { execPtyUnavailable, execSpawnFailed, execTooManyBackground } from "./errors.ts"
 
@@ -272,8 +272,11 @@ const STATUS_BYTES = 8_192
  * `exit`, or a fatal signal — and the spawn's own exit code is used, which is right in exactly those cases.
  * Anything else is not the wrapper's, and a directory read from it would fail the next call.
  */
-export async function readStatus(status: FileHandle): Promise<{ code?: number; cwd?: string }> {
-    const { buffer, bytesRead } = await status.read(Buffer.alloc(STATUS_BYTES), 0, STATUS_BYTES, 0)
+export async function readStatus(status: {
+    readonly fd: number
+}): Promise<{ code?: number; cwd?: string }> {
+    const buffer = Buffer.alloc(STATUS_BYTES)
+    const bytesRead = readSync(status.fd, buffer, 0, STATUS_BYTES, 0)
     const [first, second] = buffer.toString("utf8", 0, bytesRead).split("\n")
     if (!/^\d+$/.test(first ?? "")) return {}
     const cwd = second?.trim() ?? ""
@@ -291,9 +294,9 @@ export async function runCommand(request: RunRequest): Promise<RunResult> {
     }
 
     const line = commandLine(request.command, request.pty)
-    const { file, args } =
+    const { file, args, held } =
         request.confine === undefined
-            ? line
+            ? { ...line, held: [] }
             : await confinedCommand(request.confine, "/bin/sh", [
                   "-c",
                   STATUS_FROM_STDIN,
@@ -301,25 +304,43 @@ export async function runCommand(request: RunRequest): Promise<RunResult> {
                   line.file,
                   ...line.args,
               ])
+    try {
+        return await prepared(request, file, args, held, line.env)
+    } finally {
+        for (const fd of held) closeSync(fd)
+    }
+}
+
+/** The output and status files opened, and the command run on them. */
+async function prepared(
+    request: RunRequest,
+    file: string,
+    args: readonly string[],
+    held: readonly number[],
+    lineEnv: Readonly<Record<string, string>>,
+): Promise<RunResult> {
     const temp = request.confine === undefined ? undefined : confinedTemp(request.confine.agentDir)
-    if (temp !== undefined) await mkdir(temp, { recursive: true })
-    const env = temp === undefined ? line.env : { ...line.env, TMPDIR: temp, HOME: temp }
+    // A confined command may have put a link at either of these: `.tmp` is its own, and an operator's
+    // writeRoots can cover the output folder.
+    const files = request.confine?.files ?? plainFiles
+    if (temp !== undefined) files.mkdirSync(temp)
+    const env = temp === undefined ? lineEnv : { ...lineEnv, TMPDIR: temp, HOME: temp }
 
     // Opened before the spawn so a failure to create it is reported as itself rather than as a
     // command that mysteriously produced nothing.
-    const out = await open(request.outPath, "w")
+    const out = files.openSync(request.outPath, "w")
     try {
         const statusPath = `${request.outPath}.status`
-        const status = await open(statusPath, "w+")
+        const status = files.openSync(statusPath, "w+")
         try {
             // Only the descriptor is used from here.
-            await rm(statusPath, { force: true })
-            return await supervise(request, file, args, env, out.fd, status)
+            files.removeSync(statusPath)
+            return await supervise(request, file, args, env, out, status, held)
         } finally {
-            await status.close()
+            closeSync(status)
         }
     } finally {
-        await out.close()
+        closeSync(out)
     }
 }
 
@@ -330,7 +351,8 @@ async function supervise(
     args: readonly string[],
     env: Readonly<Record<string, string>>,
     out: number,
-    status: FileHandle,
+    status: number,
+    held: readonly number[],
 ): Promise<RunResult> {
     let child: ChildProcess
     try {
@@ -341,8 +363,8 @@ async function supervise(
             // fails, instead of hanging until the deadline holding a terminal nobody is watching.
             stdio:
                 request.confine === undefined
-                    ? ["ignore", out, out, status.fd]
-                    : [status.fd, out, out],
+                    ? ["ignore", out, out, status]
+                    : [status, out, out, ...held],
             detached: true,
         })
     } catch (cause) {
@@ -424,7 +446,7 @@ async function supervise(
         })
     })
 
-    const reported = await readStatus(status)
+    const reported = await readStatus({ fd: status })
     return {
         ...ending,
         // The shell's own report wins. Under `pty` the spawn's status is `script`'s, not the command's,

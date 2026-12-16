@@ -20,7 +20,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { toolContext } from "@dispach/core"
+import { type AgentFiles, agentFiles, plainFiles, toolContext } from "@dispach/core"
 import { execHandler } from "../src/exec.ts"
 import {
     DEFAULT_READ_LINES,
@@ -843,6 +843,23 @@ test("real gives up on links that go in a circle instead of following them forev
     expect(real(join(dir, "a", "x"))).toBe(join(dir, "a", "x"))
 })
 
+test("without confine a circle of links is file_link_unresolved, with its hint, as it always was", async () => {
+    const { dir, ws } = linked()
+    symlinkSync("b", join(ws, "a"))
+    symlinkSync("a", join(ws, "b"))
+    const { read, write } = tools(dir)
+    const context = toolContext({ dir })
+    for (const act of [
+        () => read({ path: "a/x" }, context),
+        () => write({ path: "a/x", content: "x" }, context),
+    ]) {
+        await expect(act()).rejects.toMatchObject({
+            code: "file_link_unresolved",
+            hint: expect.stringContaining("it goes in a circle"),
+        })
+    }
+})
+
 test("grep started at a link to a credential folder quotes nothing out of it", async () => {
     const { base, dir, ws } = linked()
     for (const [folder, file] of [
@@ -999,6 +1016,29 @@ test("a write root that cannot be followed does not stop the agent or its other 
     const { write } = tools(dir, [join(base, "loop")])
     await write({ path: "a.txt", content: "fine" }, toolContext({ dir }))
     expect(readFileSync(join(ws, "a.txt"), "utf8")).toBe("fine")
+})
+
+test("a folder that became a link after its parent was listed is left out, and said", async () => {
+    const { ws, out } = linked()
+    mkdirSync(join(ws, "box"))
+    writeFileSync(join(ws, "a.txt"), "")
+    writeFileSync(join(out, "theirs.txt"), "")
+    const held = agentFiles({ scope: "agent", places: [realpathSync(ws)] })
+    const files: AgentFiles = {
+        ...plainFiles,
+        reach: held.reach,
+        readdir: async (path) => {
+            const entries = await held.readdir(path)
+            if (path === ws) {
+                renameSync(join(ws, "box"), join(ws, "kept"))
+                symlinkSync(out, join(ws, "box"))
+            }
+            return entries
+        },
+    }
+    const result = await walk(ws, { limit: 10, files })
+    expect(result.files).toEqual(["a.txt"])
+    expect(result.refused.map((error) => error.code)).toEqual(["link_leads_outside"])
 })
 
 test("a protected name is refused in any case, because a Mac's disk ignores it", () => {

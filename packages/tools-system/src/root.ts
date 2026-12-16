@@ -37,12 +37,22 @@
  */
 
 import { createHash } from "node:crypto"
-import { existsSync, readlinkSync } from "node:fs"
-import { lstat, mkdir } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { lstat } from "node:fs/promises"
 import { homedir } from "node:os"
-import { isAbsolute, join, relative, resolve, sep } from "node:path"
-import type { JsonSchemaNode, ToolSpec } from "@dispach/core"
-import { execOutputUnsafe, fileLinkUnresolved, fileReadOutsideRoot } from "./errors.ts"
+import { isAbsolute, join, resolve } from "node:path"
+import {
+    type AgentFiles,
+    agentFiles,
+    isLinkRefusal,
+    type JsonSchemaNode,
+    leadsTo,
+    plainFiles,
+    type Reach,
+    type ToolSpec,
+    within,
+} from "@dispach/core"
+import { execOutputUnsafe, fileReadOutsideRoot } from "./errors.ts"
 import { spillDir } from "./paths.ts"
 
 /**
@@ -81,6 +91,8 @@ export interface Roots {
     readonly real: readonly string[]
     /** Where this agent's command output is kept, readable besides the roots. Only with confined reads. */
     readonly output?: string
+    /** Where this agent's commands can write (core's `commandReach`). Undefined without `confine`. */
+    readonly reach?: Reach
 }
 
 /**
@@ -100,13 +112,15 @@ export function outputDir(agentDir: string): string {
 /**
  * Make the folder a command's output goes to: the agent's own where it has one, else the shared one.
  * Its path can be guessed and the temp directory may be open to every user, so what is already there is
- * used only when nobody else could have made it or can write in it.
+ * used only when nobody else could have made it or can write in it. `files` is a confined agent's: under
+ * the Python launcher an operator's writeRoots may cover the temp directory.
  */
-export async function makeOutputDir(own?: string): Promise<string> {
+export async function makeOutputDir(own?: string, files: AgentFiles = plainFiles): Promise<string> {
     for (const dir of own === undefined ? [spillDir()] : [spillDir(), own]) {
         try {
-            await mkdir(dir, { recursive: true, mode: 0o700 })
+            files.mkdirSync(dir, { mode: 0o700 })
         } catch (cause) {
+            if (isLinkRefusal(cause)) throw cause
             throw execOutputUnsafe(dir, String(cause))
         }
         const found = await lstat(dir)
@@ -123,11 +137,15 @@ export async function makeOutputDir(own?: string): Promise<string> {
  * `existsSync` rather than a promise because provider construction is synchronous, and because the
  * answer cannot change while the process lives: a `workspace/` created later does not retroactively
  * become the root of a session already running under a different one.
+ *
+ * Under `confine` a root that a link in the agent's own places leads out of them is refused here as well
+ * as in `commandReach`: a command left running may have changed it in between.
  */
 export function resolveRoots(
     agentDir: string,
     writeRoots: readonly string[] = [],
     confineReads = false,
+    reach?: Reach,
 ): Roots {
     const base = resolve(agentDir)
     const workspace = resolve(base, WORKSPACE_DIR)
@@ -139,52 +157,12 @@ export function resolveRoots(
         primary,
         extra,
         confineReads,
-        real: [primary, ...extra].map(real),
+        real: [primary, ...extra].map((root) =>
+            reach === undefined ? real(root) : agentFiles(reach).real(root),
+        ),
         ...(confineReads ? { output: outputDir(base) } : {}),
+        ...(reach === undefined ? {} : { reach }),
     }
-}
-
-/** Links followed before giving up, as on Linux: past it the kernel refuses the path as well. */
-const MAX_LINKS = 40
-
-/**
- * An absolute path with its symlinks followed, the part that does not exist yet kept as written.
- *
- * Not `realpath`, which fails on a path that is about to be created, and that is the one a write has to
- * check. One name at a time, as the kernel does it, because a dangling link is also followed: writing
- * through it creates its target. And `..` inside a link means the parent of where the link leads, so it
- * cannot be collapsed as text.
- *
- * Throws when it cannot tell. The kernel walks the short path as written and may still arrive where this
- * could not follow, so a guess would be a check on a different file than the one opened. The two ways
- * there need no luck: links whose targets add up to more than the system's path limit, and a target
- * that is not valid UTF-8, which is changed on its way into a string.
- */
-export function leadsTo(path: string): string {
-    const rest = path.split(sep)
-    let at: string = sep
-    let links = 0
-    while (rest.length > 0) {
-        const next = join(at, rest.shift() ?? "")
-        let target: string
-        try {
-            target = readlinkSync(next)
-        } catch (cause) {
-            const code = (cause as NodeJS.ErrnoException).code ?? String(cause)
-            // Not a link (EINVAL), or not there yet. Any other answer leaves it unknown.
-            if (code !== "EINVAL" && code !== "ENOENT" && code !== "ENOTDIR") {
-                throw fileLinkUnresolved(path, code)
-            }
-            at = next
-            continue
-        }
-        if (target.includes("\ufffd")) throw fileLinkUnresolved(path, "a link is not valid UTF-8")
-        links += 1
-        if (links > MAX_LINKS) throw fileLinkUnresolved(path, "too many links")
-        if (isAbsolute(target)) at = sep
-        rest.unshift(...target.split(sep))
-    }
-    return at
 }
 
 /**
@@ -201,21 +179,14 @@ export function real(path: string): string {
 
 /**
  * Refuse a read outside the roots when reads are confined, the agent's own command output excepted.
- * Both sides are real paths: a symlink inside the workspace that points at another agent's directory
- * is that directory, and macOS's `/var` → `/private/var` would otherwise refuse every path under a
- * temp root.
+ * `target` is where `path` leads, as `agentFiles` gives it to a check. Both sides are real paths: a
+ * symlink inside the workspace that points at another agent's directory is that directory, and macOS's
+ * `/var` → `/private/var` would otherwise refuse every path under a temp root.
  */
-export function assertReadable(absolute: string, roots: Roots): void {
-    if (!roots.confineReads || isWritable(absolute, roots)) return
-    if (roots.output !== undefined && within(leadsTo(absolute), roots.output)) return
-    throw fileReadOutsideRoot(absolute, writable(roots))
-}
-
-/** Is `absolute` inside `root`, counting the root itself? */
-export function within(absolute: string, root: string): boolean {
-    if (absolute === root) return true
-    const rel = relative(root, absolute)
-    return rel !== "" && !rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel)
+export function assertReadable(path: string, target: string, roots: Roots): void {
+    if (!roots.confineReads || isWritable(target, roots)) return
+    if (roots.output !== undefined && within(target, roots.output)) return
+    throw fileReadOutsideRoot(path, writable(roots))
 }
 
 /** Every writable root, primary first — the order the refusal message lists them in. */
@@ -223,9 +194,8 @@ export function writable(roots: Roots): readonly string[] {
     return [roots.primary, ...roots.extra]
 }
 
-/** True when what this path leads to, links followed, is inside a writable root. */
-export function isWritable(absolute: string, roots: Roots): boolean {
-    const target = leadsTo(absolute)
+/** True when this real path is inside a writable root. */
+export function isWritable(target: string, roots: Roots): boolean {
     return roots.real.some((root) => within(target, root))
 }
 

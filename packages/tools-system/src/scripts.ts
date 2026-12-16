@@ -19,9 +19,13 @@
  */
 
 import { statSync } from "node:fs"
-import { rm } from "node:fs/promises"
 import { delimiter, join } from "node:path"
-import type { ScriptRunner, ScriptRunRequest, ScriptRunResult } from "@dispach/core"
+import {
+    plainFiles,
+    type ScriptRunner,
+    type ScriptRunRequest,
+    type ScriptRunResult,
+} from "@dispach/core"
 import { type Confinement, confineUnsupported } from "./confine.ts"
 import { childEnv, type EnvPolicy } from "./env.ts"
 import { execConfineUnavailable } from "./errors.ts"
@@ -84,7 +88,8 @@ export class SystemScriptRunner implements ScriptRunner {
             const why = confineUnsupported(confine)
             if (why !== undefined) throw execConfineUnavailable(why)
         }
-        const dir = await makeOutputDir(confine && outputDir(confine.agentDir))
+        const files = confine?.files ?? plainFiles
+        const dir = await makeOutputDir(confine && outputDir(confine.agentDir), files)
         // Named from the command rather than a clock or a counter, both of which make a test
         // non-deterministic — the same trick `exec` uses for the same reason.
         const stamp = fingerprint([request.command, ...request.args].join(" "))
@@ -103,11 +108,11 @@ export class SystemScriptRunner implements ScriptRunner {
             ...(confine === undefined ? {} : { confine }),
         })
 
-        const observation = await readOutput(outPath)
+        const observation = await readOutput(outPath, files)
         // Kept when it spilled or when the child is still writing to it — in both cases the path is the
         // only way back to the output, and deleting it is the one thing that cannot be undone.
         if (!observation.spilled && run.ending !== "backgrounded") {
-            await rm(outPath, { force: true })
+            files.removeSync(outPath)
         }
 
         const timedOut = run.ending === "killed" || run.ending === "backgrounded"

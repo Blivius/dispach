@@ -46,7 +46,6 @@
  * arXiv 2610.06274) measure it: with the floor, 0 of 167 protected writes were saved.
  */
 
-import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
     AGENT_SETTABLE_PATHS,
@@ -54,7 +53,9 @@ import {
     decidePolicy,
     editManifest,
     isHarnessError,
+    isLinkRefusal,
     type MediaProviderFactory,
+    manifestFiles,
     parseSettingValue,
     SETTINGS,
     type Tool,
@@ -335,12 +336,16 @@ export function parseValue(raw: string): unknown {
 }
 
 export function configReadHandler(options: ConfigOptions): ToolHandler {
-    return async (args) => {
+    return async (args, context) => {
         const file = manifestPath(options)
+        // The running agent's files. Worked out from the path they would be another agent's, where a
+        // command has replaced this file with a link to that agent's.
+        const files = context.files ?? manifestFiles(file)
         let source: string
         try {
-            source = await readFile(file, "utf8")
+            source = await files.readFile(file, "utf8")
         } catch (cause) {
+            if (isLinkRefusal(cause)) throw cause
             throw configReadFailed(file, String(cause))
         }
 
@@ -494,12 +499,14 @@ export function configSetHandler(options: ConfigOptions): ToolHandler {
                 file,
                 path: path.split("."),
                 value,
+                ...(context.files === undefined ? {} : { files: context.files }),
                 ...(options.providers === undefined ? {} : { providers: options.providers }),
                 ...(options.mediaProviders === undefined
                     ? {}
                     : { mediaProviders: options.mediaProviders }),
             })
         } catch (cause) {
+            if (isLinkRefusal(cause)) throw cause
             // `isHarnessError`, not `instanceof`: this package and core are separate copies in a
             // bundle, and a class check across them fails silently (CLAUDE.md).
             if (isHarnessError(cause) && cause.code === "manifest_edit_unreadable") {

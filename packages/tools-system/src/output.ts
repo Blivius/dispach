@@ -22,8 +22,8 @@
  * ordinary case rather than the exotic one.
  */
 
-import { open } from "node:fs/promises"
-import { stripControl } from "@dispach/core"
+import { closeSync, fstatSync, readSync } from "node:fs"
+import { type AgentFiles, plainFiles, stripControl } from "@dispach/core"
 
 /**
  * Above this, output is left on disk. Roughly 1,500 tokens — deliberately under the 2,000-token
@@ -47,15 +47,10 @@ export interface Observation {
 /** Bytes to text, tolerating a multi-byte character split across a preview boundary. */
 const decoder = new TextDecoder("utf-8")
 
-async function readRange(path: string, offset: number, length: number): Promise<string> {
-    const handle = await open(path, "r")
-    try {
-        const buffer = new Uint8Array(length)
-        const { bytesRead } = await handle.read(buffer, 0, length, offset)
-        return decoder.decode(buffer.subarray(0, bytesRead))
-    } finally {
-        await handle.close()
-    }
+function readRange(fd: number, offset: number, length: number): string {
+    const buffer = new Uint8Array(length)
+    const bytesRead = readSync(fd, buffer, 0, length, offset)
+    return stripControl(decoder.decode(buffer.subarray(0, bytesRead)))
 }
 
 /**
@@ -65,29 +60,24 @@ async function readRange(path: string, offset: number, length: number): Promise<
  * catch them too. This is where the byte counts are computed, and a preview measured before stripping
  * and displayed after would report a size the model cannot reconcile with what it sees.
  */
-export async function readOutput(path: string): Promise<Observation> {
-    const handle = await open(path, "r")
-    let bytes: number
+export async function readOutput(
+    path: string,
+    files: AgentFiles = plainFiles,
+): Promise<Observation> {
+    const fd = files.openSync(path)
     try {
-        bytes = (await handle.stat()).size
-    } finally {
-        await handle.close()
-    }
-
-    if (bytes <= INLINE_CAP) {
-        return {
-            head: stripControl(await readRange(path, 0, bytes)),
-            tail: "",
-            bytes,
-            spilled: false,
+        const bytes = fstatSync(fd).size
+        if (bytes <= INLINE_CAP) {
+            return { head: readRange(fd, 0, bytes), tail: "", bytes, spilled: false }
         }
-    }
-
-    return {
-        head: stripControl(await readRange(path, 0, HEAD_PREVIEW)),
-        tail: stripControl(await readRange(path, bytes - TAIL_PREVIEW, TAIL_PREVIEW)),
-        bytes,
-        spilled: true,
+        return {
+            head: readRange(fd, 0, HEAD_PREVIEW),
+            tail: readRange(fd, bytes - TAIL_PREVIEW, TAIL_PREVIEW),
+            bytes,
+            spilled: true,
+        }
+    } finally {
+        closeSync(fd)
     }
 }
 

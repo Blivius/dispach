@@ -31,21 +31,22 @@
 
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { statSync } from "node:fs"
+import { closeSync, statSync } from "node:fs"
 import { writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
-import { BRAND } from "@dispach/core"
+import { type AgentFiles, BRAND, holdPlace, isLinkRefusal, plainFiles, within } from "@dispach/core"
 import { spillDir } from "./paths.ts"
-import { makeOutputDir } from "./root.ts"
+import { makeOutputDir, real } from "./root.ts"
 
 /** What a confined command may read on Linux besides its own roots: the system's programs and libraries. */
 const SYSTEM_READ = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys"]
 
 /**
  * argv: `<rw dir>... r:<read-only dir>... -- <file> <args>...`. Exit 125 with a `dispach-confine:` line when the kernel
- * cannot confine, before anything runs.
+ * cannot confine, before anything runs. The places come as `/proc/self/fd/N` where the runtime holds them
+ * (`heldPlaces`), and those descriptors are closed before the command starts.
  */
 export const LAUNCHER = String.raw`
 import ctypes, os, sys
@@ -82,6 +83,7 @@ for path in ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty"
 for path in sys.argv[1:split]: allow(path[2:], READ) if path.startswith("r:") else allow(path, FS)
 if libc.prctl(38, 1, 0, 0, 0) != 0: die("could not set no_new_privs")
 if libc.syscall(446, rs, 0) != 0: die("could not restrict: " + os.strerror(ctypes.get_errno()))
+os.closerange(3, 256)
 os.execvp(sys.argv[split + 1], sys.argv[split + 1:])
 `
 
@@ -93,7 +95,10 @@ os.execvp(sys.argv[split + 1], sys.argv[split + 1:])
  */
 export interface Confinement {
     readonly agentDir: string
+    /** Core's `commandReach`: real paths, none of them inside another. */
     readonly writable: readonly string[]
+    /** How the runtime opens anything these commands could have replaced with a link. */
+    readonly files?: AgentFiles
     readonly readable?: readonly string[]
     /** `tools.providers.system.network`: absent, every connection is allowed, as before sandhold. */
     readonly network?: Network
@@ -188,14 +193,21 @@ export function sandholdSettings(
     // HOME first, as Node reads it; Bun's homedir() keeps the value it started with.
     home: string = process.env.HOME || homedir(),
 ): Record<string, unknown> {
-    const readable = confinement.readable ?? []
-    const own = confinement.writable.includes(confinement.agentDir) ? [] : [confinement.agentDir]
+    const agentDir = real(confinement.agentDir)
+    const open = confinement.writable.some((root) => within(agentDir, root))
+    // Inside a wider write root, the agent's directory is not one itself, and macOS needs it named.
+    const readable = [
+        ...(open && platform !== "linux" && !confinement.writable.includes(agentDir)
+            ? [agentDir]
+            : []),
+        ...(confinement.readable ?? []),
+    ]
     const network = confinement.network
     return {
         denyRead:
             platform === "linux"
                 ? ["/"]
-                : [home, dirname(confinement.agentDir), spillDir(), ...own],
+                : [home, dirname(agentDir), spillDir(), ...(open ? [] : [agentDir])],
         read: platform === "linux" ? [...SYSTEM_READ, ...readable] : readable,
         write: confinement.writable,
         denyWrite: [spillDir()],
@@ -211,22 +223,68 @@ export function sandholdSettings(
 }
 
 /**
+ * The places as a sandbox is given them, at each command. Each is first followed by the agent's own
+ * rule, so one a command has since replaced with a link out is refused. On Linux each is then held open
+ * and named as `/proc/self/fd/N`, the descriptor the child gets at N (from 3), so a link swapped in
+ * after this is not followed: another agent's write root can contain this one's, and its commands can
+ * replace it. A readable place that now leads out is left out, as the skills loader has said already.
+ * Without `/proc` (macOS) the real paths are given, and the swap after this check remains.
+ */
+function heldPlaces(confinement: Confinement): {
+    readonly confinement: Confinement
+    readonly held: readonly number[]
+} {
+    const files = confinement.files ?? plainFiles
+    const held: number[] = []
+    const named = (path: string): string[] => {
+        const real = files.real(path)
+        const fd = holdPlace(real)
+        if (fd === undefined) return process.platform === "linux" ? [] : [real]
+        held.push(fd)
+        return [`/proc/self/fd/${2 + held.length}`]
+    }
+    try {
+        const writable = confinement.writable.flatMap(named)
+        const readable = (confinement.readable ?? []).flatMap((path) => {
+            try {
+                return named(path)
+            } catch (error) {
+                if (isLinkRefusal(error)) return []
+                throw error
+            }
+        })
+        return { confinement: { ...confinement, writable, readable }, held }
+    } catch (error) {
+        for (const fd of held) closeSync(fd)
+        throw error
+    }
+}
+
+/**
  * `file args` wrapped in sandhold where it is found, in the Python launcher otherwise. The settings
  * file is named by its content and kept where the runtime writes and a confined command cannot.
+ * `held` go to the child from descriptor 3 on, and the caller closes them once it has started.
  */
 export async function confinedCommand(
     confinement: Confinement,
     file: string,
     args: readonly string[],
-): Promise<{ file: string; args: string[] }> {
+): Promise<{ file: string; args: string[]; held: readonly number[] }> {
     const sandhold = findSandhold().path
+    // Held only after the settings folder is made, so nothing below can leave one open.
+    if (sandhold !== undefined) await makeOutputDir()
+    const { confinement: given, held } = heldPlaces(confinement)
     if (sandhold !== undefined) {
-        const settings = JSON.stringify(sandholdSettings(confinement))
-        const name = createHash("sha256").update(settings).digest("hex").slice(0, 16)
-        const path = join(spillDir(), `sandhold-${name}.json`)
-        await makeOutputDir()
-        await writeFile(path, settings, { mode: 0o600 })
-        return { file: sandhold, args: ["--settings", path, "--", file, ...args] }
+        try {
+            const settings = JSON.stringify(sandholdSettings(given))
+            const name = createHash("sha256").update(settings).digest("hex").slice(0, 16)
+            const path = join(spillDir(), `sandhold-${name}.json`)
+            await writeFile(path, settings, { mode: 0o600 })
+            return { file: sandhold, args: ["--settings", path, "--", file, ...args], held }
+        } catch (error) {
+            for (const fd of held) closeSync(fd)
+            throw error
+        }
     }
     return {
         file: "python3",
@@ -234,12 +292,13 @@ export async function confinedCommand(
             "-I",
             "-c",
             LAUNCHER,
-            ...confinement.writable,
-            ...(confinement.readable ?? []).map((path) => `r:${path}`),
+            ...given.writable,
+            ...(given.readable ?? []).map((path) => `r:${path}`),
             "--",
             file,
             ...args,
         ],
+        held,
     }
 }
 

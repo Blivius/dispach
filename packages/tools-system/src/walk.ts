@@ -24,8 +24,8 @@
  */
 
 import type { Dirent } from "node:fs"
-import { readdir } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
+import { type AgentFiles, type HarnessError, isHarnessError, plainFiles } from "@dispach/core"
 
 /**
  * Directories never descended into, whatever the pattern says.
@@ -96,6 +96,8 @@ export interface WalkOptions {
     readonly hidden?: boolean
     /** Called per file with its path relative to the root, using forward slashes. */
     readonly accept?: (relativePath: string) => boolean
+    /** How folders are opened. Absent, `node:fs`. */
+    readonly files?: AgentFiles
 }
 
 export interface WalkResult {
@@ -103,6 +105,8 @@ export interface WalkResult {
     readonly files: readonly string[]
     /** True when `limit` stopped the walk. Never silent — a partial answer must say so. */
     readonly truncated: boolean
+    /** Folders refused under `confine`: a command made one a link after its parent was listed. */
+    readonly refused: readonly HarnessError[]
 }
 
 /** Forward slashes whatever the platform, because a pattern is written with them. */
@@ -119,6 +123,8 @@ function posix(path: string): string {
  */
 export async function walk(root: string, options: WalkOptions): Promise<WalkResult> {
     const files: string[] = []
+    const refused: HarnessError[] = []
+    const open = options.files ?? plainFiles
     const queue: string[] = [root]
 
     while (queue.length > 0) {
@@ -127,8 +133,9 @@ export async function walk(root: string, options: WalkOptions): Promise<WalkResu
 
         let entries: Dirent[]
         try {
-            entries = await readdir(dir, { withFileTypes: true })
-        } catch {
+            entries = await open.readdir(dir)
+        } catch (error) {
+            if (open.reach !== undefined && isHarnessError(error)) refused.push(error)
             // Unreadable directory. Skipped rather than fatal: one permission-denied subdirectory
             // must not turn a whole search into an error, and the caller sees the files that were
             // readable — which is the useful half of the answer.
@@ -148,10 +155,10 @@ export async function walk(root: string, options: WalkOptions): Promise<WalkResu
 
             const rel = posix(relative(root, full))
             if (options.accept !== undefined && !options.accept(rel)) continue
-            if (files.length >= options.limit) return { files, truncated: true }
+            if (files.length >= options.limit) return { files, truncated: true, refused }
             files.push(rel)
         }
     }
 
-    return { files, truncated: false }
+    return { files, truncated: false, refused }
 }

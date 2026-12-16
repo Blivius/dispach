@@ -27,9 +27,15 @@
  * rather than the first — and a small model reaches for whatever the catalogue makes easiest.
  */
 
-import { realpath, rm, stat } from "node:fs/promises"
+import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
-import type { Tool, ToolContext, ToolHandler, ToolProviderContext } from "@dispach/core"
+import {
+    plainFiles,
+    type Tool,
+    type ToolContext,
+    type ToolHandler,
+    type ToolProviderContext,
+} from "@dispach/core"
 import { type Confinement, confineUnsupported } from "./confine.ts"
 import { execCommandEmpty, execConfineUnavailable, execWorkdirMissing } from "./errors.ts"
 import { humanBytes, readOutput, stripLeadingEcho } from "./output.ts"
@@ -193,8 +199,9 @@ export function execHandler(options: ExecOptions): ToolHandler {
             requested !== undefined && requested !== DEFAULT_TIMEOUT_MS && timeoutMs < requested
         const background = args.background === true
         // Named per call, so nothing collides.
+        const files = options.confine?.files ?? plainFiles
         const outPath = join(
-            await makeOutputDir(options.roots.output),
+            await makeOutputDir(options.roots.output, files),
             `${context.turnId}-${hashCall(command, context.turnId)}.log`,
         )
 
@@ -216,14 +223,14 @@ export function execHandler(options: ExecOptions): ToolHandler {
             options.sessions.remember(context.sessionKey, run.cwdAfter)
         }
 
-        const read = await readOutput(outPath)
+        const read = await readOutput(outPath, files)
         const observation =
             args.pty === true ? { ...read, head: stripLeadingEcho(read.head) } : read
 
         // Kept only when the model was told where to find it — otherwise it is a temp file nobody will
         // ever open.
         if (!observation.spilled && run.ending !== "backgrounded") {
-            await rm(outPath, { force: true })
+            files.removeSync(outPath)
         }
 
         return render({
