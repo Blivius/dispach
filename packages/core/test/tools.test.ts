@@ -7,8 +7,17 @@
  * of them surface days later as "the agent just talks instead of doing the thing".
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConfigError } from "../src/errors.ts"
 import { EventBus } from "../src/events/bus.ts"
@@ -799,6 +808,151 @@ describe("execution", () => {
             policy,
         })
         expect(outcome.results[0]?.ok).toBe(true)
+    })
+
+    describe("what a rule is matched against", () => {
+        /** Whether the call ran, through the executor, with `dir` as the agent's directory. */
+        async function ran(
+            slug: string,
+            arg: Partial<ToolSpec> & { policyArg: string },
+            value: string,
+            rules: { deny?: string[]; allow?: string[] },
+            dir = "/srv/agents/milo",
+        ): Promise<boolean> {
+            const registry = await ToolRegistry.create({
+                pinned: [slug],
+                providers: [
+                    provider("fake", [
+                        tool(
+                            {
+                                slug,
+                                mutating: false,
+                                ...arg,
+                                parameters: {
+                                    type: "object",
+                                    properties: { [arg.policyArg]: { type: "string" } },
+                                    required: [arg.policyArg],
+                                },
+                            },
+                            () => "ran",
+                        ),
+                    ]),
+                ],
+            })
+            const { outcome } = await runTools(
+                registry,
+                [intent(slug, { [arg.policyArg]: value })],
+                {
+                    dir,
+                    policy: {
+                        ...DEFAULT_POLICY,
+                        mode: rules.allow === undefined ? "allow" : "deny",
+                        ...rules,
+                    },
+                },
+            )
+            return outcome.results[0]?.ok === true
+        }
+        const PATH = { policyArg: "path", policyArgIsPath: true } as const
+        const read = (path: string, rule: string, dir?: string) =>
+            ran("file_read", PATH, path, { deny: [`file_read(${rule})`] }, dir)
+
+        for (const [rule, path] of [
+            ["clients/*/secret.md", "clients/A&B/secret.md"],
+            ["clients/*/secret.md", "clients/a;b/secret.md"],
+            ["clients/*/secret.md", "clients/a\nb/secret.md"],
+            ["R&D/*", "R&D/x"],
+            ["./secrets/*", "secrets/a"],
+            ["secrets//*", "secrets/a"],
+            ["x/../secrets/*", "secrets/a"],
+            ["secrets/*", "secrets/../secrets/a"],
+            ["secrets/*", "secrets//a"],
+            ["secrets/*", "./secrets/a"],
+            ["secrets/*", " secrets/a"],
+            ["secrets/key", "secrets/key/"],
+            ["secrets/*", "/srv/agents/milo/secrets/a"],
+            ["secrets/*", "/srv/agents/milo/workspace/secrets/a"],
+            ["workspace/secrets/*", "secrets/a"],
+            ["agent.yaml", "../agent.yaml"],
+            ["/srv/agents/milo/secrets/*", "secrets/a"],
+            ["/srv/agents/milo/workspace/secrets/*", "secrets/a"],
+            ["/srv/agents/milo/*", "notes.md"],
+            ["/*.env", "workspace/.env"],
+            ["../*", "/srv/agents/other/notes.md"],
+            ["~/.ssh/*", "~/.ssh/id"],
+            ["~/.ssh/*", join(homedir(), ".ssh/id")],
+            [`${homedir()}/.ssh/*`, "~/.ssh/id"],
+            ["secrets/\\*", "secrets/*"],
+            ["secrets/*", "../workspace/secrets/a"],
+            ["secrets/*", "../milo/secrets/a"],
+        ] as const) {
+            test(`deny file_read(${rule}) refuses ${JSON.stringify(path)}`, async () => {
+                expect(await read(path, rule)).toBe(false)
+            })
+        }
+
+        for (const [rule, path] of [
+            // Written about absolute paths and about a name, not about every file of the agent.
+            ["/*", "notes.md"],
+            ["/srv/*", "notes.md"],
+            ["*work*", "notes.md"],
+            ["*milo*", "notes.md"],
+            ["../*", "notes.md"],
+            ["secrets/*", "other/a"],
+            ["secrets/*", "/srv/other/secrets/a"],
+            // `.*` is about dotfiles, not about every file outside the agent.
+            [".*", "/srv/out/a"],
+        ] as const) {
+            test(`deny file_read(${rule}) leaves ${JSON.stringify(path)} alone`, async () => {
+                expect(await read(path, rule)).toBe(true)
+            })
+        }
+
+        test("an absolute path is known by where the agent's directory really is", async () => {
+            const base = realpathSync(mkdtempSync(join(tmpdir(), "policy-real-")))
+            mkdirSync(join(base, "real"))
+            symlinkSync(join(base, "real"), join(base, "link"))
+            expect(await read(join(base, "real/secrets/a"), "secrets/*", join(base, "link"))).toBe(
+                false,
+            )
+        })
+
+        test("several stars against one long path decide at once", async () => {
+            // A backtracking pattern took minutes on this, with every agent in the process waiting.
+            expect(await read("a/".repeat(4_000), "**/*.pem")).toBe(true)
+        })
+
+        test("an agent reached through a link does not call its own files ../", async () => {
+            const base = realpathSync(mkdtempSync(join(tmpdir(), "policy-real-")))
+            mkdirSync(join(base, "real"))
+            symlinkSync(join(base, "real"), join(base, "link"))
+            for (const rule of [".*", "../*"]) {
+                for (const dir of ["real", "link"]) {
+                    const path = join(base, dir, "workspace/note.txt")
+                    expect([rule, dir, await read(path, rule, join(base, "link"))]).toEqual([
+                        rule,
+                        dir,
+                        true,
+                    ])
+                }
+            }
+        })
+
+        test("a URL and a search pattern are matched whole, and a command never is", async () => {
+            const url = "https://a.example/x?a=1&token=2"
+            const URL_ARG = { policyArg: "url" }
+            const fetched = (rules: { deny?: string[]; allow?: string[] }) =>
+                ran("web_fetch", URL_ARG, url, rules)
+            expect(await fetched({ deny: ["web_fetch(https://a.example/*token=*)"] })).toBe(false)
+            expect(await fetched({ allow: ["web_fetch(https://a.example/*)"] })).toBe(true)
+            const allow = ["run(git *)"]
+            for (const policyArg of ["command", "script", "query"]) {
+                expect(await ran("run", { policyArg }, "git status; rm x", { allow })).toBe(false)
+            }
+            expect(
+                await ran("grep", { policyArg: "pattern" }, "a|b", { allow: ["grep(a*)"] }),
+            ).toBe(true)
+        })
     })
 
     test("a built-in tool runs and its observation is the output", async () => {

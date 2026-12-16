@@ -10,6 +10,7 @@ import {
     authorize,
     DEFAULT_POLICY,
     decidePolicy,
+    denyReadings,
     onceOnlyTools,
     type PolicyConfig,
     parsePolicy,
@@ -516,6 +517,163 @@ describe("compound commands", () => {
     })
 })
 
+describe("a deny rule sees through the common ways to write a command", () => {
+    const SAME_AS_RM: readonly string[] = [
+        "timeout -s KILL 5 rm x",
+        "timeout -k 5 10 rm x",
+        "timeout --kill-after 5 --signal=KILL 10 rm x",
+        "nice -10 rm x",
+        "nice -n 5 rm x",
+        "nice -n5 rm x",
+        "nice -n -5 rm x",
+        "nice --adjustment=5 rm x",
+        "nice --adjustment 5 rm x",
+        "time -p rm x",
+        "time -f %e rm x",
+        "command -p rm x",
+        "stdbuf -o L rm x",
+        "stdbuf -oL -e 0 rm x",
+        "ionice -c 3 rm x",
+        "time nice nohup command env time nice rm x",
+        "FOO=1 rm x",
+        "A=1 B='2 3' rm x",
+        "/bin/rm x",
+        "env rm x",
+        "env -i A=b rm x",
+        "env -u A -- rm x",
+        "env -S 'rm x'",
+        "env -S'rm x'",
+        "env --split-string='rm x'",
+        "ls | xargs rm",
+        "ls | xargs -0 -I {} rm {}",
+        "nohup rm x &",
+        "setsid rm x",
+        "exec rm x",
+        "exec -a name rm x",
+        "builtin rm x",
+        "sudo rm x",
+        "sudo -u root -E /bin/rm x",
+        "sudo -nu root FOO=1 rm x",
+        "doas rm x",
+        "pkexec --user root rm x",
+        "busybox rm x",
+        "\\rm x",
+        'r"m" x',
+        "'rm' x",
+        "$'rm' x",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: shell, not a template
+        "rm${IFS}x",
+        "rm\tx",
+        "rm\u2028x",
+        "sh -c 'rm x'",
+        "/bin/bash -lc 'rm x'",
+        'bash -euo pipefail -c "cd /w && rm x"',
+        "bash -c \"sh -c 'sudo rm x'\"",
+        "eval 'rm x'",
+        "eval rm x",
+        "echo $(rm x)",
+        "A=$(sudo rm x) ls",
+        "echo `rm x`",
+        "diff <(rm x) y",
+        "if ! (sudo rm x); then ls; fi",
+        "find . -name '*.log' -exec rm {} +",
+        "find . -type f -exec ls {} \\; -exec sh -c 'rm {}' \\;",
+        "fd -e log -x rm",
+        "VERSION=$(cat VERSION) rm -v VERSION",
+        'V="$(cat VERSION)" rm x',
+        'A="a;b" rm x',
+        "A='a|b' rm x",
+        'A="a && b" rm x',
+        "find . -name 'a;b' -o -name x -exec rm {} +",
+        'bash -c "A=\\"x;y\\" rm z"',
+        "case a in a) rm x;; esac",
+        "f() { rm x; }; f",
+        "f() (rm x); f",
+        // Quotes that do not pair up are cut as before, and the `)` still ends what `$(` began.
+        "V=$(cat x) rm y # it's",
+        "sh -c 'cd /w; A=\"a;b\" rm x'",
+        'echo "`rm x`"',
+        'echo "$(rm x)"',
+    ]
+    for (const match of SAME_AS_RM) {
+        test(`exec(rm *) denies ${match}`, () => {
+            expect(
+                decidePolicy(config({ deny: ["exec(rm *)"] }), { slug: "exec", match }).rule,
+            ).toBe("exec(rm *)")
+        })
+    }
+
+    for (const match of [
+        "command -v rm",
+        "echo rm x",
+        "git rm x",
+        "bash rm x",
+        "grep -rn 'rm x' .",
+        "find . -name rm",
+        "docker exec box rm x",
+        "timeout 5 ls rm",
+        "env",
+        "sudo",
+        "sh -c",
+        "env -S",
+        // A word inside quotes is not a command.
+        "grep -oE 'cp|mv|rm'",
+        "rg -n 'mv|rm' src",
+        "grep -E '(cp|rm) ' f",
+        "git commit -m 'drop `rm x` from the docs'",
+        'gh pr create --body "Run \\`rm x\\` after"',
+    ]) {
+        test(`exec(rm *) leaves ${match} alone`, () => {
+            expect(
+                decidePolicy(config({ deny: ["exec(rm *)"] }), { slug: "exec", match }).rule,
+            ).toBeUndefined()
+        })
+    }
+
+    test("a two-word rule sees a line continued with a backslash", () => {
+        const decide = (match: string) =>
+            decidePolicy(config({ deny: ["exec(git push *)"] }), { slug: "exec", match }).effect
+        expect(decide("git \\\n  push origin main")).toBe("deny")
+        expect(decide("git \\\n  push origin \"it's")).toBe("deny")
+        expect(decide("git status")).toBe("allow")
+    })
+
+    test("an allow rule gets none of these readings", () => {
+        const decide = (match: string) =>
+            decidePolicy(matching({ allow: ["exec(ls:*)"] }), { slug: "exec", match }).effect
+        expect(decide("ls x")).toBe("allow")
+        for (const match of ["sudo ls x", "FOO=1 ls x", "/bin/ls x", "sh -c 'ls x'", "'ls' x"]) {
+            expect([match, decide(match)]).toEqual([match, "ask"])
+        }
+    })
+
+    test("an escaped star in a deny rule is a star", () => {
+        const decide = (match: string) =>
+            decidePolicy(config({ deny: ["exec(rm \\*)"] }), { slug: "exec", match }).effect
+        expect(decide("rm *")).toBe("deny")
+        expect(decide("rm \\*")).toBe("deny")
+        expect(decide("rm x")).toBe("allow")
+    })
+
+    test("a long chain of wrappers does not add a reading for each", () => {
+        // Counted, not timed. One reading per `env` would be 12 million characters to match.
+        const units = [
+            "env ",
+            "sudo ",
+            "eval ",
+            "sh -c ",
+            "/a/env ",
+            "sudo env nice ",
+            "eval ' eval' ",
+        ]
+        for (const unit of [...units, "find . -exec a ", "echo $(", "a;"]) {
+            const command = `${unit.repeat(Math.floor(9_990 / unit.length))}x`
+            const size = denyReadings(command).reduce((sum, reading) => sum + reading.length, 0)
+            expect([unit, size < 12 * command.length]).toEqual([unit, true])
+        }
+    })
+})
+
 describe("the hardline floor", () => {
     test("holds against an explicit allow rule", () => {
         const decision = decidePolicy(config({ mode: "allow", allow: ["exec"] }), {
@@ -614,7 +772,7 @@ describe("rules that are refused rather than honoured", () => {
         })
     }
 
-    // A call is split at each separator and loses its wrappers first, so no call could match these.
+    // A command is split at each separator, so no call could match these.
     // `instead` names rules that do, and only those: each is tried against the call.
     for (const [rule, why, instead, call] of [
         ["exec(curl * | sh)", '"|"', ["exec(curl *)", "exec(sh)"], "curl x | sh"],
@@ -635,18 +793,7 @@ describe("rules that are refused rather than honoured", () => {
         ],
         ["exec(curl * | command:rm *)", '"|"', ["exec(curl *)"], "curl x | command:rm y"],
         ["exec(*|*)", '"|"', []],
-        ["exec(timeout *)", '"timeout" only changes how', []],
-        ["exec(Time:*)", '"Time" only changes how', []],
-        ["exec(timeout 2>&1)", "even in 2>&1", ["exec(timeout*)"], "timeout 2>&1"],
-        ["exec(timeout 5 rm *)", '"timeout"', ["exec(rm *)"], "timeout 5 rm x"],
-        ["exec(timeout -s KILL 5 rm *)", '"timeout"', []],
-        ["exec(stdbuf -o L rm *)", '"stdbuf"', []],
-        ["exec(then rm *)", '"then"', ["exec(rm *)"], "if x; then rm y; fi"],
-        ["exec((*)", '"("', []],
-        ["exec((rm *))", '"("', ["exec(rm *)"], "(rm x)"],
-        ["exec((make test))", '"("', ["exec(make test*)"], "(make test)"],
-        ["file_write(R&D/*)", "path, URL or text", ["file_write(R)", "file_write(D/*)"], "R&D/x"],
-        ["file_write(time capsule/*)", "taken off", ["file_write(capsule/*)"], "time capsule/x"],
+        ["exec(timeout 2>&1)", "even in 2>&1", ["exec(timeout *)"], "timeout 2>&1"],
     ] as const) {
         test(`${rule} in deny can match no call, so it is rejected`, () => {
             const parsed = parsePolicy(config({ deny: [rule] }))
@@ -669,6 +816,18 @@ describe("rules that are refused rather than honoured", () => {
     test("a deny rule that can match is kept, however like a wrapper it looks", () => {
         for (const [rule, match] of [
             ["exec(time)", "time"],
+            ["exec(timeout *)", "timeout 5 ls"],
+            ["exec(timeout *)", "sudo timeout -k 1 5 ls"],
+            ["exec(Time:*)", "time -p ls"],
+            ["exec(timeout 5 rm *)", "timeout 5 rm x"],
+            ["exec(stdbuf -o L rm *)", "stdbuf -o L rm x"],
+            ["exec(then rm *)", "if x; then rm y; fi"],
+            ["exec((*)", "(rm x)"],
+            ["exec((make test))", "(make test)"],
+            ["exec(env *)", "env rm x"],
+            ["exec(sudo *)", "sudo rm x"],
+            ["exec(xargs *)", "ls | xargs rm"],
+            ["exec(nohup *)", "FOO=1 nohup rm x &"],
             ["exec(*timeout*)", "sudo timeout 5 x"],
             ["exec(timeout*)", "timeouts x"],
             ["exec(timeouts *)", "timeouts x"],
@@ -684,6 +843,20 @@ describe("rules that are refused rather than honoured", () => {
             const policy = config({ deny: [rule] })
             expect(parsePolicy(policy).rejected).toEqual([])
             expect(decidePolicy(policy, { slug: "exec", match }).rule).toBe(rule)
+        }
+    })
+
+    test("a deny rule whose path or text holds a separator is kept, and matches it whole", () => {
+        for (const [rule, match] of [
+            ["file_write(R&D/*)", "R&D/x"],
+            ["file_write(time capsule/*)", "time capsule/x"],
+            // A plugin's own shell, in that spelling only: its rule cannot be told from a path here.
+            ["run_command(curl * | sh)", "curl x | sh"],
+        ] as const) {
+            const policy = config({ deny: [rule] })
+            expect(parsePolicy(policy).rejected).toEqual([])
+            const slug = rule.split("(")[0] ?? ""
+            expect(decidePolicy(policy, { slug, match }).rule).toBe(rule)
         }
     })
 

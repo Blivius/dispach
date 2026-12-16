@@ -31,6 +31,9 @@
  *   any future bypass flag. A floor that can be lowered is not a floor.
  * - **Fail closed.** A command that cannot be parsed, or one long enough that parsing it is
  *   meaningless, asks rather than allows.
+ * - **A deny rule gets more readings of a call than an allow rule.** `sudo rm x`, `FOO=1 /bin/rm x` and
+ *   `sh -c 'rm x'` are all `rm x` to `exec(rm *)` in `deny` (`denyReadings`), and none of them is in
+ *   `allow`. So a reading that is wrong can only refuse.
  * - **Compound commands are matched per subcommand.** `git status && rm -rf ~` must not slip
  *   through on the strength of its first half. Each part must be covered — by one rule, or each by
  *   some rule (decision 21.28) — and a part that redirects or substitutes is covered by no pattern.
@@ -45,6 +48,7 @@
  * rather than discovered later.
  */
 
+import { posix } from "node:path"
 import type { OnMutate } from "./trust.ts"
 
 /** What happens to calls no rule mentions. */
@@ -90,6 +94,22 @@ export interface PolicyQuery {
      * Absent means the tool offers nothing to match, so only a bare `Tool` rule can name it.
      */
     readonly match?: string
+    /**
+     * `match` is a file path. It is then matched whole as well, and a deny rule sees the other names of
+     * the same file. Without `path` or `text` it is read as a shell command, which allows the least.
+     */
+    readonly path?: PolicyPath
+    /** `match` is a URL or a search pattern: never run, so matched whole as well. */
+    readonly text?: true
+}
+
+/** What it takes to know a path under its other names. */
+export interface PolicyPath {
+    /** The argument as the model wrote it. */
+    readonly given: string
+    readonly home: string
+    /** Where a relative path may start, the agent's own directory first. Absolute. */
+    readonly dirs: readonly string[]
 }
 
 export interface PolicyDecision {
@@ -240,8 +260,51 @@ function patternToRegex(pattern: string): RegExp {
     const trailing = pattern.endsWith(":*") ? `${pattern.slice(0, -2)} *` : pattern
     const escaped = trailing.replace(/[.+?^${}()|[\]\\]/g, "\\$&")
     // A pattern ending in ` *` should also match the bare command with no arguments at all.
-    const body = escaped.replace(/\\?\*/g, ".*").replace(/ \.\*$/, "(?: .*)?")
+    // Stars in a row are one star, and fewer of them backtrack far less on a long path.
+    const body = escaped
+        .replace(/\\?\*/g, ".*")
+        .replace(/(?<!\\)(?:\.\*){2,}/g, ".*")
+        .replace(/ \.\*$/, "(?: .*)?")
     return new RegExp(`^${body}$`, "i")
+}
+
+/**
+ * `patternToRegex` for a deny rule: `\\*` is a real star, and `*` crosses a line break too. Matched piece by
+ * piece with `indexOf`, because a regex of several stars backtracks: a path rule with two of them took
+ * seconds on one long path, with every agent in the process waiting.
+ */
+function denyRegex(pattern: string): { test(text: string): boolean } {
+    const trailing = pattern.replace(/:\*$/, " *")
+    // Literal pieces between the stars that match anything. `\*` stays in its piece as a star.
+    const pieces = trailing
+        .split(/(?<!\\)\*/)
+        .map((piece) => piece.replaceAll("\\*", "*").toLowerCase())
+    const literal = /\\\*/.test(trailing)
+    // A pattern ending in ` *` also matches the bare command with no arguments at all.
+    const bare = trailing.endsWith(" *") && !trailing.endsWith("\\ *") && pieces.length > 1
+    const short = [...pieces.slice(0, -2), (pieces.at(-2) ?? "").slice(0, -1)]
+    return {
+        test(text: string): boolean {
+            const lower = (literal ? text.replaceAll("\\*", "*") : text).toLowerCase()
+            return inOrder(pieces, lower) || (bare && inOrder(short, lower))
+        },
+    }
+}
+
+/** Whether `text` is `pieces` joined by runs of anything. Linear in `text` for each piece. */
+function inOrder(pieces: readonly string[], text: string): boolean {
+    const first = pieces[0] ?? ""
+    if (pieces.length === 1) return text === first
+    const last = pieces.at(-1) ?? ""
+    const end = text.length - last.length
+    if (end < first.length || !text.startsWith(first) || !text.endsWith(last)) return false
+    let at = first.length
+    for (const piece of pieces.slice(1, -1)) {
+        const found = text.indexOf(piece, at)
+        if (found === -1 || found + piece.length > end) return false
+        at = found + piece.length
+    }
+    return true
 }
 
 /**
@@ -306,23 +369,14 @@ function literalStart(pattern: string): string {
 }
 
 /**
- * Whether `stripWrappers` takes the start off everything `pattern` is meant for. The `x ` is the argument
- * `timeout` needs before it counts as one. `exec(time)` is left: a bare `time` is stripped of nothing.
- */
-function startIsStripped(pattern: string): boolean {
-    const start = literalStart(pattern)
-    return WRAPPERS.test(pattern.includes("*") ? `${start}x ` : start)
-}
-
-/**
- * Why no call can match this deny rule, or `undefined` when one can. Patterns are checked against the
- * parts `subcommands` returns, and no part holds a separator or begins with a wrapper, so
- * `exec(curl * | sh)` and `exec(timeout *)` read as protection and gave none.
+ * Why no command can match this deny rule, or `undefined` when one can. A command is split before rules
+ * see it, so `exec(curl * | sh)` read as protection and gave none. Other tools' text is also tried whole
+ * against such a pattern (`denied`), and which tool takes a path is not known here, so only `exec`.
  */
 function neverMatches({ slug, pattern }: Rule): { why: string; instead: string } | undefined {
-    if (pattern === undefined) return undefined
+    if (pattern === undefined || slug.toLowerCase() !== "exec") return undefined
     const separator = SEPARATORS.exec(pattern)?.[0]
-    if (separator === undefined && !startIsStripped(pattern)) return undefined
+    if (separator === undefined) return undefined
 
     const plain = pattern.replace(HARMLESS_REDIRECT, "")
     // What this rule was meant to refuse, as calls are read: each `*` filled in with a word.
@@ -336,39 +390,15 @@ function neverMatches({ slug, pattern }: Rule): { why: string; instead: string }
         // Only a rule that works is offered. A call keeps the `2>` of `2>&1` and the `)` of `(make test)`,
         // so there the text alone would not match.
         const works = [text, `${text} *`, `${text}*`].find((candidate) => {
-            if (startIsStripped(candidate)) return false
             const read = parseRule(`${slug}(${candidate})`)
             return "rule" in read && meant.some((call) => matches(read.rule, { slug }, call))
         })
         return works === undefined ? [] : [`${slug}(${works})`]
     })
     const rules = [...new Set(suggested)].join(" or ")
-    const found = `"${separator ?? /^(?:\w+|.)/.exec(pattern)?.[0]}"`
-
-    if (slug.toLowerCase() !== "exec") {
-        return {
-            why:
-                separator === undefined
-                    ? `${found} at the start of a path, URL or text is taken off before rules are checked, so this never matches`
-                    : `the path, URL or text is split at ${found} and each piece is checked alone, so no piece holds it`,
-            instead:
-                rules === ""
-                    ? `Write ${slug} alone for every call, or a pattern without ${found}.`
-                    : `Write ${rules}. It is checked against each piece, so it also refuses another call that has the same piece.`,
-        }
-    }
-    if (separator === undefined) {
-        return {
-            why: `${found} only changes how a command runs, and rules see the command it runs`,
-            instead:
-                rules === ""
-                    ? "Name that command, such as exec(rm *)."
-                    : `Name that command: write ${rules}. It matches with ${found} in front too.`,
-        }
-    }
     const inRedirect = SEPARATORS.test(plain) ? "" : ", even in 2>&1,"
     return {
-        why: `a command is split at ${found}${inRedirect} and each part is checked alone, so no part holds it`,
+        why: `a command is split at "${separator}"${inRedirect} and each part is checked alone, so no part holds it`,
         instead: `Write one rule per command, each on its own line: ${rules === "" ? "exec(rm *), for example" : rules}. One matching part refuses the whole command.`,
     }
 }
@@ -568,10 +598,18 @@ function sedWrites(_words: readonly string[], fragment: string): boolean {
     return scripts.some((script) => !SED_READS.test(script))
 }
 
-/** The options of a launcher that stand alone, and those that take the next word (GNU and macOS). */
-const LAUNCHERS: Readonly<
-    Record<string, { readonly takes: RegExp; readonly long: readonly string[] }>
-> = {
+/** A program that starts the one named after its options. */
+interface Launcher {
+    /** A short option, or a cluster of them, that takes the next word. */
+    readonly takes: RegExp
+    /** Long options that take the next word. */
+    readonly long: readonly string[]
+    /** Words of its own before the program: the duration of `timeout`. */
+    readonly operands?: number
+}
+
+/** The launchers an allow rule has to name the program of (GNU and macOS options). */
+const LAUNCHERS: Readonly<Record<string, Launcher>> = {
     env: { takes: /^-[0iv]*[uCaPLU]$/, long: ["--unset", "--chdir", "--argv0"] },
     xargs: {
         takes: /^-[0oprtx]*[aEdILnPsJRS]$/,
@@ -586,6 +624,52 @@ const LAUNCHERS: Readonly<
     },
 }
 
+const NO_OPTIONS: Launcher = { takes: /(?!)/, long: [] }
+const SHELL: Launcher = { takes: /^-[a-zA-Z]*[oO]$/, long: ["--rcfile", "--init-file"] }
+
+/**
+ * Everything a deny rule looks behind, the shell's own keywords among them.
+ * ponytail: a list. What it leaves out (`su -c`, `ssh`, `docker exec`, `parallel`, `python -c`) runs past
+ * a deny rule; an OS sandbox (`confine`) is the complete answer.
+ */
+const STARTERS: Readonly<Record<string, Launcher>> = {
+    ...LAUNCHERS,
+    ...Object.fromEntries(
+        "if then elif else do while until ! { builtin coproc command nohup setsid busybox toybox eval"
+            .split(" ")
+            .map((name) => [name, NO_OPTIONS]),
+    ),
+    ...Object.fromEntries("sh bash zsh dash ash ksh fish".split(" ").map((name) => [name, SHELL])),
+    timeout: { takes: /^-[fpv]*[ks]$/, long: ["--kill-after", "--signal"], operands: 1 },
+    time: { takes: /^-[ahlpqv]*[fo]$/, long: ["--format", "--output"] },
+    nice: { takes: /^-n$/, long: ["--adjustment"] },
+    ionice: { takes: /^-t?[cnpPu]$/, long: ["--class", "--classdata"] },
+    stdbuf: { takes: /^-[ioe]$/, long: ["--input", "--output", "--error"] },
+    exec: { takes: /^-[cl]*a$/, long: [] },
+    caffeinate: { takes: /^-[dimsu]*[tw]$/, long: [] },
+    sudo: {
+        takes: /^-[AbBEeHiKklnPSsVv]*[CDghpRrTtUu]$/,
+        long: [
+            "--chdir",
+            "--chroot",
+            "--close-from",
+            "--command-timeout",
+            "--group",
+            "--host",
+            "--other-user",
+            "--prompt",
+            "--role",
+            "--type",
+            "--user",
+        ],
+    },
+    doas: { takes: /^-[Lns]*[aCu]$/, long: [] },
+    pkexec: { takes: /(?!)/, long: ["--user"] },
+}
+
+/** `env -S`, whose value is a whole command. */
+const SPLIT_STRING = /^(?:-[0iv]*S|--s[a-z-]*=?)/
+
 /** A program's name without its folder, as the tables above spell it. */
 function programName(word: string): string {
     return (
@@ -596,6 +680,28 @@ function programName(word: string): string {
             .replace(/^g(?=(?:awk|date|env|sed|sort|tar|uniq|xargs)$)|^[mn](?=awk$)/, "")
             .replace(/^fdfind$/, "fd")
     )
+}
+
+/** Where `launcher`'s own options end, from `at` on. Stops at `env -S`. */
+function pastOptions(
+    name: string,
+    launcher: Launcher,
+    words: readonly string[],
+    from: number,
+): number {
+    let at = from
+    for (let word = words[at]; word !== undefined; word = words[at]) {
+        const option = word
+        if (name === "env" && SPLIT_STRING.test(option)) break
+        if (option.startsWith("-")) {
+            const taken =
+                launcher.takes.test(option) ||
+                (/^--./.test(option) && launcher.long.some((long) => long.startsWith(option)))
+            at += taken ? 2 : 1
+        } else if (name === "env" && /^[^=]+=/.test(option)) at += 1
+        else break
+    }
+    return at
 }
 
 /**
@@ -612,18 +718,8 @@ function launchedAt(fragment: string): number | undefined {
         const name = programName(words[at] ?? "")
         const launcher = Object.hasOwn(LAUNCHERS, name) ? LAUNCHERS[name] : undefined
         if (launcher === undefined) return launched
-        at += 1
-        for (let word = words[at]; word !== undefined; word = words[at]) {
-            if (name === "env" && /^-(?:[0iv]*S|-s)/.test(word)) return Number.POSITIVE_INFINITY
-            const option = word
-            if (option.startsWith("-")) {
-                const taken =
-                    launcher.takes.test(option) ||
-                    (/^--./.test(option) && launcher.long.some((long) => long.startsWith(option)))
-                at += taken ? 2 : 1
-            } else if (name === "env" && /^[^=]+=/.test(option)) at += 1
-            else break
-        }
+        at = pastOptions(name, launcher, words, at + 1)
+        if (name === "env" && SPLIT_STRING.test(words[at] ?? "")) return Number.POSITIVE_INFINITY
         if (at < words.length) launched = at
     }
     return launched
@@ -749,6 +845,219 @@ function touches(rule: Rule, query: PolicyQuery, fragments: readonly string[]): 
     return fragments.some((fragment) => matches(rule, query, fragment))
 }
 
+/** Opens a command inside another one, `$(…)`, a backtick, `<(…)`, `>(…)`, or closes one. */
+const SUBSTITUTION = /\$\(|`|[<>]\(|\)/
+
+/** What `find` and `fd` run on each file. */
+const RUN_ON_EACH = /^(?:-exec(?:dir)?|-ok(?:dir)?|-[xX]|--exec(?:-batch)?)$/
+
+/**
+ * Every command a deny rule should see in `command`: each part as it stands, as an allow rule sees it, and
+ * with its quotes, assignments, folder and launchers taken off, one at a time, so that `exec(sudo *)` and
+ * `exec(rm *)` both match `sudo env A=1 /bin/rm x`.
+ */
+export function denyReadings(command: string): readonly string[] {
+    const found = new Set(subcommands(command))
+    // The shell joins a line ended by a backslash to the next one.
+    const joined = command.replace(/\\\n/g, "").replace(/\$\{?IFS\}?/g, " ")
+    const parts = joined.split(SEPARATORS)
+    for (const part of parts) if (part.trim() !== "") found.add(part.trim())
+    const pieces = commandsIn(joined) ?? parts.flatMap((part) => part.split(SUBSTITUTION))
+    for (const piece of pieces) {
+        const whole = piece.trim()
+        if (whole !== "") found.add(whole)
+        // The `)` that closes `(rm x)` and `$(rm x)`. Not `/[\s)]+$/`, which is quadratic.
+        let end = piece.length
+        while (end > 0 && /[\s)]/.test(piece.charAt(end - 1))) end -= 1
+        readWords(shellWords(piece.slice(0, end).replace(/\$(?=['"])/g, "")), found)
+    }
+    return [...found]
+}
+
+/**
+ * `command` cut at its separators and substitutions, the ones inside quotes left alone, so that `grep -E
+ * 'a|rm'` is one command and `A="a;b" rm x` is `rm x`. A piece cut inside double quotes is closed there and
+ * reopened after, so each still reads as words. `undefined` when the quotes do not pair up.
+ */
+function commandsIn(command: string): string[] | undefined {
+    const pieces: string[] = []
+    const open: string[] = []
+    let piece = ""
+    const cut = () => {
+        const quoted = open.at(-1) === '"'
+        pieces.push(quoted ? `${piece}"` : piece)
+        piece = quoted ? '"' : ""
+    }
+    for (let at = 0; at < command.length; at += 1) {
+        const char = command.charAt(at)
+        const next = command.charAt(at + 1)
+        const inside = open.at(-1)
+        if (inside === "'") {
+            piece += char
+            if (char === "'") open.pop()
+        } else if (char === "\\") {
+            piece += char + next
+            at += 1
+        } else if (char === "`" && inside === "`") {
+            cut()
+            open.pop()
+            if (open.at(-1) === '"') piece = '"'
+        } else if (char === "`" || (char === "$" && next === "(")) {
+            cut()
+            piece = ""
+            open.push(char === "`" ? "`" : "(")
+            if (char === "$") at += 1
+        } else if (inside === '"') {
+            piece += char
+            if (char === '"') open.pop()
+        } else if (char === "'" || char === '"') {
+            piece += char
+            open.push(char)
+        } else if ((char === "<" || char === ">") && next === "(") {
+            cut()
+            open.push("(")
+            at += 1
+        } else if (char === "(") {
+            piece += char
+            open.push("(")
+        } else if (char === ")") {
+            cut()
+            if (inside === "(") open.pop()
+            if (open.at(-1) === '"') piece = '"'
+        } else if (/[;|\n]/.test(char) || (char === "&" && !/[<>]$/.test(piece))) {
+            cut()
+        } else {
+            piece += char
+        }
+    }
+    if (open.length > 0) return undefined
+    pieces.push(piece)
+    return pieces
+}
+
+function readWords(given: readonly string[], found: Set<string>): void {
+    const words = [...given]
+    let at = 0
+    // Only the first `env` of `env env env …`: with one reading for each, a long chain is quadratic.
+    const seen = new Set<string>()
+    while (at < words.length) {
+        const word = (words[at] ?? "").replace(/^\(+/, "")
+        // A part that begins with `-exec` is the second one of a `find`, cut off at the first one's `;`.
+        if (word === "" || /^\w+=/.test(word) || RUN_ON_EACH.test(word)) {
+            at += 1
+            continue
+        }
+        const name = programName(word)
+        if (!seen.has(name)) {
+            seen.add(name)
+            const rest = words.slice(at + 1)
+            found.add([word, ...rest].join(" "))
+            found.add([name, ...rest].join(" "))
+        }
+        if (name === "find" || name === "fd") {
+            const starts = words.flatMap((arg, i) => (i > at && RUN_ON_EACH.test(arg) ? [i] : []))
+            for (const [i, start] of starts.entries()) {
+                readWords(words.slice(start + 1, starts[i + 1]), found)
+            }
+            return
+        }
+        const launcher = Object.hasOwn(STARTERS, name) ? STARTERS[name] : undefined
+        if (launcher === undefined) return
+        const from = at + 1
+        at = pastOptions(name, launcher, words, from)
+        const options = words.slice(from, at)
+        // `command -v rm` only says where `rm` is.
+        if (name === "command" && options.some((option) => /^-p*[vV]/.test(option))) return
+        // A shell without `-c` runs a file.
+        if (launcher === SHELL && !options.some((option) => /^-[a-zA-Z]*c/.test(option))) return
+        at += launcher.operands ?? 0
+
+        const split = name === "env" && SPLIT_STRING.test(words[at] ?? "")
+        if (split || launcher === SHELL || name === "eval") {
+            // One word holds a whole command. A part cut at a separator lost a quote, and is words already.
+            if (split) {
+                const attached = (words[at] ?? "").replace(SPLIT_STRING, "")
+                if (attached === "") at += 1
+                else words[at] = attached
+            }
+            // Read as a command of its own too, separators and all.
+            for (const reading of denyReadings(words[at] ?? "")) found.add(reading)
+            const inner = shellWords(words[at] ?? "")
+            if (inner.length > 1 || inner[0] !== words[at]) words.splice(at, 1, ...inner)
+        }
+    }
+}
+
+/** Where a relative path of the file tools starts, inside the agent's directory. */
+const WORKSPACE = "workspace"
+
+/** A path or a path rule with `.`, `..`, `//`, `~` and a closing slash resolved, as text. */
+function tidyPath(path: string, home: string): string {
+    const full = path === "~" || path.startsWith("~/") ? home + path.slice(1) : path
+    const plain = posix.normalize(full)
+    return plain.length > 1 && plain.endsWith("/") ? plain.slice(0, -1) : plain
+}
+
+/**
+ * Whether a deny pattern names the file under any of its names: relative to the agent's directory or to
+ * its workspace, absolute, with `~` or without. Where a relative path starts is not known for certain
+ * here, so both are tried.
+ */
+function deniesPath(pattern: string, match: string, { given, home, dirs }: PolicyPath): boolean {
+    const path = tidyPath(given.trim(), home)
+    const patterns = [...new Set([pattern, tidyPath(pattern, home)])].map((text) => ({
+        literal: literalStart(text),
+        regex: denyRegex(text),
+        leaving: leaves(text),
+    }))
+    // Its name from each place a path may start. One that climbs out only counts when no place holds the
+    // file, as a linked directory and its real one would each call the other's files `../…`, and only for
+    // a rule about climbing out: `file_write(.*)` means dotfiles.
+    const from = dirs.map((dir) => posix.relative(dir, posix.resolve(dir, path)))
+    const held = from.filter((name) => !leaves(name))
+    const relative = held.length > 0 ? held : from
+    const named = ({ regex, leaving }: (typeof patterns)[number]) =>
+        [match, path].some((name) => regex.test(name)) ||
+        relative.some((name) => (leaving || !leaves(name)) && regex.test(name))
+    if (patterns.some(named)) return true
+    if (posix.isAbsolute(path)) return false
+
+    // A name that is longer than what was written. `file_read(/*)` and `file_read(*work*)` match the folder
+    // in front of every relative path and never meant those, so a pattern has to say more than the folder.
+    const placed = [
+        { folder: `${WORKSPACE}/`, name: posix.join(WORKSPACE, path) },
+        ...dirs.map((dir) => ({ folder: `${dir}/`, name: posix.join(dir, path) })),
+    ]
+    return patterns.some(({ literal, regex }) => {
+        const named = [`${WORKSPACE}/`, ...dirs].some((own) => literal.startsWith(own))
+        return placed.some(({ folder, name }) => regex.test(name) && (named || !regex.test(folder)))
+    })
+}
+
+/** A relative path that begins outside the folder it is relative to. */
+function leaves(path: string): boolean {
+    return path === ".." || path.startsWith("../")
+}
+
+/** Whether a deny rule names this call under any reading. Never less than `touches`. */
+function denied(
+    rule: Rule,
+    query: PolicyQuery,
+    fragments: readonly string[],
+    readings: readonly string[],
+): boolean {
+    if (touches(rule, query, fragments)) return true
+    const { pattern } = rule
+    const { match } = query
+    if (pattern === undefined || match === undefined) return false
+    if (rule.slug.toLowerCase() !== query.slug.toLowerCase()) return false
+    if (query.path !== undefined) return deniesPath(pattern, match, query.path)
+    const regex = denyRegex(pattern)
+    // No part holds a separator, so a pattern with one can only mean the whole.
+    if ((query.text === true || SEPARATORS.test(pattern)) && regex.test(match)) return true
+    return readings.some((reading) => regex.test(reading))
+}
+
 // ─── the decision ────────────────────────────────────────────────────────────────────────
 
 export function decidePolicy(config: PolicyConfig, query: PolicyQuery): PolicyDecision {
@@ -773,10 +1082,14 @@ export function decidePolicy(config: PolicyConfig, query: PolicyQuery): PolicyDe
 
     const fragments = command === undefined ? [] : subcommands(command)
 
+    const whole = query.path !== undefined || query.text === true
+    const readings =
+        command === undefined || whole || parsed.deny.length === 0 ? [] : denyReadings(command)
+
     // Deny first, and a deny that touches ANY fragment wins. Specificity never reorders this, so a
     // narrow allow cannot carve an exception out of a broad deny.
     for (const rule of parsed.deny) {
-        if (touches(rule, query, fragments)) {
+        if (denied(rule, query, fragments, readings)) {
             return {
                 effect: "deny",
                 reason: `${query.slug} is denied by the rule ${rule.source}.`,
@@ -787,7 +1100,12 @@ export function decidePolicy(config: PolicyConfig, query: PolicyQuery): PolicyDe
 
     // An allow must cover EVERY fragment. Half an allowlisted compound is not allowlisted.
     for (const rule of parsed.allow) {
-        if (covers(rule, query, fragments)) {
+        // A path or a URL is one thing, so a rule may cover it whole. Its parts still count: "don't ask
+        // again" saves one rule for each.
+        if (
+            covers(rule, query, fragments) ||
+            (whole && command !== undefined && covers(rule, query, [command]))
+        ) {
             return {
                 effect: "allow",
                 reason: `${query.slug} is allowed by the rule ${rule.source}.`,

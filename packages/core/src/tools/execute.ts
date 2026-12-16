@@ -29,7 +29,9 @@
  * accumulates inside the loop, seeded by what earlier steps saw.
  */
 
-import { posix } from "node:path"
+import { realpathSync } from "node:fs"
+import { homedir } from "node:os"
+import { join, posix } from "node:path"
 import { artifactId, type Displaced } from "../context/compaction/stages.ts"
 import { estimateTokens } from "../context/tokens.ts"
 import { type ErrorDetail, toolFailed, toolTimedOut } from "../errors.ts"
@@ -39,11 +41,11 @@ import { newApprovalId } from "../loop/ids.ts"
 import { compose, type Middleware } from "../plugins/middleware.ts"
 import { coerceArgs } from "./coerce.ts"
 import type { EventDetail } from "./event-detail.ts"
-import { authorize, type PolicyConfig } from "./policy.ts"
+import { authorize, type PolicyConfig, type PolicyQuery } from "./policy.ts"
 import type { ToolRegistry } from "./registry.ts"
 import { stripControl } from "./sanitise.ts"
 import { gatedResult, type OnMutate, refusedResult, type Trust } from "./trust.ts"
-import type { FieldError, Tool, ToolContext, ToolIntent, ToolResult } from "./types.ts"
+import type { FieldError, Tool, ToolContext, ToolIntent, ToolResult, ToolSpec } from "./types.ts"
 
 export interface ExecuteInput {
     readonly registry: ToolRegistry
@@ -281,7 +283,34 @@ function reasonFor(
         : `${slug} was not approved. The person said: "${said}"`
 }
 
-/** The match argument as text. A non-string argument cannot be pattern-matched, so it is not. */
+/**
+ * The arguments that are never a command, whichever tool declares them. A short list on purpose: for these
+ * an allow rule covers the whole value, separators included, and `query` may be SQL, where a `;` begins a
+ * second statement. Anything else is read as a command, which is what a plugin's own shell needs.
+ */
+const TEXT_ARGS = new Set(["url", "pattern"])
+
+/** What the policy is asked about one call, and how it should read it. */
+function policyQuery(spec: ToolSpec, raw: string | undefined, dir: string): PolicyQuery {
+    const { slug } = spec
+    if (raw === undefined) return { slug }
+    if (spec.policyArgIsPath === true) {
+        const folders = [dir, join(dir, "workspace")]
+        const dirs = [...new Set([...folders, ...folders.map(realFolder)])]
+        return { slug, match: policyPath(raw), path: { given: raw, home: homedir(), dirs } }
+    }
+    return { slug, match: raw, ...(TEXT_ARGS.has(spec.policyArg ?? "") ? { text: true } : {}) }
+}
+
+/** Where a folder really is: `pwd` tells the model that name. One that is not there has only the one. */
+function realFolder(dir: string): string {
+    try {
+        return realpathSync(dir)
+    } catch {
+        return dir
+    }
+}
+
 /** A path as a rule should see it: `..` and `.` resolved lexically, no leading `./`. */
 function policyPath(value: string): string {
     const normalised = posix.normalize(value.replaceAll("\\", "/"))
@@ -299,6 +328,7 @@ function shownDir(value: string): string {
     return `${line.slice(0, half).join("")}…${line.slice(-half).join("")}`
 }
 
+/** The match argument as text. A non-string argument cannot be pattern-matched, so it is not. */
 function stringArg(value: unknown): string | undefined {
     return typeof value === "string" ? value : undefined
 }
@@ -441,7 +471,8 @@ async function decideAndRun(
     const { spec } = entry.tool
     const call = { callId: entry.intent.callId, slug: spec.slug }
     const raw = spec.policyArg === undefined ? undefined : stringArg(entry.args[spec.policyArg])
-    const match = raw !== undefined && spec.policyArgIsPath === true ? policyPath(raw) : raw
+    const query = policyQuery(spec, raw, input.context.dir)
+    const { match } = query
 
     if (spec.mutating && input.defer !== undefined) {
         // The rules alone, with the taint set aside: a stand-in's input is room text and would be
@@ -449,7 +480,7 @@ async function decideAndRun(
         // deny stays denied; everything else waits for the owner.
         const ruled = authorize({
             policy: input.policy,
-            query: { slug: spec.slug, ...(match === undefined ? {} : { match }) },
+            query,
             mutating: true,
             tainted: false,
             onMutate: input.onMutate,
@@ -478,7 +509,7 @@ async function decideAndRun(
     let asked: "approver" | "error" | "abandoned" | undefined
     let decision = authorize({
         policy: input.policy,
-        query: { slug: spec.slug, ...(match === undefined ? {} : { match }) },
+        query,
         mutating: spec.mutating,
         tainted,
         onMutate: input.onMutate,

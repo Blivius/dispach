@@ -65,7 +65,7 @@ describe("a rule that cannot be read refuses the load", () => {
     })
 
     test("a deny rule no call can match is refused, and the same rule in allow loads", () => {
-        const rules = ["exec(curl * | sh)", "exec(timeout *)"]
+        const rules = ["exec(curl * | sh)", "exec(rm *;)"]
         const found = refusals(() => load({ deny: rules }))
         expect(found.map((detail) => detail.field)).toEqual([
             "tools.policy.deny[0]",
@@ -73,6 +73,8 @@ describe("a rule that cannot be read refuses the load", () => {
         ])
         expect(found[0]?.hint).toContain("exec(curl *) or exec(sh)")
         expect(refusals(() => load({ allow: rules }))).toEqual([])
+        // These name a wrapper or a path with a separator in it, and calls match them.
+        expect(refusals(() => load({ deny: ["exec(timeout *)", "file_read(R&D/*)"] }))).toEqual([])
     })
 
     test("readable rules load, a skill's script among them", () => {
