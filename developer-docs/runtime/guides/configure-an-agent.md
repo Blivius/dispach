@@ -70,7 +70,7 @@ channel peer's turn, a public server, or a plan at its usage limit moves to `fal
 on a key if the agent must keep answering. `temperature` and `topP` are not sent on the plan. Claude
 and Gemini subscriptions may not be used by other apps, so those models use API keys.
 
-The model's tool dialect is explicit configuration. The schema default is `nlt`, but `init` writes `native` where the capability registry knows the model calls tools natively, and `nlt` otherwise. Use `native` for those models: on the multi-turn harness benchmark it tied or beat `nlt` on all 14 models measured both ways. Dispach does not change dialect when the model ID changes.
+The model's tool dialect is explicit configuration. The schema default is `nlt`, but `init` writes `native` where the capability registry knows the model calls tools natively, and `nlt` otherwise. Use `native` for those models: on the multi-turn harness benchmark it scored at or above `nlt` on 19 of the 26 models measured both ways. Of the seven where `nlt` scored higher, only Llama 4 Maverick is outside the 95% intervals (see [Benchmarks](../benchmarks.md)). Dispach does not change dialect when the model ID changes.
 
 The binding field reference is the Agent manifest specification. The generated starter at
 `examples/reference/agent.yaml` shows a complete current manifest.

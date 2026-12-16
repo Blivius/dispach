@@ -46,6 +46,8 @@ Dispach can call tools through the provider's native function calling or through
 format. `init` writes native wherever the model supports it. The all 5 columns count tasks passed
 on every trial (pass^k): what a user who repeats a task cares about, beside the rate over runs.
 
+On this suite native scored at or above NLT on 19 of 26 models, clearly ahead on 5; NLT was ahead on 7, outside the 95% intervals only on Llama 4 Maverick (99 of 125 runs against 32). Clearly means the two 95% intervals do not overlap.
+
 | Model | Native | Native all 5 | NLT | NLT all 5 |
 | --- | --- | --- | --- | --- |
 | Claude Opus 5.5 | 122/125 (98%) | 24/25 | 124/125 (99%) | 24/25 |

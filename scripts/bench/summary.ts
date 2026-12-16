@@ -307,6 +307,41 @@ export function standing(summary: ReturnType<typeof build>) {
     return counts
 }
 
+/**
+ * Native against NLT on every model measured both ways, paused arms left out. A lead is clear by the
+ * rule `standing` uses: one arm's interval low end above the other's high end.
+ */
+export function dialects(summary: ReturnType<typeof build>) {
+    const both = summary.models.flatMap((m) =>
+        m.native === undefined || m.nlt === undefined || m.native.paused || m.nlt.paused
+            ? []
+            : [{ name: m.name, native: m.native, nlt: m.nlt }],
+    )
+    const nltAhead = both.filter((m) => m.nlt.pass > m.native.pass)
+    return {
+        models: both.length,
+        nativeAtOrAbove: both.length - nltAhead.length,
+        nativeClear: both.filter((m) => m.native.low > m.nlt.high).length,
+        nltAhead,
+        nltClear: nltAhead.filter((m) => m.nlt.low > m.native.high),
+    }
+}
+
+/** The dialect comparison as one sentence, so no page restates it by hand and goes stale. */
+export function dialectSentence(summary: ReturnType<typeof build>): string {
+    const d = dialects(summary)
+    const clear =
+        d.nltClear.length === 0
+            ? "each lead inside the 95% intervals"
+            : `outside the 95% intervals only on ${d.nltClear
+                  .map(
+                      (m) =>
+                          `${m.name} (${m.nlt.pass} of ${m.nlt.n} runs against ${m.native.pass})`,
+                  )
+                  .join(" and ")}`
+    return `native scored at or above NLT on ${d.nativeAtOrAbove} of ${d.models} models, clearly ahead on ${d.nativeClear}; NLT was ahead on ${d.nltAhead.length}, ${clear}`
+}
+
 /** The README's inline facts the benchmark decides, each between `<!-- benchmark:NAME -->` and `<!-- /benchmark -->`. */
 function inline(summary: ReturnType<typeof build>): Record<string, string> {
     const s = standing(summary)
@@ -314,6 +349,7 @@ function inline(summary: ReturnType<typeof build>): Record<string, string> {
     return {
         headline: `**Ahead on ${s.ahead} of ${s.models}** models, behind on ${s.behind}`,
         rivals: `Against ${names.slice(0, -1).join(", ")} and ${names.at(-1)}: same model, same tasks`,
+        dialect: dialectSentence(summary),
     }
 }
 
@@ -376,6 +412,8 @@ With 125 runs an arm, a gap of a few runs is noise: the 95% intervals are in
 ${name} can call tools through the provider's native function calling or through NLT, a plain-text
 format. \`init\` writes native wherever the model supports it. The all 5 columns count tasks passed
 on every trial (pass^k): what a user who repeats a task cares about, beside the rate over runs.
+
+On this suite ${dialectSentence(summary)}. Clearly means the two 95% intervals do not overlap.
 
 | Model | Native | Native all 5 | NLT | NLT all 5 |
 | --- | --- | --- | --- | --- |
