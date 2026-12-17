@@ -32,6 +32,7 @@
  * one and reporting success.
  */
 
+import { lstatSync, type Stats } from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import {
     type AgentFiles,
@@ -54,7 +55,13 @@ import {
     fileTooLarge,
 } from "./errors.ts"
 import { SYSTEM_PROVIDER_ID } from "./paths.ts"
-import { credentialReason, PROTECTED_NAMES, protectedReason, secretReason } from "./protect.ts"
+import {
+    credentialReason,
+    fold,
+    PROTECTED_NAMES,
+    protectedReason,
+    secretReason,
+} from "./protect.ts"
 import {
     assertReadable,
     expandTilde,
@@ -302,25 +309,67 @@ function prepare(path: string, files: AgentFiles, options: FileOptions): boolean
  */
 function knownNames(target: string, agentDir: string, options: FileOptions): string[] {
     const { roots, protect = [] } = options
-    const names: string[] = []
-    const add = (dir: string, base: string) => {
-        if (within(target, base)) names.push(join(dir, relative(base, target)))
-    }
-    writable(roots).forEach((dir, i) => {
-        add(dir, roots.real[i] ?? dir)
-    })
-    // A workspace linked to `.data` beside it is the workspace, not the runtime state a dot means there.
     const home = real(agentDir)
     const workspace = roots.real[0] ?? roots.primary
-    if (!(within(workspace, home) && within(target, workspace))) add(agentDir, home)
-
-    const files = [agentDir, join(agentDir, WORKSPACE_DIR)].flatMap((dir) =>
-        PROTECTED_NAMES.map((name) => join(dir, name)),
-    )
-    for (const file of [...files, ...protect.filter(isAbsolute)]) {
-        if (within(target, real(file))) names.push(file)
+    const files = [agentDir, join(agentDir, WORKSPACE_DIR)]
+        .flatMap((dir) => PROTECTED_NAMES.map((name) => join(dir, name)))
+        .concat(protect.filter(isAbsolute))
+        .map((file) => [file, real(file)] as const)
+    const stats = new Map<string, Stats | undefined>()
+    const names: string[] = []
+    // Twice: by the path as written, and by what the disk says is the same folder (decision 21.47).
+    for (const relate of [
+        (path: string) => path,
+        (path: string, base: string) => sameAs(path, base, stats),
+    ]) {
+        const inside = (path: string, base: string) => within(relate(path, base), base)
+        const add = (dir: string, base: string) => {
+            const at = relate(target, base)
+            if (within(at, base)) names.push(join(dir, relative(base, at)))
+        }
+        writable(roots).forEach((dir, i) => {
+            add(dir, roots.real[i] ?? dir)
+        })
+        // A workspace linked to `.data` beside it is the workspace, not the runtime state a dot means there.
+        if (!(inside(workspace, home) && inside(target, workspace))) add(agentDir, home)
+        for (const [file, at] of files) {
+            if (inside(target, at)) names.push(file)
+        }
     }
     return names
+}
+
+/**
+ * `path` under `base`'s spelling when the disk says it is inside `base`: one of its folders, or the file
+ * itself, is the same inode. A Mac's disk, and a Linux mount of one, opens `/Agents/BOB` as `/agents/bob`
+ * and NFC as NFD, so comparing the text misses the agent's directory, and `realpath` cannot fix it because
+ * on Linux it keeps the spelling it was given. The part that does not exist yet stays as written. `stats`
+ * holds what one check has already looked up.
+ *
+ * Only a path that differs from `base` in case or normalisation alone is looked up: every check pays for
+ * a stat, and a write racing a link swap loses the race more often the longer its check takes.
+ */
+function sameAs(path: string, base: string, stats: Map<string, Stats | undefined>): string {
+    if (within(path, base) || !within(fold(path), fold(base))) return path
+    const known = (at: string) => {
+        if (!stats.has(at)) stats.set(at, statOf(at))
+        return stats.get(at)
+    }
+    const goal = known(base)
+    if (goal === undefined) return path
+    for (let at = path; ; at = dirname(at)) {
+        const found = known(at)
+        if (found?.ino === goal.ino && found.dev === goal.dev) return join(base, relative(at, path))
+        if (at === dirname(at)) return path
+    }
+}
+
+function statOf(path: string): Stats | undefined {
+    try {
+        return lstatSync(path)
+    } catch {
+        return undefined
+    }
 }
 
 function numberArg(value: unknown): number | undefined {

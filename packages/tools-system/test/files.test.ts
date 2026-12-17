@@ -815,8 +815,9 @@ test("file_edit and a linked folder are held to the same checks as a linked file
         edit({ path: "d/old.txt", find: "before", replace: "x" }, context),
     ).rejects.toThrow(/leads to .*outside the directories/)
     // Onto a protected file through a folder. The whole agent directory is a root, so only the
-    // protected list stands in the way. `.env` and `agent.yaml` are refused by name wherever they
-    // are; `.state/` only at the top of the agent directory, so only the real path catches that one.
+    // protected list stands in the way. `.env` is refused by name anywhere; `agent.yaml` by name
+    // anywhere under the agent's directory; `.state/` only at its top, so only the real path catches
+    // that one.
     const open = tools(dir, [dir])
     for (const path of ["up/.env", "up/agent.yaml", "up/.state/new.json"]) {
         await expect(open.write({ path, content: "x" }, context)).rejects.toThrow(
@@ -1081,4 +1082,19 @@ test("a protected name is refused in any case, because a Mac's disk ignores it",
     expect(
         protectedReason("/agents/a/workspace/souls.md", { agentDir: "/agents/a" }),
     ).toBeUndefined()
+})
+
+test("a protected name is refused as a Mac's disk folds it, past what toLowerCase folds", () => {
+    // `ſ` (long s) and `ﬆ` open `s` and `st` there; NFD `é` opens NFC `é`.
+    expect(secretReason("/home/me/.awſ/credentials")).toBeDefined()
+    expect(secretReason("/home/me/sandbox/credentialſ/openai.json")).toBeDefined()
+    expect(
+        protectedReason("/home/me/.ſſh/authorized_keys", { agentDir: "/agents/a" }),
+    ).toBeDefined()
+    expect(protectedReason("/agents/a/workspace/ſOUL.md", { agentDir: "/agents/a" })).toBeDefined()
+    expect(protectedReason("/agents/a/agent.yaml", { agentDir: "/agents/a" })).toBeDefined()
+    const extra = { agentDir: "/agents/a", extra: ["secret.txt", "/srv/café/keep"] }
+    expect(protectedReason("/work/SECRET.txt", extra)).toBeDefined()
+    expect(protectedReason("/srv/café/keep/x", extra)).toBeDefined()
+    expect(protectedReason("/work/secrets.txt", extra)).toBeUndefined()
 })
