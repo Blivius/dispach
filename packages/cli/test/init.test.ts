@@ -113,7 +113,7 @@ describe("initCommand runs the whole funnel", () => {
                 expect([slug, effect(slug)]).toEqual([slug, "allow"])
             }
             expect(effect("tools_load")).toBe("allow")
-            expect(effect("exec", "ls -la && git status")).toBe("allow")
+            expect(effect("exec", "ls -la && cat notes.md")).toBe("allow")
             expect(effect("exec", "git push origin main")).toBe("ask")
             expect(effect("exec", "cat notes > ~/.profile")).toBe("ask")
             // An option that runs a program or writes a file is inside the arguments a rule covers.
@@ -121,6 +121,21 @@ describe("initCommand runs the whole funnel", () => {
             expect(effect("exec", "git diff --output=/tmp/o")).toBe("ask")
             expect(effect("memory_forget")).toBe("ask")
             expect(effect("exec", "rm -rf /")).toBe("deny")
+        })
+
+        // 21.61: file_write is allowed, so it can write `.git/config` with `core.fsmonitor`, and an
+        // allowed `git status` would then run that program unasked. Every git command asks.
+        test("git status asks, and the reading commands still run unasked", async () => {
+            const dir = scratch()
+            expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
+            const { effect } = decide(dir)
+            expect(effect("file_write", "r/.git/config")).toBe("allow")
+            for (const command of ["git status", "git status --short", "ls && git status"]) {
+                expect([command, effect("exec", command)]).toEqual([command, "ask"])
+            }
+            for (const command of ["ls -la", "cat notes.md", "head -5 a", "grep -n x a", "pwd"]) {
+                expect([command, effect("exec", command)]).toEqual([command, "allow"])
+            }
         })
 
         test("--approvals allow keeps the old shape, and below full nothing asks", async () => {

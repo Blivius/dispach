@@ -1081,6 +1081,10 @@ export function approvalChoice(value: string) {
  * a file is not here: `find` (`-exec`, `-delete`), `rg` (`--pre`), and `git diff`/`log`/`show`
  * (`--output`, `--ext-diff`). They ask. A redirect or a `$(…)` is never covered by any of these (21.25),
  * so `cat x > y` still asks.
+ *
+ * No git command is here, `git status` included (21.61): git runs programs a repository's config names
+ * (`core.fsmonitor`, `diff.external`), and `file_write` is allowed too, so it can write `.git/config`
+ * and the next allowed `git status` runs whatever that config says without a question.
  */
 export const SAFE_COMMANDS: readonly string[] = [
     "ls",
@@ -1095,7 +1099,6 @@ export const SAFE_COMMANDS: readonly string[] = [
     "date",
     "whoami",
     "uname",
-    "git status",
 ]
 
 /** Every answer that is a string. `roles` is resolved from them by `complete()`, never asked. */
