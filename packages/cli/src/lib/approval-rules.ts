@@ -7,7 +7,7 @@
  *
  * The shape is decision 21.24: a command prefix per part of the command, `exec(git push:*)`. The exact
  * command asks again the moment an argument changes; the first word alone lets one `git status` allow
- * `git push --force`. A part that redirects or substitutes a command gets no rule at all, because no
+ * `git push --force`, so a verb tool with an option before its verb gets no rule at all. A part that redirects or substitutes a command gets no rule at all, because no
  * pattern rule can cover it (21.25) — offering one would be offering a rule that does nothing.
  */
 
@@ -44,22 +44,22 @@ const VERB_TOOLS = new Set([
 /** A word that can begin a rule: no quoting, no expansion, no assignment, no glob. */
 const PLAIN_WORD = /^[A-Za-z0-9_./@+-]+$/
 
-/** One part's prefix, or `undefined` when no honest prefix exists for it. */
-function prefixOf(fragment: string): string | undefined {
+/**
+ * One part's rule pattern, or `undefined` when no honest one exists for it. A verb tool's rule names the
+ * verb (`git push:*`), or is the bare tool exactly (`make`) when it has no arguments. When an option or
+ * anything else comes first (`git -C r status`) there is no rule: `exec(git:*)` would allow every git
+ * command, the one rule 21.24 exists not to write, and `exec(git status:*)` would not match.
+ */
+function patternOf(fragment: string): string | undefined {
     if (hidesEffect(fragment)) return undefined
     const words = fragment.trim().split(/\s+/)
     const first = words[0]
     if (first === undefined || !PLAIN_WORD.test(first) || first.includes("=")) return undefined
+    if (!VERB_TOOLS.has(first)) return `${first}:*`
     const second = words[1]
-    if (
-        VERB_TOOLS.has(first) &&
-        second !== undefined &&
-        !second.startsWith("-") &&
-        PLAIN_WORD.test(second)
-    ) {
-        return `${first} ${second}`
-    }
-    return first
+    if (second === undefined) return first
+    if (second.startsWith("-") || !PLAIN_WORD.test(second)) return undefined
+    return `${first} ${second}:*`
 }
 
 /**
@@ -77,13 +77,13 @@ export function alwaysRules(
     if (match === undefined) return rulesCover([slug], slug, match) ? [slug] : undefined
     const parts = subcommands(match)
     if (parts.length === 0) return undefined
-    const prefixes: string[] = []
+    const patterns: string[] = []
     for (const part of parts) {
-        const prefix = prefixOf(part)
-        if (prefix === undefined) return undefined
-        if (!prefixes.includes(prefix)) prefixes.push(prefix)
+        const pattern = patternOf(part)
+        if (pattern === undefined) return undefined
+        if (!patterns.includes(pattern)) patterns.push(pattern)
     }
-    const rules = prefixes.map((prefix) => `${slug}(${prefix}:*)`)
+    const rules = patterns.map((pattern) => `${slug}(${pattern})`)
     // Checked with the engine rather than trusted: a rule offered for a question it would not answer is
     // the one thing this function must never return.
     return rulesCover(rules, slug, match) ? rules : undefined

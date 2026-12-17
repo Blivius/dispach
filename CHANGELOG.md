@@ -26,6 +26,7 @@
 ### Changed
 
 - New agents from `init` ask before `git status`: git runs programs a repository's config names, and the agent's file tools can write that config.
+- "Yes, don't ask again" no longer offers a rule for a whole tool such as `exec(git:*)` when an option comes before the subcommand (`git -C repo status`); it offers no rule there. A bare `make` saves `exec(make)`, which allows only `make`.
 - `exec(man:*)` and `exec(less:*)` no longer cover `man -P`/`--pager`, `-H`/`--html`, `-C`/`--config-file`, `less -o`/`-O`/`--log-file`, or `less -k`/`--lesskey-src`/`--lesskey-content`, including when less finds them later in one argument (`-j5kkeys`); those calls ask, and so does a quoted or escaped less option.
 - **May stop an existing agent from loading:** a `tools.policy` rule that cannot be read, such as `exec(command:rm *)` or `exec()`, is refused at load. It used to be skipped in silence, so a deny written that way denied nothing. Write `exec(rm *)`.
 - **May stop an existing agent from loading:** a `deny` rule that no call can match is refused too. A command is checked part by part, so `exec(curl * | sh)` denied nothing. The error names the rule to write instead.
