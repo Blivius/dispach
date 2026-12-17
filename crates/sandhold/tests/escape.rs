@@ -1459,3 +1459,85 @@ fn a_bad_settings_file_exits_125_before_running_anything() {
     let _ = std::fs::remove_file(alias(&root));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A held place removed before sandhold reads it is refused as what it is, named by its path,
+/// and not reported as a settings file that is not valid.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_held_place_removed_before_the_run_is_refused_by_its_path() {
+    let root = std::env::temp_dir().join(format!("sandhold-held-gone-{}", std::process::id()));
+    let (gone, settings, marker) = (root.join("gone"), root.join("s.json"), root.join("ran"));
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::write(&settings, r#"{"write":["/proc/self/fd/3"]}"#).unwrap();
+    let out = Command::new("sh")
+        .args([
+            "-c",
+            r#"exec 3<"$1" && rmdir "$1" && exec "$2" --settings "$3" -- touch "$4""#,
+        ])
+        .arg("sh")
+        .arg(&gone)
+        .arg(env!("CARGO_BIN_EXE_sandhold"))
+        .arg(&settings)
+        .arg(&marker)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(125), "{err}");
+    assert!(
+        err.starts_with(&format!(
+            "sandhold: {} was removed or moved",
+            gone.display()
+        )),
+        "{err}"
+    );
+    assert!(
+        !err.contains("are not valid") && !err.contains("/proc/self/fd"),
+        "{err}"
+    );
+    assert!(!marker.exists(), "the command ran");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A held place whose mount was lazily unmounted is refused without naming the path the kernel
+/// then gives it, which the caller never held. Needs a user and mount namespace to unmount in
+/// (`seccomp=unconfined` in Docker); skipped where `unshare` is refused.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_held_place_whose_mount_is_gone_is_refused_without_a_path_never_held() {
+    if !Command::new("unshare")
+        .args(["-rm", "true"])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("sandhold-held-umount-{}", std::process::id()));
+    let (m, settings, marker) = (root.join("m"), root.join("s.json"), root.join("ran"));
+    std::fs::create_dir_all(&m).unwrap();
+    std::fs::write(&settings, r#"{"write":["/proc/self/fd/3"]}"#).unwrap();
+    let out = Command::new("unshare")
+        .args([
+            "-rm",
+            "sh",
+            "-c",
+            r#"mount -t tmpfs t "$1" && mkdir "$1/r" && exec 3<"$1/r" && umount -l "$1" &&
+               echo "kernel: $(readlink /proc/self/fd/3)" >&2 && exec "$2" --settings "$3" -- touch "$4""#,
+        ])
+        .arg("sh")
+        .arg(&m)
+        .arg(env!("CARGO_BIN_EXE_sandhold"))
+        .arg(&settings)
+        .arg(&marker)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(125), "{err}");
+    assert!(err.contains("kernel: /r\n"), "{err}");
+    assert!(
+        err.contains("sandhold: a place held open for the command is not reachable"),
+        "{err}"
+    );
+    assert!(!err.contains("sandhold: /r "), "{err}");
+    assert!(!marker.exists(), "the command ran");
+    std::fs::remove_dir_all(&root).unwrap();
+}

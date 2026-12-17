@@ -82,15 +82,23 @@ pub fn confine_and_exec(rules: &Rules, call: &Invocation) -> Result<ExitCode, St
         _ => (seccomp::Net::None, landlock::Tcp::Closed),
     };
 
+    let ruleset = landlock::Ruleset::build(abi, &compiled, &tcp)?;
     if call.print_profile {
-        print_plan(abi, layered, rules, &compiled, &found, port);
+        print_plan(
+            abi,
+            layered,
+            rules,
+            &compiled,
+            &ruleset.skipped,
+            &found,
+            port,
+        );
         for line in limits::describe(&rules.limits, kernel_processes) {
             println!("{line}");
         }
         return Ok(ExitCode::SUCCESS);
     }
 
-    let ruleset = landlock::Ruleset::build(abi, &compiled, &tcp)?;
     let filter = seccomp::program(net);
     let mut layer = layered.then(|| namespace::Layer::new(&found));
     if let Some(layer) = &mut layer {
@@ -170,7 +178,12 @@ fn read_denied(rules: &Rules) -> Result<Vec<PathBuf>, String> {
         crawl(&glob.base, &mut |path| {
             if glob.matches(path) {
                 if outside(path) {
-                    denied.push(path.to_path_buf());
+                    // Spelled as the crawl that grants around it spells its entries, or on a
+                    // case-blind disk the deny matches nothing there and the folder is granted whole.
+                    denied.push(
+                        crate::settings::kernel_name(path, false)
+                            .unwrap_or_else(|| path.to_path_buf()),
+                    );
                 }
                 return false;
             }
@@ -209,6 +222,7 @@ fn print_plan(
     layered: bool,
     settings: &Rules,
     rules: &[landlock::Rule],
+    skipped: &[PathBuf],
     found: &namespace::Found,
     port: Option<u16>,
 ) {
@@ -226,7 +240,12 @@ fn print_plan(
     }
     for rule in rules {
         println!(
-            "allow {} {}",
+            "{} {} {}",
+            if skipped.contains(&rule.path) {
+                "skipped (gone or moved, no rule)"
+            } else {
+                "allow"
+            },
             landlock::describe(rule.rights),
             rule.path.display()
         );

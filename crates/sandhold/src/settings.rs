@@ -205,9 +205,16 @@ pub struct Rules {
     pub user_write_globs: usize,
     /// Paths that may be written inside but never renamed, deleted or created: `.git` itself.
     pub pinned_globs: Vec<Glob>,
+    /// The places held open for the command (`/proc/self/fd/N`) where they were read, each with
+    /// its device and inode: a rule on one grants that same place or nothing.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub held: Vec<(PathBuf, DevIno)>,
     pub network: Network,
     pub limits: Limits,
 }
+
+/// A place's device and inode.
+pub type DevIno = (u64, u64);
 
 /// Files a command must never write inside a writable root, because something outside the
 /// sandbox runs them later: git's hooks and config, and the shell's startup files.
@@ -236,29 +243,61 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 
+/// Why the settings cannot become rules.
+#[derive(Debug)]
+pub enum Unusable {
+    /// Wrong as written, and so on every run.
+    Invalid(String),
+    /// A place held open for the command that cannot be named now; the settings are fine.
+    Held(String),
+}
+
+impl From<String> for Unusable {
+    fn from(why: String) -> Self {
+        Unusable::Invalid(why)
+    }
+}
+
+impl std::fmt::Display for Unusable {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Unusable::Invalid(why) | Unusable::Held(why) => f.write_str(why),
+        }
+    }
+}
+
 impl Settings {
-    pub fn resolve(&self, home: &Path, cwd: &Path) -> Result<Rules, String> {
-        let literals = |name: &str, list: &[String]| -> Result<Vec<PathBuf>, String> {
+    pub fn resolve(&self, home: &Path, cwd: &Path) -> Result<Rules, Unusable> {
+        let holds = std::cell::RefCell::new(Vec::new());
+        let place = |raw: &str| match held(raw).map_err(Unusable::Held)? {
+            Some((path, id)) => {
+                holds.borrow_mut().push((path.clone(), id));
+                Ok(Entry::Path(path))
+            }
+            None => entry(raw, home, cwd),
+        };
+        let literals = |name: &str, list: &[String]| -> Result<Vec<PathBuf>, Unusable> {
             list.iter()
-                .map(|raw| match entry(raw, home, cwd)? {
+                .map(|raw| match place(raw)? {
                     Entry::Path(path) => Ok(path),
-                    Entry::Glob(_) => Err(format!(
+                    Entry::Glob(_) => Err(Unusable::Invalid(format!(
                         "{name} entry {raw:?} is a glob; only denyRead and denyWrite take globs"
-                    )),
+                    ))),
                 })
                 .collect()
         };
-        let split = |list: &[String]| -> Result<(Vec<PathBuf>, Vec<Glob>), String> {
+        let split = |list: &[String]| -> Result<(Vec<PathBuf>, Vec<Glob>), Unusable> {
             let mut paths = Vec::new();
             let mut globs = Vec::new();
             for raw in list {
-                match entry(raw, home, cwd)? {
+                match place(raw)? {
                     Entry::Path(path) => paths.push(path),
                     Entry::Glob(glob) => globs.push(glob),
                 }
             }
             Ok((paths, globs))
         };
+        let read = literals("read", &self.read)?;
         let write = literals("write", &self.write)?;
         let (deny_read, deny_read_globs) = split(&self.deny_read)?;
         let (deny_write, mut deny_write_globs) = split(&self.deny_write)?;
@@ -279,7 +318,7 @@ impl Settings {
             }
         }
         Ok(Rules {
-            read: literals("read", &self.read)?,
+            read,
             deny_read,
             deny_read_globs,
             write,
@@ -287,6 +326,7 @@ impl Settings {
             deny_write_globs,
             user_write_globs,
             pinned_globs,
+            held: holds.into_inner(),
             network: network(&self.network)?,
             limits: {
                 self.limits.check()?;
@@ -363,9 +403,9 @@ enum Entry {
     Glob(Glob),
 }
 
-fn entry(raw: &str, home: &Path, cwd: &Path) -> Result<Entry, String> {
+fn entry(raw: &str, home: &Path, cwd: &Path) -> Result<Entry, Unusable> {
     if raw.is_empty() {
-        return Err("an entry is empty".into());
+        return Err(Unusable::Invalid("an entry is empty".into()));
     }
     let expanded = if raw == "~" {
         home.to_path_buf()
@@ -391,6 +431,54 @@ fn entry(raw: &str, home: &Path, cwd: &Path) -> Result<Entry, String> {
     }
 }
 
+/// A place the caller holds open and names `/proc/self/fd/N` (Linux): where it is now, read once,
+/// with its device and inode. Resolving that path name by name again would follow a link put on
+/// the way since, so another program able to write the folder above a place could hand this
+/// command somewhere else.
+fn held(raw: &str) -> Result<Option<(PathBuf, DevIno)>, String> {
+    use std::os::unix::fs::MetadataExt;
+    let Some(n) = raw.strip_prefix("/proc/self/fd/") else {
+        return Ok(None);
+    };
+    if !cfg!(target_os = "linux") || n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let path = match std::fs::read_link(raw) {
+        Ok(path) if path.is_absolute() => path,
+        Err(e) if e.raw_os_error() == Some(libc::ENAMETOOLONG) => {
+            return Err(
+                "a place held open for the command is deeper than the longest path the \
+                        kernel reports, so sandhold cannot tell where it is and grants it nothing; \
+                        hold a place nearer the root"
+                    .into(),
+            )
+        }
+        _ => return Ok(None),
+    };
+    // A place removed since it was opened reads `<path> (deleted)`, a name anyone able to write
+    // the folder could create; and one moved since reads where it is, not where it was. What is
+    // at the path now must be the held place itself.
+    match (std::fs::metadata(raw), std::fs::symlink_metadata(&path)) {
+        (Ok(held), Ok(now)) if held.dev() == now.dev() && held.ino() == now.ino() => {
+            Ok(Some((path, (held.dev(), held.ino()))))
+        }
+        _ => Err(match path.to_string_lossy().strip_suffix(" (deleted)") {
+            Some(was) => format!(
+                "{was} was removed or moved after it was held open for the command, so sandhold \
+                 cannot name it and grants it nothing; recreate it, or check what else changes \
+                 the folder above it, and run the command again"
+            ),
+            // Its mount lazily unmounted, or it moved while being read: the kernel's name for it
+            // is then a path the caller never held, so it is not repeated.
+            None => "a place held open for the command is not reachable by the path the \
+                     kernel gives it (its mount was removed, or it moved while sandhold was \
+                     reading it), so sandhold grants it nothing; check that it is still mounted, \
+                     and run the command again"
+                .into(),
+        }),
+    }
+}
+
 /// `.` and `..` removed without touching the disk; `canonical` follows the links afterwards.
 fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::from("/");
@@ -412,7 +500,7 @@ pub fn canonical(path: &Path) -> PathBuf {
     let mut existing = path.to_path_buf();
     let mut rest = Vec::new();
     loop {
-        if let Ok(real) = existing.canonicalize() {
+        if let Some(real) = kernel_name(&existing, true).or_else(|| existing.canonicalize().ok()) {
             return rest.iter().rev().fold(real, |acc, name| acc.join(name));
         }
         match (
@@ -426,6 +514,32 @@ pub fn canonical(path: &Path) -> PathBuf {
             _ => return path.to_path_buf(),
         }
     }
+}
+
+/// What the kernel calls the place at `path` (Linux). `realpath` keeps the spelling it was given,
+/// so on a case-insensitive filesystem `/ci/PROJ` stays `PROJ` while the kernel names the folder
+/// `Proj`, and the check that a rule's place is still at its path would refuse every run.
+/// Without `follow`, a link at `path` is named itself rather than resolved.
+#[cfg(target_os = "linux")]
+pub fn kernel_name(path: &Path, follow: bool) -> Option<PathBuf> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: a NUL-terminated path; O_PATH opens nothing but a reference.
+    let nofollow = if follow { 0 } else { libc::O_NOFOLLOW };
+    let fd = unsafe { libc::open(name.as_ptr(), libc::O_PATH | libc::O_CLOEXEC | nofollow) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: the descriptor just opened.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let at = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd())).ok()?;
+    (at.is_absolute() && !at.as_os_str().as_bytes().ends_with(b" (deleted)")).then_some(at)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn kernel_name(_: &Path, _: bool) -> Option<PathBuf> {
+    None
 }
 
 /// `pattern` (`*`, `?`, `**`) beneath `base`, as a regex matching the path and everything under it.
@@ -518,6 +632,82 @@ mod tests {
         assert_eq!(written, ["/h", "/h/b", "/w", "/w/sub/c"]);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_held_place_is_where_it_is_now_not_where_its_name_leads() {
+        use std::os::fd::AsRawFd;
+        let root = std::env::temp_dir().join(format!("sandhold-held-{}", std::process::id()));
+        let (place, moved, other) = (root.join("place"), root.join("moved"), root.join("other"));
+        std::fs::create_dir_all(&place).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let held = std::fs::File::open(&place).unwrap();
+        std::fs::rename(&place, &moved).unwrap();
+        std::os::unix::fs::symlink(&other, &place).unwrap();
+        let r = rules(&format!(
+            r#"{{"write":["/proc/self/fd/{}"]}}"#,
+            held.as_raw_fd()
+        ));
+        assert_eq!(r.write, [moved.canonicalize().unwrap()]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_held_place_removed_or_too_deep_to_name_is_refused() {
+        use std::os::fd::AsRawFd;
+        let root = std::env::temp_dir().join(format!("sandhold-gone-{}", std::process::id()));
+        let refused = |held: &std::fs::File| {
+            parse(&format!(
+                r#"{{"write":["/proc/self/fd/{}"]}}"#,
+                held.as_raw_fd()
+            ))
+            .unwrap()
+            .resolve(Path::new("/h"), Path::new("/w"))
+            .err()
+            .map(|e| match e {
+                Unusable::Held(why) => why,
+                Unusable::Invalid(why) => panic!("reported as invalid settings: {why}"),
+            })
+        };
+        // Removed, its link reads `<path> (deleted)`: a name anyone able to write `root` can create.
+        let gone = root.join("gone");
+        std::fs::create_dir_all(&gone).unwrap();
+        let held = std::fs::File::open(&gone).unwrap();
+        std::fs::remove_dir(&gone).unwrap();
+        std::fs::create_dir(root.join("gone (deleted)")).unwrap();
+        let why = refused(&held).expect("a removed place was granted");
+        assert!(why.contains("removed or moved"), "{why}");
+        // Twenty folders of 250-byte names, past what the kernel reports, made through a link
+        // because no path that long can be passed in.
+        let name = "n".repeat(250);
+        let half = [name.as_str(); 10].join("/");
+        std::fs::create_dir_all(root.join(&half)).unwrap();
+        std::os::unix::fs::symlink(root.join(&half), root.join("mid")).unwrap();
+        std::fs::create_dir_all(root.join("mid").join(&half)).unwrap();
+        let held = std::fs::File::open(root.join("mid").join(&half)).unwrap();
+        let why = refused(&held).expect("a place too deep to name was granted");
+        assert!(why.contains("deeper"), "{why}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Runs where `SANDHOLD_CASEFOLD` names a folder on a case-insensitive filesystem (a
+    /// loop-mounted vfat, as root); skipped otherwise, because nothing else makes the typed
+    /// spelling and the kernel's differ.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_a_case_blind_filesystem_a_path_is_spelled_as_the_kernel_spells_it() {
+        let Some(dir) = std::env::var_os("SANDHOLD_CASEFOLD") else {
+            return;
+        };
+        let dir = PathBuf::from(dir).canonicalize().unwrap();
+        let real = dir.join(format!("Proj{}", std::process::id()));
+        let typed = dir.join(format!("PROJ{}", std::process::id()));
+        std::fs::create_dir(&real).unwrap();
+        assert_eq!(canonical(&typed), real);
+        assert_eq!(canonical(&typed.join("new/f")), real.join("new/f"));
+        std::fs::remove_dir(&real).unwrap();
+    }
+
     #[test]
     fn a_glob_becomes_an_anchored_regex_over_the_path_and_its_subtree() {
         let r = rules(r#"{"denyRead":["/a/**/.env*","~/k?y"]}"#);
@@ -551,6 +741,7 @@ mod tests {
             .resolve(Path::new("/h"), Path::new("/w"));
         assert!(err
             .unwrap_err()
+            .to_string()
             .contains("only denyRead and denyWrite take globs"));
     }
 
@@ -586,6 +777,7 @@ mod tests {
                 .unwrap()
                 .resolve(Path::new("/h"), Path::new("/w"))
                 .map(|r| r.network)
+                .map_err(|e| e.to_string())
         };
         assert!(net(r#"{"network":{"allow":["github.com"]}}"#)
             .unwrap_err()
@@ -610,6 +802,7 @@ mod tests {
             parse(json).and_then(|s| {
                 s.resolve(Path::new("/h"), Path::new("/w"))
                     .map(|r| r.limits)
+                    .map_err(|e| e.to_string())
             })
         };
         assert_eq!(limits("{}").unwrap(), Limits::default());

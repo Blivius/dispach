@@ -84,12 +84,14 @@ fn run(args: Vec<OsString>) -> Result<ExitCode, String> {
     let cwd =
         std::env::current_dir().map_err(|e| format!("cannot read the working directory: {e}"))?;
     let rules = settings::parse(&text)
+        .map_err(settings::Unusable::Invalid)
         .and_then(|s| s.resolve(&home, &cwd))
-        .map_err(|e| {
-            format!(
-                "the settings {} are not valid: {e}",
+        .map_err(|e| match e {
+            settings::Unusable::Invalid(why) => format!(
+                "the settings {} are not valid: {why}",
                 call.settings.display()
-            )
+            ),
+            settings::Unusable::Held(why) => why,
         })?;
     confine_and_exec(&rules, &call)
 }

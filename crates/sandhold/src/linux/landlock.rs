@@ -116,6 +116,8 @@ pub enum Tcp {
 pub struct Rule {
     pub path: PathBuf,
     pub rights: u64,
+    /// The device and inode of a place held open for the command, when the rule is on one.
+    pub held: Option<(u64, u64)>,
 }
 
 /// The rules for `rules`. `read_denied` holds only the read denies outside every write root, globs expanded
@@ -130,10 +132,14 @@ pub fn compile(rules: &Rules, read_denied: &[PathBuf], abi: i32) -> Vec<Rule> {
     };
     let mut out = Vec::new();
     view.visit(Path::new("/"), &mut out);
+    for rule in &mut out {
+        rule.held = rules.held.iter().find(|h| h.0 == rule.path).map(|h| h.1);
+    }
     for device in DEVICES {
         out.push(Rule {
             path: PathBuf::from(device),
             rights: all,
+            held: None,
         });
     }
     out
@@ -179,6 +185,7 @@ impl View {
             out.push(Rule {
                 path: dir.to_path_buf(),
                 rights: kept,
+                held: None,
             });
         }
         if removed == 0 {
@@ -209,12 +216,22 @@ impl View {
                 // The target gets its rights from where it really is.
                 continue;
             }
+            // Spelled as the kernel spells it, as the boundaries are: on a case-blind filesystem
+            // the listing and the kernel's name can differ in case. One that has moved since it
+            // was listed keeps its listed name, and `allow` skips it.
+            let path = crate::settings::kernel_name(&path, false)
+                .filter(|k| k.parent() == path.parent())
+                .unwrap_or(path);
             if below.iter().any(|b| b.starts_with(&path)) {
                 self.visit(&path, out);
             } else {
                 let rights = self.rights(&path) & !kept;
                 if rights != 0 {
-                    out.push(Rule { path, rights });
+                    out.push(Rule {
+                        path,
+                        rights,
+                        held: None,
+                    });
                 }
             }
         }
@@ -225,6 +242,8 @@ impl View {
 /// itself to it with `restrict` between fork and exec.
 pub struct Ruleset {
     fd: OwnedFd,
+    /// The rules not added: their place is gone, or moved within its folder.
+    pub skipped: Vec<PathBuf>,
 }
 
 impl Ruleset {
@@ -260,11 +279,14 @@ impl Ruleset {
             ));
         }
         // SAFETY: a new descriptor the kernel just returned, owned by nothing else.
-        let ruleset = Ruleset {
+        let mut ruleset = Ruleset {
             fd: unsafe { OwnedFd::from_raw_fd(fd as i32) },
+            skipped: Vec::new(),
         };
         for rule in rules {
-            ruleset.allow(&rule.path, rule.rights & fs)?;
+            if !ruleset.allow(&rule.path, rule.rights & fs, rule.held)? {
+                ruleset.skipped.push(rule.path.clone());
+            }
         }
         if let (Tcp::Only(port), true) = (tcp, net != 0) {
             let rule = NetPort {
@@ -279,9 +301,10 @@ impl Ruleset {
         Ok(ruleset)
     }
 
-    fn allow(&self, path: &Path, rights: u64) -> Result<(), String> {
+    /// Adds the rule for `path`, or says it was skipped because nothing is there to grant.
+    fn allow(&self, path: &Path, rights: u64, held: Option<(u64, u64)>) -> Result<bool, String> {
         let Ok(name) = CString::new(path.as_os_str().as_bytes()) else {
-            return Ok(());
+            return Ok(false);
         };
         // SAFETY: a NUL-terminated path; O_PATH opens nothing but a reference.
         let fd = unsafe {
@@ -292,14 +315,27 @@ impl Ruleset {
         };
         if fd < 0 {
             // Gone, or never there: nothing to grant.
-            return Ok(());
+            return Ok(false);
         }
         // SAFETY: the descriptor just opened.
         let fd = unsafe { OwnedFd::from_raw_fd(fd) };
         // SAFETY: fstat into a zeroed stat buffer.
         let mut stat: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } != 0 {
-            return Ok(());
+            return Ok(false);
+        }
+        let granted = match held {
+            // A held place is the one held, wherever its name leads now: two real folders
+            // exchanged above it leave every name the same and the place a different one.
+            Some(id) if id != (stat.st_dev, stat.st_ino) => return Err(moved(path)),
+            Some(_) => true,
+            None => {
+                let at = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()));
+                named(path, stat.st_nlink == 0, at)?
+            }
+        };
+        if !granted {
+            return Ok(false);
         }
         let rights = if stat.st_mode & libc::S_IFMT == libc::S_IFDIR {
             rights
@@ -307,7 +343,7 @@ impl Ruleset {
             rights & FILE_RIGHTS
         };
         if rights == 0 {
-            return Ok(());
+            return Ok(true);
         }
         let rule = PathBeneath {
             allowed_access: rights,
@@ -317,7 +353,8 @@ impl Ruleset {
             RULE_PATH_BENEATH,
             &rule as *const PathBeneath as *const libc::c_void,
         )
-        .map_err(|e| format!("{e} ({})", path.display()))
+        .map_err(|e| format!("{e} ({})", path.display()))?;
+        Ok(true)
     }
 
     fn add(&self, kind: libc::c_int, rule: *const libc::c_void) -> Result<(), String> {
@@ -343,6 +380,37 @@ impl Ruleset {
     pub fn raw(&self) -> i32 {
         self.fd.as_raw_fd()
     }
+}
+
+/// Whether the place opened as `path`, which the kernel names `at` and which has no links left
+/// when `unlinked`, is the place at `path`: `Ok(true)` grants it, `Ok(false)` skips it as gone,
+/// `Err` refuses the run.
+/// Only what is at `path` itself is granted. A folder above it swapped for a link after the path
+/// was resolved would open somewhere else; that is refused rather than dropped, because a dropped
+/// rule fails the command later with nothing to say why.
+fn named(path: &Path, unlinked: bool, at: std::io::Result<PathBuf>) -> Result<bool, String> {
+    match at {
+        Ok(at) if at == path => Ok(true),
+        // Removed since it was opened. Only with the kernel's own mark: some FUSE filesystems
+        // report no links for a live file.
+        Ok(at) if unlinked && at.as_os_str().as_bytes().ends_with(b" (deleted)") => Ok(false),
+        // Renamed or moved within its own folder (an editor's atomic save, a `mv` into a
+        // subfolder): the same as when the move lands before the open, nothing at `path` to
+        // grant. A skip grants nothing; a folder above swapped for a link leads outside it.
+        Ok(at) if path.parent().is_some_and(|p| at.starts_with(p)) => Ok(false),
+        // Without /proc there is nothing to ask. A place too deep to name is refused below.
+        Err(e) if e.raw_os_error() != Some(libc::ENAMETOOLONG) => Ok(true),
+        _ => Err(moved(path)),
+    }
+}
+
+fn moved(path: &Path) -> String {
+    format!(
+        "{} moved, or a folder above it changed, while sandhold was reading it, so it is not \
+         granted; run the command again, and if this repeats, check what else writes the \
+         folders above it",
+        path.display()
+    )
 }
 
 /// Every right on files this ABI can restrict: what a write root is granted.
@@ -470,6 +538,217 @@ mod tests {
             vec![("home/proj".into(), READ | all), ("srv".into(), READ)]
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_rule_reached_through_a_link_above_its_path_is_refused() {
+        use std::os::unix::process::CommandExt;
+        let root = tree("link");
+        std::fs::create_dir(root.join("srv/d")).unwrap();
+        // What a folder above the path looks like once swapped for a link after it was resolved.
+        std::os::unix::fs::symlink(root.join("srv"), root.join("via")).unwrap();
+        // Past what the kernel will name: twenty folders of 250-byte names, reached the same way.
+        let name = "n".repeat(250);
+        let half = [name.as_str(); 10].join("/");
+        std::fs::create_dir_all(root.join(&half)).unwrap();
+        std::os::unix::fs::symlink(root.join(&half), root.join("mid")).unwrap();
+        std::fs::create_dir_all(root.join("mid").join(&half)).unwrap();
+        let abi = abi().unwrap();
+        let build = |rule: PathBuf, rights: u64| {
+            let rules = [
+                Rule {
+                    path: "/".into(),
+                    rights: READ,
+                    held: None,
+                },
+                Rule {
+                    path: rule,
+                    rights,
+                    held: None,
+                },
+            ];
+            Ruleset::build(abi, &rules, &Tcp::Open)
+        };
+        // The control: a rule on the path itself, and the command writes through it.
+        let fd = build(root.join("srv/d"), handled_fs(abi)).unwrap();
+        let raw = fd.raw();
+        let mut sh = std::process::Command::new("sh");
+        sh.args(["-c", "echo x > srv/d/f"]).current_dir(&root);
+        // SAFETY: two syscalls between fork and exec.
+        unsafe {
+            sh.pre_exec(move || {
+                restrict(raw).map_err(|_| std::io::Error::from_raw_os_error(libc::EPERM))
+            })
+        };
+        assert!(
+            sh.status().unwrap().success(),
+            "the control could not write"
+        );
+        // Moved, it is refused aloud, whatever the rule grants: a write root, or the read a
+        // complement hands an entry of a crawled folder.
+        for rule in [root.join("via/d"), root.join("mid").join(&half)] {
+            for rights in [handled_fs(abi), READ] {
+                match build(rule.clone(), rights) {
+                    Ok(_) => panic!("{} was granted", rule.display()),
+                    Err(why) => assert!(why.contains("moved, or a folder above"), "{why}"),
+                }
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Whether `script` succeeds under `ruleset`.
+    fn runs(ruleset: &Ruleset, script: &str) -> bool {
+        use std::os::unix::process::CommandExt;
+        let raw = ruleset.raw();
+        let mut sh = std::process::Command::new("sh");
+        sh.args(["-c", script]).stderr(std::process::Stdio::null());
+        // SAFETY: two syscalls between fork and exec.
+        unsafe {
+            sh.pre_exec(move || {
+                restrict(raw).map_err(|_| std::io::Error::from_raw_os_error(libc::EPERM))
+            })
+        };
+        sh.status().unwrap().success()
+    }
+
+    #[test]
+    fn a_held_place_exchanged_for_another_folder_is_refused() {
+        use std::os::fd::AsRawFd;
+        let root = tree("swap");
+        let (mine, other) = (root.join("srv/mine"), root.join("srv/other"));
+        std::fs::create_dir(&mine).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        let held = std::fs::File::open(&mine).unwrap();
+        let rules = crate::settings::parse(&format!(
+            r#"{{"write":["/proc/self/fd/{}"]}}"#,
+            held.as_raw_fd()
+        ))
+        .unwrap()
+        .resolve(Path::new("/h"), Path::new("/w"))
+        .unwrap();
+        let abi = abi().unwrap();
+        // The control: nothing moved, and the held place is granted.
+        let compiled = compile(&rules, &[], abi);
+        let ruleset = Ruleset::build(abi, &compiled, &Tcp::Open).unwrap();
+        assert!(runs(&ruleset, &format!("echo x > {}/f", mine.display())));
+        // Two real folders exchanged after the place was read: every name is as it was, and
+        // `mine` now leads to the other folder.
+        std::fs::rename(&mine, root.join("srv/t")).unwrap();
+        std::fs::rename(&other, &mine).unwrap();
+        std::fs::rename(root.join("srv/t"), &other).unwrap();
+        match Ruleset::build(abi, &compiled, &Tcp::Open) {
+            Ok(_) => panic!("the other folder was granted in the held place's name"),
+            Err(why) => assert!(why.contains("moved, or a folder above it changed"), "{why}"),
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Runs where `SANDHOLD_CASEFOLD` names a writable folder on vfat (a loop mount); skipped
+    /// otherwise. vfat stores `Proj.` as `Proj` while the kernel keeps the spelling it was made
+    /// with, so a listing and the kernel disagree on the name, as they do on any case-blind
+    /// filesystem looked up in another case, without needing to remount it.
+    #[test]
+    fn on_vfat_a_crawled_entry_is_spelled_as_the_kernel_spells_it() {
+        let Some(dir) = std::env::var_os("SANDHOLD_CASEFOLD") else {
+            return;
+        };
+        let root = PathBuf::from(dir)
+            .canonicalize()
+            .unwrap()
+            .join(format!("crawl{}", std::process::id()));
+        for p in ["Proj./a", "notes.txt.", "secret./k"] {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let rules = crate::settings::parse(&format!(
+            r#"{{"read":["/"],"denyRead":["{}/secret"]}}"#,
+            root.display()
+        ))
+        .unwrap()
+        .resolve(Path::new("/h"), Path::new("/w"))
+        .unwrap();
+        let abi = abi().unwrap();
+        let ruleset =
+            Ruleset::build(abi, &compile(&rules, &rules.deny_read, abi), &Tcp::Open).unwrap();
+        let r = root.display();
+        assert!(
+            runs(&ruleset, &format!("cat {r}/Proj/a {r}/notes.txt")),
+            "an entry beside the deny was lost"
+        );
+        assert!(
+            !runs(&ruleset, &format!("cat {r}/secret/k")),
+            "the deny was read"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// As above, for a `denyRead` glob: the crawl that expands it lists `Proj`, the crawl that
+    /// grants around it spells `Proj.`, and the two must agree or the folder is granted whole.
+    #[test]
+    fn on_vfat_a_glob_deny_holds_under_a_folder_the_kernel_spells_otherwise() {
+        let Some(dir) = std::env::var_os("SANDHOLD_CASEFOLD") else {
+            return;
+        };
+        let root = PathBuf::from(dir)
+            .canonicalize()
+            .unwrap()
+            .join(format!("glob{}", std::process::id()));
+        for p in ["Proj./a", "Proj./secret/k"] {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let rules = crate::settings::parse(&format!(
+            r#"{{"read":["/"],"denyRead":["{}/*/secret"]}}"#,
+            root.display()
+        ))
+        .unwrap()
+        .resolve(Path::new("/h"), Path::new("/w"))
+        .unwrap();
+        let abi = abi().unwrap();
+        let denied = super::super::read_denied(&rules).unwrap();
+        let ruleset = Ruleset::build(abi, &compile(&rules, &denied, abi), &Tcp::Open).unwrap();
+        let r = root.display();
+        assert!(
+            runs(&ruleset, &format!("cat {r}/Proj/a")),
+            "an entry beside the deny was lost"
+        );
+        assert!(
+            !runs(&ruleset, &format!("cat {r}/Proj/secret/k")),
+            "the glob deny was read"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_a_folder_above_that_changed_refuses_and_a_rename_beside_it_skips() {
+        let p = Path::new("/w/lnk/r");
+        let at = |s: &str| Ok(PathBuf::from(s));
+        let errno = |n| Err(std::io::Error::from_raw_os_error(n));
+        assert_eq!(named(p, false, at("/w/lnk/r")), Ok(true));
+        // A FUSE filesystem reporting no links for a live place still grants it.
+        assert_eq!(named(p, true, at("/w/lnk/r")), Ok(true));
+        // Removed since it was opened, or moved within its own folder: skipped, as if gone.
+        assert_eq!(named(p, true, at("/w/lnk/r (deleted)")), Ok(false));
+        assert_eq!(named(p, true, at("/elsewhere/r (deleted)")), Ok(false));
+        assert_eq!(named(p, false, at("/w/lnk/r.tmp")), Ok(false));
+        assert_eq!(named(p, false, at("/w/lnk/sub/r")), Ok(false));
+        // No /proc to ask: granted, as before the check.
+        assert_eq!(named(p, false, errno(libc::ENOENT)), Ok(true));
+        // A folder above it changed, or it is too deep to name: refused aloud.
+        for refused in [
+            named(p, false, at("/z/r")),
+            named(p, true, at("/z/r")),
+            named(p, false, errno(libc::ENAMETOOLONG)),
+        ] {
+            let why = refused.unwrap_err();
+            assert!(
+                why.starts_with("/w/lnk/r moved, or a folder above it changed, while sandhold"),
+                "{why}"
+            );
+        }
     }
 
     #[test]
