@@ -37,6 +37,8 @@ A deny rule reads more, because a wrong reading can only refuse. It also sees ea
 
 An allow pattern never covers a command that does more than its first words say: one that redirects its output to a file, runs a command inside itself with `$(...)`, or uses an option that writes a file or starts a program. `exec(sort:*)` covers `sort -u names.txt` and not `sort -o names.txt names.txt`; `exec(git diff:*)` covers `git diff HEAD` and not `git diff --output=x`, quoted or not. A rule for `env` or `xargs` has to name the program they start: `exec(xargs grep:*)` covers `xargs grep -l todo`, and neither `exec(xargs:*)` nor `exec(xargs -n1:*)` covers `xargs -n1 rm`. A call that is not covered gets what `mode` says instead. The options come from a list of common commands, so a program the list does not know still runs under its rule, and so does an option that `xargs` reads from its input.
 
+A rule covers the command, not the files it reads. git runs programs that a repository's config names (`core.fsmonitor`, `diff.external`), so a git rule beside a file tool that can write into the repository allows whatever that config says. This is why `init` puts no git command on its list, and why saving one from the approval card is a choice to make knowingly.
+
 The engine says plainly that shell rules are best effort. `exec(curl https://github.com/*)` does not survive a flag before the URL or `U=https://evil.example && curl $U`. Structured tools with a `path` argument are where policy actually holds.
 
 ### Why `exec` has no `env` argument
