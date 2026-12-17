@@ -815,3 +815,10 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   from the quote-aware `commandsIn`, with the old split as the fallback when quotes do not pair. Deny
   matching is linear (`inOrder`); turned back into a regex, `**/*.pem` on a 10,000-character path took
   68 seconds.
+- **The hardline floor reads commands more strictly than a deny rule, because nobody can lower it** (21.59).
+  A wrong deny reading refuses something the person can fix by editing their rule; a wrong floor reading
+  cannot be fixed by anyone. So `floorOf` uses only the quote-aware `commandsIn`, never
+  the naive split, skips comments and heredoc bodies, and tracks `HOME` the script sets. Every change there
+  is checked in bash (`echo RAN` in place of `rm`) against both lists: bypasses that must be floored and
+  their nearest neighbours that must not be. Four review rounds each found a false positive the round before
+  had added.

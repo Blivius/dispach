@@ -45,7 +45,7 @@ A per-call environment map would be invisible to the policy engine, which matche
 
 ### The hardline floor
 
-A short list is refused whatever the mode, the allow rules or any approval: a recursive forced delete aimed at `/`, `~` or `$HOME`, `--no-preserve-root`, a fork bomb, `mkfs`, and `dd` writing to a block device. It is checked before any rule, against the tool's match string. It is short on purpose: a floor that grows into a general blocklist becomes one people turn off, and a recursive delete of a project directory is ordinary work that `deny` rules and approval are for.
+A short list is refused whatever the mode, the allow rules or any approval: a recursive forced delete aimed at `/`, `~` or `$HOME`, `--no-preserve-root`, a fork bomb, `mkfs`, and `dd` writing to a block device. It is checked before any rule, against the command as written and against each command it runs, as bash would run it: `'rm' -rf /`, `sh -c 'rm -rf ~'`, `git status && rm -rf "$HOME"` and `echo 'rm -rf /' | sh` are all refused, while `echo "rm -rf /"`, a comment, a heredoc's text, and `rm -rf "$HOME"` after the script set `HOME` to a scratch folder are not. It is a backstop for a model's mistake, not a boundary: brace expansion, `cd / && rm -rf *` and other ways of writing around it are what `confine` is for. It is short on purpose: a floor that grows into a general blocklist becomes one people turn off, and a recursive delete of a project directory is ordinary work that `deny` rules and approval are for.
 
 ## What an agent may change about itself
 
@@ -108,7 +108,7 @@ A write root is the opposite shape. Writes go to `<agentDir>/workspace` by defau
 
 ### Confining commands
 
-`tools.providers.system.confine` runs every `exec` and skill script inside a sandbox, on macOS and on Linux. `agent` gives a command the agent's directory and its `writeRoots`. `workspace` gives it only the workspace, the agent's private `.tmp` and its `writeRoots`, with `skills/` readable, so the agent's `.env` and `agent.yaml` are out of reach. Either one also confines the file tools' reads, and scrubs the command's environment unless `env` lists names to pass. It is off by default, and `config_set` cannot change it.
+`tools.providers.system.confine` runs every `exec` and skill script inside a sandbox, on macOS and on Linux. `agent` gives a command the agent's directory and its `writeRoots`. `workspace` gives it only the workspace, the agent's private `.tmp` and its `writeRoots`, with `skills/` readable, so the agent's `.env` and `agent.yaml` are out of reach. `agent` keeps a command away from the rest of the machine, not from other agents in the same runtime: a command can edit the agent's own `agent.yaml`, `.env` and plugins, and the next load acts on them, so it can drop `confine` or add a write root. Where agents that must not reach each other share a runtime, use `workspace`. Either one also confines the file tools' reads, and scrubs the command's environment unless `env` lists names to pass. It is off by default, and `config_set` cannot change it.
 
 Output too long to show is kept in the system's temp directory, in a folder the agent can read and not write, and no other agent can read. Keep the temp directory out of `writeRoots` when you confine: where sandhold cannot keep that folder closed, as in a default Docker container, it refuses every command, and without sandhold the folder is open to a command.
 

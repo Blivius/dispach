@@ -467,7 +467,10 @@ with `hidepid=2`.
 `tools.providers.system.confine` (since 0.2.6) runs every `exec` and skill script inside a sandbox:
 `agent` gives a command the agent's directory and its `writeRoots`, `workspace` (since 0.2.7) only the
 workspace, the agent's private `.tmp` and its writeRoots, with `skills/` readable, so the agent's
-`.env` and `agent.yaml` are out of reach. It also confines reads as `confineReads` does and scrubs the
+`.env` and `agent.yaml` are out of reach. `agent` keeps a command away from the rest of the machine, not from other
+agents in one runtime: a command can edit the agent's own `agent.yaml`, `.env` and plugins, and the
+next load acts on them, so it can drop `confine` or add a write root (21.58). Where agents that must
+not reach each other share a runtime, use `workspace`. Either one also confines reads as `confineReads` does and scrubs the
 environment unless `env` lists names. On Linux a command reads nothing else but the system's folders
 (`/usr`, `/etc`, `/proc` and the like); on macOS the home folder and the folder holding the agents are
 closed, the agent's own roots excepted. `.git/config` stays writable; `.git/hooks` and the shell's
@@ -492,7 +495,7 @@ inside another writable place is dropped, since it is writable already; one that
 writable place leads outside fails the load, as does `workspace/` under `confine: agent`. If `confine`
 or `writeRoots` uses a variable only `.env` supplies, `.env` has to stay inside the agent's directory.
 On macOS, which has no `/proc`, a small race remains. Two limits: under `confine: agent` a command can
-edit its own `agent.yaml`, and the store (`store.db`) is opened by path, so keep it outside a confined
+edit its own `agent.yaml` (21.58), and the store (`store.db`) is opened by path, so keep it outside a confined
 agent's directory. Without `confine` links are followed as before.
 
 The sandbox is **sandhold** (`crates/sandhold`) wherever it is found, at the first command and never
