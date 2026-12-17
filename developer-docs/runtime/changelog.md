@@ -51,6 +51,7 @@
 - Security: on Linux, one confined agent could swap another's write root for a link before that agent's sandbox started. Places now reach the sandbox as open handles.
 - The never-allowed list (`rm -rf /` or `~`, `mkfs`, `dd` to a disk) now catches them quoted, behind `sudo` or `sh -c`, after `&&`, piped into `sh` or run by `find -exec`. `dd` to `/dev/null` and similar is no longer refused.
 - Security: on Linux, sandhold could grant a write root wherever a link put above it led. It now checks the place it opens, and a place that moved stops the command with exit 125 and a `sandhold:` line.
+- sandhold refuses a write or read root that Landlock cannot reach, such as a folder bind-mounted from the host on Docker Desktop, with exit 125 and a line naming it. Every command touching it used to fail with a bare `Permission denied`; a command that never touches it is now refused too. Use a named Docker volume for that folder (#89).
 - Security: `deny` rules could be passed with `sudo`, `env`, `nice`, `timeout -s`, `VAR=1`, `/bin/rm`, `sh -c`, quotes, and other spellings of a path. Deny rules now see through them; allow rules are unchanged.
 - A pipe at `agent.yaml` or `.env` no longer hangs the runtime.
 - Security: `file_write` and `file_edit` followed a symlink out of the write roots and onto protected files (`.env`, `agent.yaml`, `SOUL.md`), and `grep` searched a credential folder through a link. Protected names now match in any case, as a Mac's disk does.
