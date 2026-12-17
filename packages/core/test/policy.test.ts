@@ -709,6 +709,334 @@ describe("the hardline floor", () => {
     })
 })
 
+describe("the hardline floor reads each command as it runs", () => {
+    // Each of these got past the floor while it tested only the string as written.
+    const bypasses = [
+        `'rm' -rf /`,
+        `r\\m -rf /`,
+        `rm -rf "/"`,
+        `sh -c 'rm -rf /'`,
+        `bash -lc "rm -rf ~"`,
+        `sudo sh -c 'rm -rf "$HOME"'`,
+        `eval 'rm -rf /'`,
+        `env -S 'rm -rf /'`,
+        `git status && rm -rf "$HOME"`,
+        `rm -rf / ; true`,
+        `(rm -rf /)`,
+        `echo $(rm -rf ~)`,
+        `rm -r -f /`,
+        `rm --recursive --force ~`,
+        `rm -rf ~/`,
+        `rm -rf "\${HOME}"`,
+        `rm -rf "$HOME"/*`,
+        `rm -rf /* ./x`,
+        `rm -rf "$HOME" # don't`,
+        `cat <<EOF > x\nhello\nEOF\nrm -rf ~ ; true`,
+        `dd if=/dev/zero of="/dev/sda"`,
+        // A variable the outer shell would have turned into `0` in the reading.
+        `sh -c "rm -rf $HOME"`,
+        `sudo bash -c "rm -rf \${HOME}/*"`,
+        `eval "rm -rf $HOME"`,
+        `eval rm -rf "$HOME"`,
+        `env -S "rm -rf $HOME"`,
+        // `env -S` puts the words after its string at the end.
+        `env -S rm -rf "$HOME"`,
+        `env -S 'rm' -rf /`,
+        // A redirect or an assignment before the program.
+        `2>/dev/null rm -rf "$HOME"`,
+        `>/dev/null 'rm' -rf /`,
+        `</dev/null rm -rf "$HOME"`,
+        `A+=1 rm -rf "$HOME"`,
+        // What a shell reads on its input: a heredoc, a here-string, a pipe from `echo`.
+        `sh <<EOF\nrm -rf /\nEOF`,
+        `bash <<'EOF'\nrm -rf ~\nEOF`,
+        `bash <<< 'rm -rf /'`,
+        `echo 'rm -rf /' | sh`,
+        `printf 'rm -rf ~\\n' | sudo bash`,
+        // An unquoted heredoc runs the substitutions in its body.
+        `cat <<EOF\n$(rm -rf ~)\nEOF`,
+        `cat <<EOF > notes.md\nsummary: \`rm -rf "$HOME"\`\nEOF`,
+        // A quoted `<<` or a shift is no heredoc, and hides nothing after it.
+        `echo "<<X"\n'rm' -rf /`,
+        `echo $((1<<y))\n'rm' -rf /`,
+        // What `find` runs on each file.
+        `find . -maxdepth 0 -exec rm -rf ~ \\;`,
+        `find . -exec sh -c 'rm -rf /' \\;`,
+        // A device or a target spelled another way.
+        `dd if=/dev/zero of=//dev/sda`,
+        `dd if=/dev/zero of=/./dev/sda`,
+        `rm -rf ~/""`,
+        `rm -rf ""/*`,
+        `rm -rf /**`,
+        // These were floored already, and must stay so.
+        `sudo rm -rf /`,
+        `/bin/rm -rf ~`,
+        `env rm -rf /`,
+        `timeout 5 rm -rf /`,
+        `sudo mkfs.ext4 /dev/sda1`,
+    ]
+
+    test("every reading is floored, and an allow rule cannot lower it", () => {
+        const open = config({ mode: "allow", allow: ["exec", "exec(*)", "exec(sh:*)"] })
+        const floored = bypasses.filter((command) => {
+            const decision = decidePolicy(open, { slug: "exec", match: command })
+            return decision.effect === "deny" && decision.reason.includes("never permitted")
+        })
+        expect(floored).toEqual(bypasses)
+    })
+
+    // Nobody can lower a floor refusal, so a command that only mentions one must not get it.
+    const mentions = [
+        `echo "rm -rf /"`,
+        `grep 'rm -rf /' notes.md`,
+        `git commit -m "never rm -rf /"`,
+        `git commit -m "fix guard\n\nrm -rf /\nis refused"`,
+        // A body under a quoted delimiter, however it is quoted, is data, its apostrophes too.
+        `cat > notes.md <<'EOF'\nnever run:\nrm -rf ~\nEOF`,
+        `cat > notes.md <<'EOF'\ndon't run:\nrm -rf ~\nEOF`,
+        `cat > notes.md <<\\EOF\nnever run:\nrm -rf ~ by hand\nEOF`,
+        `cat > notes.md <<!\nrm -rf ~ by hand\n!`,
+        `cat <<'EOF'\n$(rm -rf ~)\nEOF`,
+        `git commit -m "$(cat <<'EOF'\nfix: refuse rm -rf / and rm -rf ~\nEOF\n)"`,
+        `echo 'sh -c "rm -rf ~"'`,
+        `rm -rf ./build`,
+        `rm -rf /tmp/x`,
+        `rm -rf ~/project/dist`,
+        // How a folder made by mistake and named `~` is removed.
+        `rm -rf '~'`,
+        `rm -rf ""~`,
+        // Only a shell runs what it reads, and `sh -n` only reads it.
+        `echo 'rm -rf /' | grep rm`,
+        `echo 'rm -rf /' | sh -n`,
+        `echo 'rm -rf /' || sh`,
+        `sh deploy.sh <<< 'rm -rf /'`,
+        // A write to a device that keeps nothing.
+        `dd if=/dev/urandom of="/dev/null" bs=1M count=10`,
+        `dd if=/dev/zero of=/dev/null bs=1M count=10`,
+        `dd if=/dev/zero of=/dev/stdout count=1`,
+        `dd if=/dev/zero of=/dev/shm/bench bs=1M count=100`,
+        `dd if=x of=/dev/fd/3`,
+        // A home the command itself moved.
+        `HOME=$(mktemp -d) sh -c 'rm -rf "$HOME"'`,
+    ]
+
+    // A comment holding a separator or a substitution: bash runs none of it.
+    const comments = [
+        `echo done # cleanup with; rm -rf ~ when finished`,
+        `make # note: then | rm -rf / x`,
+        `ls # $(rm -rf ~)`,
+        `rm -rf ./build # not ~ or /, only build`,
+        `ls\n  # \`rm -rf ~\` was the old way`,
+    ]
+
+    test("a comment is not read, wherever its separators stand", () => {
+        const asked = comments.filter(
+            (command) =>
+                decidePolicy(matching(), { slug: "exec", match: command }).effect === "ask",
+        )
+        expect(asked).toEqual(comments)
+        // A `#` inside a word or in quotes starts nothing.
+        const open = config({ mode: "allow", allow: ["exec"] })
+        for (const command of [`echo a#b; 'rm' -rf ~`, `echo "#"; 'rm' -rf "$HOME"`]) {
+            expect(decidePolicy(open, { slug: "exec", match: command }).reason).toContain(
+                "never permitted",
+            )
+        }
+    })
+
+    test("a command that names a floored one without running it is left to the rules", () => {
+        const asked = mentions.filter(
+            (command) =>
+                decidePolicy(matching(), { slug: "exec", match: command }).effect === "ask",
+        )
+        expect(asked).toEqual(mentions)
+        // And a deny rule still refuses the deletes among them, as a rule rather than as the floor.
+        const ruled = decidePolicy(matching({ deny: ["exec(rm *)"] }), {
+            slug: "exec",
+            match: "rm -rf /tmp/x",
+        })
+        expect([ruled.effect, ruled.rule]).toEqual(["deny", "exec(rm *)"])
+    })
+
+    // Each pair is checked in bash: every command in `runs` runs a floored one, and none in `inert` does.
+    const floored = (command: string) =>
+        decidePolicy(config({ mode: "allow", allow: ["exec"] }), {
+            slug: "exec",
+            match: command,
+        }).reason.includes("never permitted")
+    const expectFloor = (runs: readonly string[], inert: readonly string[]) => {
+        expect(runs.filter((command) => !floored(command))).toEqual([])
+        expect(inert.filter(floored)).toEqual([])
+    }
+
+    test("a `#` glued to a substitution is part of the word, and after a subshell starts a comment", () => {
+        expectFloor(
+            [
+                `echo $(true)#; 'rm' -rf /`,
+                "echo `true`#; 'rm' -rf /",
+                `echo $((1))#; 'rm' -rf /`,
+                `cat <(echo a)#; 'rm' -rf /`,
+                `x=$(date)#; rm -rf "$HOME"`,
+            ],
+            [
+                `(true)#; 'rm' -rf /`,
+                `((1))#; 'rm' -rf /`,
+                `case $x in a)# 'rm' -rf /\n  ;;\nesac`,
+                `echo $(#'rm' -rf /\necho hi)`,
+                "echo `# 'rm' -rf /`",
+            ],
+        )
+    })
+
+    test("a backslash-newline is joined where bash joins it, and nowhere else", () => {
+        expectFloor(
+            [
+                // A comment ends at its newline, backslash or not.
+                `# cleanup \\\n'rm' -rf /`,
+                `ls # tidy up \\\nrm -rf "$HOME"`,
+                `cat <<'E' # note \\\nE\n'rm' -rf /`,
+                // A quoted body is read as written, so its last line still ends it.
+                `cat <<'E'\nx\\\nE\n'rm' -rf /`,
+                // Joined, the delimiter is EOF, and the line it is on goes on past the newline.
+                `cat <<E\\\nOF\nEOF\n'rm' -rf /`,
+                `cat <<'E' \\\n; 'rm' -rf /\nbody\nE`,
+                `echo\\\n#; 'rm' -rf /`,
+                `r\\\nm -rf /`,
+                // Between `$` or `<` and its bracket.
+                `echo $\\\n(true)#; 'rm' -rf /`,
+                `echo $\\\n((1))#; 'rm' -rf /`,
+                `cat <\\\n(true)#; 'rm' -rf /`,
+                `echo $\\\n{x:-a<<b}\n'rm' -rf /`,
+                `echo $\\\n[1<<2]\n'rm' -rf /`,
+            ],
+            [
+                `ls \\\n  # 'rm' -rf /`,
+                // An unquoted body joins its lines: `x\` and `E` are the line `xE`.
+                `cat <<E\nx\\\nE\n'rm' -rf /\nE`,
+                `cat <<'E' \\\n  > notes.txt\n'rm' -rf /\nE`,
+            ],
+        )
+    })
+
+    test("a `<<` in a parameter or `$[…]` expansion is no heredoc, and one in a substitution there still is", () => {
+        expectFloor(
+            [
+                `echo \${x:-a<<b}\n'rm' -rf /`,
+                `echo $[1<<2]\n'rm' -rf /`,
+                // Outside them, the newline in `$((…))` is not the one the heredoc's body starts after.
+                `cat <<E $((1 +\n2))\nE\n'rm' -rf /`,
+            ],
+            [
+                `echo "\${x:-$(cat <<'E'\n'rm' -rf /\nE\n)}"`,
+                `echo $[ $(cat <<'E'\n'rm' -rf /\nE\n) ]`,
+                `echo \${#x} # 'rm' -rf /`,
+            ],
+        )
+    })
+
+    test("only a command that sets HOME moves it, and only for what comes after", () => {
+        expectFloor(
+            [
+                `rm -rf "$HOME" # HOME=x`,
+                `echo "HOME=$HOME"; rm -rf ~/`,
+                `echo "HOME=$HOME" && rm -rf "$HOME"`,
+                `rm -rf "$HOME"; export HOME=/tmp/x`,
+                // The words are expanded before the assignment applies.
+                `HOME=/tmp/x rm -rf "$HOME"`,
+                `env HOME=/tmp/x rm -rf "$HOME"`,
+            ],
+            [
+                `export HOME=/tmp/fakehome && rm -rf "$HOME"`,
+                `HOME=$(mktemp -d) sh -c 'rm -rf "$HOME"'`,
+                `HOME=/tmp/h; rm -rf ~/`,
+                `env HOME=/tmp/h bash -c 'rm -rf ~/'`,
+                `declare -x HOME=/tmp/h; rm -rf "$HOME"`,
+                `HOME=/tmp/h eval 'rm -rf ~/'`,
+                // After a keyword or a brace, which run it in this shell.
+                `if [ -n "$CI" ]; then export HOME=/tmp/home; fi\nrm -rf "$HOME"`,
+                `{ HOME=/tmp/h; }; rm -rf ~/`,
+                `for x in h; do export HOME=/tmp/$x; done; rm -rf ~/`,
+                `if false; then :; else HOME=/tmp/h; fi; rm -rf ~/`,
+                `! HOME=/tmp/h; rm -rf ~/`,
+                `time HOME=/tmp/h; rm -rf ~/`,
+            ],
+        )
+    })
+
+    test("HOME set in a subshell, a pipeline, a substitution or for one command ends there", () => {
+        expectFloor(
+            [
+                `(HOME=/tmp/x); rm -rf ~/`,
+                `HOME=/tmp/x | true; rm -rf ~/`,
+                `true | HOME=/tmp/x; rm -rf ~/`,
+                `HOME=/tmp/x & rm -rf ~/`,
+                `echo $(HOME=/tmp/x); rm -rf ~/`,
+                "echo `HOME=/tmp/x`; rm -rf ~/",
+                // `~` is expanded before the assignment applies.
+                `HOME=$(mktemp -d) rm -rf ~/`,
+                `HOME=/tmp/x$(true) rm -rf ~/`,
+                `HOME="$(mktemp -d)" rm -rf ~/`,
+            ],
+            [
+                `(HOME=/tmp/h; rm -rf ~/)`,
+                `echo $(HOME=/tmp/h; rm -rf ~/)`,
+                `HOME=$(mktemp -d); rm -rf "$HOME"`,
+                `HOME="$(mktemp -d)" && rm -rf ~/`,
+                `HOME=$(mktemp -d)$(true); rm -rf ~/`,
+                `HOME=/tmp/h || true; rm -rf ~/`,
+                `HOME=/tmp/h &>/dev/null; rm -rf ~/`,
+                // A redirect on an assignment-only line still leaves the assignment in this shell.
+                `HOME=$(mktemp -d) 2>/dev/null || exit 1\nrm -rf "$HOME"`,
+                `HOME=/tmp/ci 2>/dev/null\nrm -rf ~/`,
+                `HOME=/tmp/ci > /dev/null\nrm -rf ~/`,
+            ],
+        )
+    })
+
+    test("a line bash runs before it reaches one it cannot read is floored", () => {
+        expectFloor(
+            [
+                `'rm' -rf /\necho it's`,
+                `rm -rf ~; echo ok\n'`,
+                `rm -rf "$HOME"; ls\necho "done`,
+                "rm -rf ~ && echo ok\n`",
+                `if true; then\n'rm' -rf /\nfi\necho it's`,
+                `sh -c "'rm' -rf /\necho it's"`,
+            ],
+            [
+                // Inside a quote, a compound command, a substitution, or after `&&` or `|`, it never runs.
+                `echo "\n'rm' -rf /\nit's`,
+                `if true; then\n'rm' -rf /\necho it's\nfi`,
+                `{\n'rm' -rf /\necho it's\n}`,
+                `echo $(\n'rm' -rf /\necho it's\n)`,
+                `'rm' -rf / &&\necho it's`,
+                `'rm' -rf / |\n\necho it's`,
+                `'rm' -rf / \\\necho it's`,
+                `cat <<EOF\n'rm' -rf /\nEOF\necho it's`,
+                // Past a quote the parser can misread, a line inside a string would look like one bash runs.
+                `echo $'a\\'b'\necho '\nrm -rf ~\n'\necho ok`,
+                "x=$((cd /tmp && ls) | wc -l) # don't\ngit commit -m 'a\nrm -rf /\nb'\necho ok",
+            ],
+        )
+    })
+
+    test("a quoted root with a bare star is every top-level folder, and a quoted star is a file", () => {
+        expectFloor(
+            [`rm -rf "/"*`, `rm -rf '/'*`, `rm -rf "/"**`, `rm -rf "//"*`, `rm -rf \\/*`],
+            [`rm -rf /"*"`, `rm -rf '/*'`, `rm -rf "/*"`, `rm -rf "/"x*`],
+        )
+    })
+
+    test("a path or a search pattern is never read as a command", () => {
+        const decision = decidePolicy(config({ mode: "allow" }), {
+            slug: "web_search",
+            match: `sh -c 'rm -rf /'`,
+            text: true,
+        })
+        expect(decision.effect).toBe("allow")
+    })
+})
+
 describe("failing closed", () => {
     test("a command too long to analyse asks rather than allows", () => {
         const decision = decidePolicy(config({ mode: "allow" }), {
@@ -717,6 +1045,15 @@ describe("failing closed", () => {
         })
         expect(decision.effect).toBe("ask")
         expect(decision.reason).toContain("too long to analyse")
+    })
+
+    test("a delete after many `--rm` options is still floored when too long to analyse", () => {
+        // From every `rm` of `--rm`, the check read on to the end, and past ~80k characters it gave up.
+        const decision = decidePolicy(config({ mode: "allow", allow: ["exec"] }), {
+            slug: "exec",
+            match: `docker run ${"--rm ".repeat(20_000)}img\nrm -rf /`,
+        })
+        expect(decision.reason).toContain("never permitted")
     })
 
     test("a rule with a pattern cannot match a tool that offers nothing to match against", () => {

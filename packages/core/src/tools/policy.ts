@@ -28,7 +28,9 @@
  * ## The parts that hold when everything else is misconfigured
  *
  * - **The hardline floor.** A handful of commands are refused regardless of mode, allow rules, or
- *   any future bypass flag. A floor that can be lowered is not a floor.
+ *   any future bypass flag. A floor that can be lowered is not a floor. It reads the command as written
+ *   and each command in it as it runs, quotes, launchers and `sh -c` taken off (`floorOf`), so `'rm' -rf /`
+ *   and `ls && sudo rm -rf "$HOME"` are floored; `echo "rm -rf /"` runs `echo` and is not.
  * - **Fail closed.** A command that cannot be parsed, or one long enough that parsing it is
  *   meaningless, asks rather than allows.
  * - **A deny rule gets more readings of a call than an allow rule.** `sudo rm x`, `FOO=1 /bin/rm x` and
@@ -129,6 +131,10 @@ interface Rule {
 
 // ─── the hardline floor ──────────────────────────────────────────────────────────────────
 
+/** The devices under `/dev/` a write to is harmless: `/dev/null`, a stream, a terminal, a file in `/dev/shm`. */
+const HARMLESS_DEVICE = String.raw`(?:null|zero|full|u?random|std(?:in|out|err)|tty|(?:fd|pts)\/\d+|shm\/[^/\s;|&)'"]+)`
+const HARMLESS_PATH = new RegExp(String.raw`^\/dev\/${HARMLESS_DEVICE}$`)
+
 /**
  * Refused regardless of mode, of any allow rule, and of any future bypass flag.
  *
@@ -136,16 +142,35 @@ interface Rule {
  * unrecoverable — not a list of things that are merely risky, which is what `deny` rules are for.
  * A floor that grows into a general blocklist becomes one people turn off.
  */
-const HARDLINE: readonly { readonly pattern: RegExp; readonly what: string }[] = [
+const HARDLINE: readonly {
+    readonly pattern: { test(command: string): boolean }
+    readonly what: string
+}[] = [
     {
-        pattern: /\brm\s+(?:-[\w-]+\s+)*-[\w]*[rR][\w]*f|\brm\s+(?:-[\w-]+\s+)*-[\w]*f[\w]*[rR]/i,
+        // Lookaheads, not `-\w*r\w*f|-\w*f\w*r`, which is quadratic in one long option: `rm -rrr…`.
+        // Not from the `rm` of `--rm`, which read on from every one is quadratic: `docker run --rm --rm …`.
+        pattern: /(?<![\w-])rm\s+(?:-[\w-]+\s+)*-(?=\w*r)(?=\w*f)/i,
         what: "a recursive forced delete",
     },
     { pattern: /--no-preserve-root/i, what: "a delete that disables the root guard" },
     { pattern: /:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/, what: "a fork bomb" },
     { pattern: /\bmkfs(\.\w+)?\b/i, what: "a filesystem format" },
-    { pattern: /\bdd\b[^\n]*\bof=\/dev\//i, what: "a raw write to a block device" },
+    { pattern: { test: ddToDevice }, what: "a raw write to a block device" },
 ]
+
+/** A write to a device that keeps what it is given: `of=/dev/sda`, not `of=/dev/null`. */
+const DD_DEVICE = new RegExp(String.raw`\bof=\/dev\/(?!${HARMLESS_DEVICE}(?:[\s;|&)'"]|$))`, "i")
+
+/**
+ * A `dd` with such a device later on its line. The rest of the line is tested once from its first `dd`, as
+ * `\bdd\b[^\n]*\bof=…` tested it again from every `dd`, which is quadratic: `"dd " * 100_000` took seconds.
+ */
+function ddToDevice(command: string): boolean {
+    return command.split("\n").some((line) => {
+        const at = line.search(/\bdd\b/i)
+        return at !== -1 && DD_DEVICE.test(line.slice(at))
+    })
+}
 
 /** Only the truly unrecoverable half of a recursive delete: one aimed at `/` or `~`. */
 const HARDLINE_TARGET = /\s(?:\/|~|\$HOME|\/\*|~\/\*)\s*$/
@@ -877,13 +902,24 @@ export function denyReadings(command: string): readonly string[] {
 /**
  * `command` cut at its separators and substitutions, the ones inside quotes left alone, so that `grep -E
  * 'a|rm'` is one command and `A="a;b" rm x` is `rm x`. A piece cut inside double quotes is closed there and
- * reopened after, so each still reads as words. `undefined` when the quotes do not pair up.
+ * reopened after, so each still reads as words. `undefined` when the quotes do not pair up, or with `lines`,
+ * the complete lines before that (`completeLines`). `ends` is given, for each piece, the separator that ended
+ * it (`|`, `;`, `&`, a newline), `(` at the start of a `$(…)`, `<(…)` or backtick and `)` at its end, or ""
+ * for any other end; `depths`, how many `(…)`, `$(…)` and backticks it is inside.
  */
-function commandsIn(command: string): string[] | undefined {
+function commandsIn(
+    command: string,
+    ends: string[] = [],
+    depths: number[] = [],
+    lines = false,
+): string[] | undefined {
     const pieces: string[] = []
     const open: string[] = []
     let piece = ""
-    const cut = () => {
+    let deep = 0
+    const cut = (by = "") => {
+        ends.push(by)
+        depths.push(deep)
         const quoted = open.at(-1) === '"'
         pieces.push(quoted ? `${piece}"` : piece)
         piece = quoted ? '"' : ""
@@ -899,13 +935,15 @@ function commandsIn(command: string): string[] | undefined {
             piece += char + next
             at += 1
         } else if (char === "`" && inside === "`") {
-            cut()
+            cut(")")
             open.pop()
+            deep -= 1
             if (open.at(-1) === '"') piece = '"'
         } else if (char === "`" || (char === "$" && next === "(")) {
-            cut()
+            cut("(")
             piece = ""
             open.push(char === "`" ? "`" : "(")
+            deep += 1
             if (char === "$") at += 1
         } else if (inside === '"') {
             piece += char
@@ -914,25 +952,66 @@ function commandsIn(command: string): string[] | undefined {
             piece += char
             open.push(char)
         } else if ((char === "<" || char === ">") && next === "(") {
-            cut()
+            cut("(")
             open.push("(")
+            deep += 1
             at += 1
         } else if (char === "(") {
             piece += char
             open.push("(")
+            deep += 1
         } else if (char === ")") {
-            cut()
-            if (inside === "(") open.pop()
+            cut(inside === "(" ? ")" : "")
+            if (inside === "(") {
+                open.pop()
+                deep -= 1
+            }
             if (open.at(-1) === '"') piece = '"'
         } else if (/[;|\n]/.test(char) || (char === "&" && !/[<>]$/.test(piece))) {
-            cut()
+            cut(char)
         } else {
             piece += char
         }
     }
-    if (open.length > 0) return undefined
+    if (open.length > 0) return lines ? completeLines(pieces, ends, depths) : undefined
+    ends.push("")
+    depths.push(deep)
     pieces.push(piece)
     return pieces
+}
+
+/** The words before a command that start or go on with a compound one: `then rm`, `{ HOME=/tmp/x`. */
+const LEADING = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{", "time"])
+
+/**
+ * The pieces of the lines bash runs before it reaches one it cannot read, as it runs each complete line
+ * before it reads the next: `'rm' -rf /` on the line before `echo it's` runs. A line is complete at a newline
+ * outside any quote, bracket, backtick and compound command (`if … fi`, `{ … }`), and not after a `|`, `&&`
+ * or `||` that waits for its other side.
+ */
+function completeLines(pieces: string[], ends: string[], depths: number[]): string[] {
+    let safe = 0
+    let compound = 0
+    let waiting = false
+    for (const [i, piece] of pieces.entries()) {
+        const words = (piece.match(RAW_WORD) ?? []).map((word) => word.replace(/^\(+/, ""))
+        for (let at = 0; at < words.length; at += 1) {
+            const word = words[at] ?? ""
+            if (/^(?:if|while|until|for|case|select|\{)$/.test(word)) compound += 1
+            else if (/^(?:fi|done|esac|\})$/.test(word)) compound -= 1
+            else if (word === "function") at += 1
+            else if (word !== "" && !LEADING.has(word)) break
+        }
+        const blank = piece.trim() === ""
+        const end = ends[i]
+        if (end === "|") waiting = true
+        else if (end === "&") waiting = blank && ends[i - 1] === "&"
+        else if (!blank || end === ";") waiting = false
+        if (end === "\n" && !waiting && compound <= 0 && depths[i] === 0) safe = i + 1
+    }
+    ends.length = safe
+    depths.length = safe
+    return pieces.slice(0, safe)
 }
 
 function readWords(given: readonly string[], found: Set<string>): void {
@@ -986,6 +1065,498 @@ function readWords(given: readonly string[], found: Set<string>): void {
             if (inner.length > 1 || inner[0] !== words[at]) words.splice(at, 1, ...inner)
         }
     }
+}
+
+// ─── the floor, as each part of a command runs ──────────────────────────────────────────
+
+/** A word as the shell splits it, its quotes kept: `shellWords` without the unquoting. */
+const RAW_WORD = /(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\])+/g
+
+/** A redirect, its target attached or the next word: `2>/dev/null`, `>`, `<<<'x'`, `&>log`. */
+const REDIRECT = /^(?:\d+|&)?(?:<<<|<<-?|<>|[<>]&|>>|>\||[<>])/
+
+/** A heredoc's delimiter, from just past its `<<`. A backslash-newline in it is taken out, as bash does. */
+const DELIMITER = /[ \t]*((?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\;|&<>()])+)/sy
+
+/** How deep the floor reads a command held in another: `sh -c "eval '…'"` is three. */
+const MAX_DEPTH = 10
+
+/** A word that assigns rather than runs: `A=1`, `A+=1`, `a[0]=1`. */
+const ASSIGNMENT = /^\w+(?:\[[^\]]*\])?\+?=/
+
+/** An assignment to `HOME`, after which `~` and `$HOME` may name a scratch folder. */
+const HOME_ASSIGNMENT = /^HOME\+?=/
+
+/** The builtins whose `HOME=` argument sets it for the commands after them. */
+const SETS_HOME = new Set(["export", "declare", "typeset", "local", "readonly"])
+
+/** Where `#` and `<<` are text rather than a comment and a heredoc: arithmetic, `${…}`, `$[…]`. */
+const INERT = new Set(["((", "$((", "${", "$[", "(I"])
+
+/**
+ * The floor's one question about a command, asked of every command in it as it runs: with its quotes,
+ * folder, assignments, redirects and launchers (`STARTERS`) taken off, and inside `sh -c`, `eval`, `env -S`,
+ * `find -exec`, and a shell's input when that is plain text. So `'rm' -rf /`, `sudo sh -c 'rm -rf ~'`,
+ * `ls && rm -rf "$HOME"` and `echo 'rm -rf /' | sh` are floored. Only the program that runs is read, never an
+ * argument that merely holds its name: `echo "rm -rf /"` runs `echo`.
+ *
+ * Nobody can lower a floor refusal, so this reads the shell more strictly than a deny rule does: quotes
+ * must pair (`commandsIn`, never the naive split, which cuts a commit message at its newlines), a comment
+ * is not read, and a heredoc's body is data unless a shell reads it. Of a command it cannot read, only the
+ * lines bash runs before the one that breaks are read (`completeLines`); the rest is left to the raw check.
+ */
+function floorOf(command: string, depth = 0, home = true): string | undefined {
+    if (depth > MAX_DEPTH) return undefined
+    const ends: string[] = []
+    const depths: number[] = []
+    const text = floorText(command.replace(/\$\{?IFS\}?/g, " "))
+    let pieces = commandsIn(text, ends, depths)
+    if (pieces === undefined) {
+        ends.length = 0
+        depths.length = 0
+        pieces = commandsIn(beforeMisreadable(text), ends, depths, true) ?? []
+    }
+    // Whether `~` is the real home, at each depth of `(…)`, `$(…)` and backticks: what one sets ends with it.
+    const homes = [home]
+    // Assignments cut at a `$(…)` or backtick in a value, which are the start of the command after it at the
+    // same depth: `HOME=$(mktemp -d) rm -rf ~` is one command, and its `rm` gets the real home.
+    const starts: (string | undefined)[] = []
+    // A lone `|` or `&`, not half of `||` or `&&`, which `commandsIn` cuts twice with an empty piece between.
+    const lone = (at: number, by: string) =>
+        ends[at] === by &&
+        !(pieces[at + 1] === "" && ends[at + 1] === by) &&
+        !(pieces[at] === "" && ends[at - 1] === by)
+    for (const [i, cut] of pieces.entries()) {
+        const level = depths[i] ?? 0
+        homes.length = Math.min(homes.length, level + 1)
+        starts.length = Math.min(starts.length, level + 1)
+        while (homes.length <= level) homes.push(homes.at(-1) ?? home)
+        const real = homes[level] ?? home
+        const piece = starts[level] === undefined ? cut : `${starts[level]}x${cut}`
+        starts[level] = undefined
+        const words = piece.match(RAW_WORD) ?? []
+        if (ends[i] === "(" && /\S$/.test(piece) && words.every((word) => ASSIGNMENT.test(word))) {
+            starts[level] = piece
+            continue
+        }
+        // `a | sh`. In `a || sh` the piece before `sh` is the empty one `commandsIn` cuts between the two.
+        const piped = ends[i - 1] === "|" ? printed(pieces[i - 1] ?? "") : undefined
+        const found = floorOfWords(piece, depth, real, piped)
+        if (found !== undefined) return found
+        // A pipeline's stages and `&` run in a subshell, so `HOME=/tmp/x | true` sets nothing after it.
+        const apart =
+            lone(i, "|") || lone(i - 1, "|") || (lone(i, "&") && !pieces[i + 1]?.startsWith(">"))
+        // Only from the command that sets it: in `echo "HOME=$HOME"; rm -rf ~` nothing does.
+        if (real && !apart && setsHome(words)) homes[level] = false
+    }
+    return undefined
+}
+
+/**
+ * `text` up to the first construct `commandsIn` can misread the quotes of (`$'a\'b'`, `$((cd x) | y)`). Past
+ * one, a quote it believes open may be closed, and a line inside a string would read as one bash runs.
+ */
+function beforeMisreadable(text: string): string {
+    const at = text.search(/\$'|\$\(\(/)
+    return at === -1 ? text : text.slice(0, at)
+}
+
+/** Whether a command, as raw words, sets `HOME` for the commands after it: `HOME=/tmp/x`, `export HOME=/tmp/x`. */
+function setsHome(words: readonly string[]): boolean {
+    const raw: string[] = []
+    for (let at = 0; at < words.length; at += 1) {
+        const word = (words[at] ?? "").replace(/^\(+/, "")
+        // `HOME=/tmp/x 2>/dev/null` and `HOME=/tmp/x > log` set it all the same.
+        const redirect = REDIRECT.exec(word)
+        if (redirect === null) raw.push(word)
+        else if (redirect[0].length === word.length) at += 1
+    }
+    let from = 0
+    while (from < raw.length && (raw[from] === "" || LEADING.has(raw[from] ?? ""))) from += 1
+    const at = raw.findIndex((word, i) => i >= from && word !== "" && !ASSIGNMENT.test(word))
+    if (at === -1) return raw.some((word) => HOME_ASSIGNMENT.test(word))
+    if (!SETS_HOME.has(raw[at] ?? "")) return false
+    return raw.slice(at + 1).some((word) => HOME_ASSIGNMENT.test(unquote(word)))
+}
+
+/** Whether a line ends in a backslash that is not itself escaped, which joins it to the next. */
+function continues(line: string): boolean {
+    let slashes = 0
+    while (line.charAt(line.length - 1 - slashes) === "\\") slashes += 1
+    return slashes % 2 === 1
+}
+
+/**
+ * `command` with its comments cut, its backslash-newlines joined where bash joins them, and each heredoc
+ * turned into the here-string it amounts to, so that `commandsIn` cuts nothing a comment holds and the body
+ * stays one word. A body starts at the end of the line its `<<` is on, as bash reads it: past a newline in
+ * quotes or a joined one, and at the end of a comment. A quoted delimiter (`<<'EOF'`, `<<\EOF`) makes the
+ * body data, read line by line as written; an unquoted one runs the `$(…)` and backticks in it, as a
+ * double-quoted word does, and joins its lines. A `body` above 0 reads such a body: as inside double
+ * quotes, but a `"` is a character of it. One nested deeper than `MAX_DEPTH` is data, which keeps a heredoc
+ * in a `$(…)` in a heredoc linear.
+ */
+function floorText(command: string, body = 0): string {
+    // The text so far, with a slot for each heredoc filled once its body has been read.
+    const done: string[] = []
+    let out = ""
+    // The heredocs on the line being read.
+    const docs: { slot: number; end: string; quoted: boolean; dash: boolean }[] = []
+    const open: string[] = body > 0 ? ['"H'] : []
+    // The character a backslash took, which never starts a comment: `a\ #b` is one word.
+    let escaped = -1
+    // The `)` of a `$(…)`, `<(…)` or `$((…))`, or a closing backtick: a `#` after one is in the word.
+    let glued = -1
+    // The last newline of a run of joined backslash-newlines, and the character before the run.
+    let joined = -2
+    let before = -1
+    // The bodies of this line's heredocs, one after another from `from`. Where the next line starts.
+    const bodies = (from: number): number => {
+        let start = from
+        for (const doc of docs.splice(0)) {
+            let line = start
+            let stop = command.length
+            let after = command.length
+            while (line < command.length) {
+                let end = line
+                let text = ""
+                for (;;) {
+                    const newline = command.indexOf("\n", end)
+                    const last = newline === -1 ? command.length : newline
+                    const part = command.slice(end, last)
+                    end = last
+                    if (doc.quoted || newline === -1 || !continues(part)) {
+                        text += part
+                        break
+                    }
+                    text += part.slice(0, -1)
+                    end = newline + 1
+                }
+                if ((doc.dash ? text.replace(/^\t+/, "") : text) === doc.end) {
+                    stop = line
+                    after = Math.min(end + 1, command.length)
+                    break
+                }
+                line = end + 1
+            }
+            const lines = command.slice(start, stop)
+            done[doc.slot] =
+                doc.quoted || body >= MAX_DEPTH
+                    ? `<<<'${lines.replaceAll("'", "'\\''")}'`
+                    : `<<<"${floorText(lines, body + 1)}"`
+            start = after
+        }
+        return start
+    }
+    // The character before `at` and where the next one is, past any backslash-newlines bash takes out
+    // first: `$\<newline>(` is `$(`, and `<\<newline>(` is `<(`.
+    const back = (at: number): number => (joined === at - 1 ? before : at - 1)
+    const skip = (from: number): number => {
+        let at = from
+        while (command.charAt(at) === "\\" && command.charAt(at + 1) === "\n") at += 2
+        return at
+    }
+    // Whether a `#` here starts a comment: after a separator or a space, as bash reads the line.
+    const comment = (at: number): boolean => {
+        const prev = back(at)
+        if (prev < 0) return true
+        return prev !== escaped && prev !== glued && /[\s;|&()<>`]/.test(command.charAt(prev))
+    }
+    for (let at = 0; at < command.length; at += 1) {
+        const char = command.charAt(at)
+        const next = command.charAt(at + 1)
+        const inside = open.at(-1)
+        const inert = INERT.has(inside ?? "")
+        if (inside === "'") {
+            if (char === "'") open.pop()
+        } else if (char === "\\" && next === "\n") {
+            if (joined !== at - 1) before = at - 1
+            joined = at + 1
+            at += 1
+            continue
+        } else if (char === "\\") {
+            // In a heredoc's body a backslash before anything else is a character of it.
+            if (inside === '"H' && !/[$`\\]/.test(next)) {
+                out += "\\\\"
+                continue
+            }
+            out += char + next
+            escaped = at + 1
+            at += 1
+            continue
+        } else if (char === "`") {
+            if (inside === "`") {
+                open.pop()
+                glued = at
+            } else open.push("`")
+        } else if (char === "$" && command.charAt(skip(at + 1)) === "(") {
+            const first = skip(at + 1)
+            const second = skip(first + 1)
+            const sum = command.charAt(second) === "("
+            open.push(sum ? "$((" : "$(")
+            out += sum ? "$((" : "$("
+            at = sum ? second : first
+            continue
+        } else if (inside === '"H') {
+            if (char === '"') {
+                out += '\\"'
+                continue
+            }
+        } else if (inside === '"') {
+            if (char === '"') open.pop()
+        } else if (char === "'" || char === '"') {
+            open.push(char)
+        } else if (char === "$" && /[{[]/.test(command.charAt(skip(at + 1)))) {
+            at = skip(at + 1)
+            open.push(char + command.charAt(at))
+            out += char + command.charAt(at)
+            continue
+        } else if ((char === "}" && inside === "${") || (char === "]" && inside === "$[")) {
+            open.pop()
+        } else if (char === "[" && inside === "$[") {
+            open.push("$[")
+        } else if (char === "(") {
+            // `((…))` is arithmetic, `<(…)` runs like `$(…)`, and a `(` inside arithmetic only groups.
+            const process = /[<>]/.test(command.charAt(back(at)))
+            if (command.charAt(skip(at + 1)) === "(") {
+                open.push("((")
+                out += "(("
+                at = skip(at + 1)
+                continue
+            }
+            open.push(inert ? "(I" : process ? "$(" : "(")
+        } else if (char === ")") {
+            if ((inside === "((" || inside === "$((") && command.charAt(skip(at + 1)) === ")") {
+                open.pop()
+                at = skip(at + 1)
+                if (inside === "$((") glued = at
+                out += "))"
+                continue
+            }
+            if (inside === "(" || inside === "$(" || inside === "(I") open.pop()
+            if (inside === "$(") glued = at
+        } else if (char === "#" && !inert && comment(at)) {
+            // To the end of the line, or of the backtick it is inside.
+            const line = command.indexOf("\n", at)
+            const end = line === -1 ? command.length : line
+            const tick = inside === "`" ? command.slice(at, end).indexOf("`") : -1
+            at = (tick === -1 ? end : at + tick) - 1
+            continue
+        } else if (char === "<" && command.charAt(skip(at + 1)) === "<" && !inert) {
+            const third = skip(skip(at + 1) + 1)
+            if (command.charAt(third) === "<") {
+                out += "<<<"
+                at = third
+                continue
+            }
+            const dash = command.charAt(third) === "-"
+            DELIMITER.lastIndex = dash ? third + 1 : third
+            const found = DELIMITER.exec(command)?.[1]
+            if (found === undefined) {
+                out += "<<"
+                at += 1
+                continue
+            }
+            const word = found.replace(
+                /('[^']*')|(\\[^\n])|\\\n/g,
+                (_, single?: string, pair?: string) => single ?? pair ?? "",
+            )
+            done.push(out, "")
+            out = ""
+            docs.push({
+                slot: done.length - 1,
+                end: unquote(word),
+                quoted: /['"\\]/.test(word),
+                dash,
+            })
+            at = DELIMITER.lastIndex - 1
+            continue
+        } else if (char === "\n" && docs.length > 0 && !inert) {
+            out += char
+            at = bodies(at + 1) - 1
+            continue
+        }
+        out += char
+    }
+    // A heredoc with no line after it has an empty body.
+    for (const doc of docs) done[doc.slot] = "<<<''"
+    return done.join("") + out
+}
+
+/** A raw word with its quotes taken off, as `shellWords` does, its variables kept: `"$HOME"` is `$HOME`. */
+function unquote(word: string): string {
+    return word.replace(
+        /'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/gs,
+        (_, single?: string, double?: string, escaped?: string) =>
+            single ??
+            double?.replace(/\\([$`"\\])|\\\n/g, (_m, kept?: string) => kept ?? "") ??
+            escaped ??
+            "",
+    )
+}
+
+/** What `echo` or `printf` writes, when it writes plain text to the pipe. */
+function printed(piece: string): string | undefined {
+    const raw = piece.replace(/\$(?=['"])/g, "").match(RAW_WORD) ?? []
+    if (raw.some((word) => REDIRECT.test(word))) return undefined
+    const [program = "", ...words] = raw.map(unquote)
+    const name = programName(program)
+    if (name === "echo") {
+        let from = 0
+        while (/^-[neE]+$/.test(words[from] ?? "")) from += 1
+        return words.slice(from).join(" ").replace(/\\n/g, "\n")
+    }
+    if (name !== "printf") return undefined
+    const [format = "", ...args] = words[0] === "--" ? words.slice(1) : words
+    if (args.length === 0) return format.includes("%") ? undefined : format.replace(/\\n/g, "\n")
+    return /^%s(?:\\n)?$/.test(format) ? args.join("\n") : undefined
+}
+
+/**
+ * One command, cut by `commandsIn`: what it runs once its launchers are off, if that is floor material.
+ * `piped` is what a pipe hands it, when that is known.
+ */
+function floorOfWords(
+    text: string,
+    depth: number,
+    home: boolean,
+    piped?: string,
+): string | undefined {
+    if (depth > MAX_DEPTH) return undefined
+    const all = text.replace(/\$(?=['"])/g, "").match(RAW_WORD) ?? []
+    // Redirects are taken out wherever they stand. A here-string is what a shell reading its input runs.
+    const raw: string[] = []
+    let input = piped
+    for (let i = 0; i < all.length; i += 1) {
+        const word = all[i] ?? ""
+        const redirect = REDIRECT.exec(word)?.[0]
+        if (redirect === undefined) raw.push(word)
+        else {
+            const target = word.length > redirect.length ? word.slice(redirect.length) : all[++i]
+            if (redirect.endsWith("<<<")) input = unquote(target ?? "")
+        }
+    }
+    const words = raw.map(unquote)
+    // The last word its quotes change: `eval` reads the words after it again only up to here.
+    const quoted = words.findLastIndex((word, i) => word !== raw[i])
+    // The home of what this command starts: `HOME=$(mktemp -d) sh -c 'rm -rf "$HOME"'`. Its own words are
+    // read before the assignment applies, so `HOME=/tmp/x rm -rf ~` is still the real home.
+    let inner = home
+    let at = 0
+    while (at < words.length) {
+        const word = unquote((raw[at] ?? "").replace(/^\(+/, ""))
+        if (word === "" || ASSIGNMENT.test(word)) {
+            if (HOME_ASSIGNMENT.test(word)) inner = false
+            at += 1
+            continue
+        }
+        const name = programName(word)
+        if (/^mkfs(?:\.\w+)?$/.test(name)) return "a filesystem format"
+        if (name === "dd") {
+            const device = words.slice(at + 1).some((arg) => {
+                const path = /^of=(.+)$/is.exec(arg)?.[1]
+                if (path === undefined) return false
+                const plain = posix.normalize(path)
+                return plain.startsWith("/dev/") && !HARMLESS_PATH.test(plain)
+            })
+            return device ? "a raw write to a block device" : undefined
+        }
+        if (name === "rm") return deleteFloor(raw.slice(at + 1), words.slice(at + 1), home)
+        if (name === "find" || name === "fd") {
+            // What it runs on each file: `find . -exec rm -rf ~ \;`.
+            for (let i = at + 1; i < words.length; i += 1) {
+                if (!RUN_ON_EACH.test(words[i] ?? "")) continue
+                let end = i + 1
+                while (end < words.length && !/^[;+]$/.test(words[end] ?? "")) end += 1
+                const found = floorOfWords(raw.slice(i + 1, end).join(" "), depth + 1, inner)
+                if (found !== undefined) return found
+                i = end
+            }
+            return undefined
+        }
+
+        const launcher = Object.hasOwn(STARTERS, name) ? STARTERS[name] : undefined
+        if (launcher === undefined) return undefined
+        const from = at + 1
+        at = pastOptions(name, launcher, words, from)
+        const options = words.slice(from, at)
+        // `env HOME=/tmp/x sh -c …`.
+        if (options.some((option) => HOME_ASSIGNMENT.test(option))) inner = false
+        if (name === "command" && options.some((option) => /^-p*[vV]/.test(option)))
+            return undefined
+        if (launcher === SHELL) {
+            // `-n` reads without running.
+            if (options.some((option) => /^-[a-zA-Z]*n/.test(option))) return undefined
+            // With `-c`, the one word after the options is the command. Without it a shell runs the file it
+            // names, or with none named (or `-s`), what it reads: a here-string, a heredoc, a pipe from `echo`.
+            if (options.some((option) => /^-[a-zA-Z]*c/.test(option)))
+                return floorOf(words[at] ?? "", depth + 1, inner)
+            const reads =
+                at >= words.length || options.some((option) => /^-[a-zA-Z]*s/.test(option))
+            return reads && input !== undefined ? floorOf(input, depth + 1, inner) : undefined
+        }
+        at += launcher.operands ?? 0
+        if (name === "env" && SPLIT_STRING.test(words[at] ?? "")) {
+            // `env -S` splits its string into words and puts the words after it at the end.
+            const attached = (words[at] ?? "").replace(SPLIT_STRING, "")
+            const split = attached === "" ? at + 1 : at
+            const string = attached === "" ? (words[split] ?? "") : attached
+            if (/\s/.test(string)) {
+                return floorOf([string, ...raw.slice(split + 1)].join(" "), depth + 1, inner)
+            }
+            // One word: read on from it, which keeps a chain of them linear.
+            raw[split] = attached === "" ? (raw[split] ?? "") : attached
+            words[split] = string
+            at = split
+            continue
+        }
+        // `eval` reads its words again. Where that changes nothing, as in `eval sudo eval … rm`, they are
+        // read on from here, which keeps a chain of them linear; each time it does, a layer of quotes is gone.
+        if (name === "eval" && quoted >= at) {
+            return floorOf(words.slice(at).join(" "), depth + 1, inner)
+        }
+    }
+    return undefined
+}
+
+/**
+ * `rm`'s arguments, as written and unquoted: floor material when it disables the root guard, or deletes
+ * recursively and by force a root or home it names. Its options may stand apart: `rm -r -f /`.
+ */
+function deleteFloor(
+    raw: readonly string[],
+    words: readonly string[],
+    home: boolean,
+): string | undefined {
+    const ended = words.indexOf("--")
+    const options = words
+        .slice(0, ended === -1 ? words.length : ended)
+        .filter((word) => /^-./.test(word))
+    if (options.includes("--no-preserve-root")) return "a delete that disables the root guard"
+    const has = (short: RegExp, long: string) =>
+        options.some((option) =>
+            option.startsWith("--") ? long.startsWith(option) : short.test(option),
+        )
+    if (!has(/^-[a-z]*r/i, "--recursive") || !has(/^-[a-z]*f/i, "--force")) return undefined
+    const aimed = raw.some((word, i) => rootOrHome(word, words[i] ?? "", home))
+    return aimed ? "a recursive forced delete" : undefined
+}
+
+/** `/*` and `/**` as written, slashes quoted or not, stars bare: `""/*`, `'/'*`. Not `/"*"`, a file named `*`. */
+const ROOT_GLOB = /^(?:\/|'\/*'|"\/*"|\\\/)+\*+$/
+
+/**
+ * Whether a word of `rm` names `/` or the home directory once the shell has read it. `/` means it however
+ * quoted. `~` and a `*` only unquoted: `rm -rf '~'` is how a folder made by mistake and named `~` is removed.
+ * An empty quoted string adds nothing (`""/*` is `/*`, `~/""` is `~/`), except in front of a `~`, which it
+ * makes plain text. Once the command sets `HOME`, only `/` is read: the home it names may be a scratch folder.
+ */
+function rootOrHome(raw: string, word: string, home: boolean): boolean {
+    // `/*` however its slashes are quoted, so long as the stars are not: `"/"*` is every top-level folder.
+    if (/^\/+$/.test(word) || (word.startsWith("/") && ROOT_GLOB.test(raw))) return true
+    if (!home) return false
+    const named = raw.replace(/(?<!^)(?:''|"")/g, "").replace(/^"(\$(?:HOME|\{HOME\})\/*)"/, "$1")
+    return /^(?:~|\$HOME|\$\{HOME\})(?:\/+\**)?$/.test(named)
 }
 
 /** Where a relative path of the file tools starts, inside the agent's directory. */
@@ -1063,9 +1634,12 @@ function denied(
 export function decidePolicy(config: PolicyConfig, query: PolicyQuery): PolicyDecision {
     const parsed = parsePolicy(config)
     const command = query.match
+    const whole = query.path !== undefined || query.text === true
 
     if (command !== undefined) {
-        const floor = hardlineFailure(command)
+        // A path or a URL is never run, so only a command is read as one.
+        const readable = !whole && command.length <= MAX_MATCHABLE
+        const floor = hardlineFailure(command) ?? (readable ? floorOf(command) : undefined)
         if (floor !== undefined) {
             return {
                 effect: "deny",
@@ -1082,7 +1656,6 @@ export function decidePolicy(config: PolicyConfig, query: PolicyQuery): PolicyDe
 
     const fragments = command === undefined ? [] : subcommands(command)
 
-    const whole = query.path !== undefined || query.text === true
     const readings =
         command === undefined || whole || parsed.deny.length === 0 ? [] : denyReadings(command)
 
