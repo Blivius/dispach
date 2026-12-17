@@ -50,7 +50,7 @@ const MAX_GREP_FILE_BYTES = 1_000_000
 
 export interface SearchOptions {
     readonly sessions: ShellSessions
-    /** Where a relative `path` resolves. Searching is not confined to it — reading never is. */
+    /** Where a relative `path` resolves, and with `confineReads` where a search may go. */
     readonly roots: Roots
 }
 

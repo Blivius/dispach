@@ -801,6 +801,37 @@ test("a link does not carry a write onto a protected file inside the roots", asy
     }
 })
 
+test("file_edit and a linked folder are held to the same checks as a linked file", async () => {
+    const { dir, ws, out } = linked()
+    writeFileSync(join(out, "old.txt"), "before")
+    writeFileSync(join(dir, ".env"), "KEY=1")
+    symlinkSync(out, join(ws, "d"))
+    symlinkSync(dir, join(ws, "up"))
+    const context = toolContext({ dir })
+
+    // Out of the root through a folder.
+    const { edit } = tools(dir)
+    await expect(
+        edit({ path: "d/old.txt", find: "before", replace: "x" }, context),
+    ).rejects.toThrow(/leads to .*outside the directories/)
+    // Onto a protected file through a folder. The whole agent directory is a root, so only the
+    // protected list stands in the way. `.env` and `agent.yaml` are refused by name wherever they
+    // are; `.state/` only at the top of the agent directory, so only the real path catches that one.
+    const open = tools(dir, [dir])
+    for (const path of ["up/.env", "up/agent.yaml", "up/.state/new.json"]) {
+        await expect(open.write({ path, content: "x" }, context)).rejects.toThrow(
+            /cannot be written/,
+        )
+    }
+    await expect(open.edit({ path: "up/.env", find: "1", replace: "2" }, context)).rejects.toThrow(
+        /cannot be written/,
+    )
+    expect(readFileSync(join(out, "old.txt"), "utf8")).toBe("before")
+    expect(readFileSync(join(dir, ".env"), "utf8")).toBe("KEY=1")
+    expect(existsSync(join(dir, "agent.yaml"))).toBe(false)
+    expect(existsSync(join(dir, ".state"))).toBe(false)
+})
+
 test("a root that is itself behind a link still works, and so does a link that stays inside", async () => {
     const { base, dir, ws } = linked()
     renameSync(ws, join(base, "volume"))
