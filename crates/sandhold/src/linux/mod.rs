@@ -83,6 +83,7 @@ pub fn confine_and_exec(rules: &Rules, call: &Invocation) -> Result<ExitCode, St
     };
 
     let ruleset = landlock::Ruleset::build(abi, &compiled, &tcp)?;
+    ruleset.reachable(&compiled, rules.write.iter().chain(&rules.read))?;
     if call.print_profile {
         print_plan(
             abi,

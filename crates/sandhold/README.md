@@ -32,7 +32,7 @@ rather than runs unconfined.
 
 - **125**, with a `sandhold:` line on stderr: it could not confine (bad arguments, an unreadable or
   invalid settings file, a profile Seatbelt rejects, a Linux kernel without what the settings
-  need). Nothing ran.
+  need, a root Landlock cannot reach). Nothing ran.
 - **126 / 127**: the sandbox was on but the command could not be started, or was not found.
 - **137**, with a line naming the limit (`sandhold: the command passed its memory limit of 512 MB
   (it held 530 MB), and it was stopped`): a limit stopped it (below).
@@ -189,6 +189,11 @@ written as denies, so on Linux they are compiled to allows.
   regions too; one that begins at `/` is refused rather than searched for over the whole disk.
 - **A write root** is granted whole, so git, editors and package managers work in it. A write root
   that does not exist gets no rule and cannot be created; `--print-profile` lists it as missing.
+- **A root Landlock cannot reach** is refused with exit 125 before the command starts. A folder
+  bind-mounted from the host on Docker Desktop (macOS, Windows) is a `fakeowner` filesystem, which
+  checks every access again on a host-side path no rule can name, so Landlock refuses it whatever
+  the settings grant. sandhold opens each write and read root under the ruleset first and names the
+  one it cannot open. Put that folder on a named Docker volume, or leave it out of the sandbox.
 - **Inside a write root**, the always-denied files and any `denyRead` or `denyWrite` there need the
   **mount layer**. Where an unprivileged process may make a user and mount namespace (Debian,
   Fedora, Arch, Podman), the command gets one, in which:

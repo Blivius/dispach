@@ -1353,6 +1353,45 @@ fn a_deny_glob_linux_cannot_hold_is_refused() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Runs where `SANDHOLD_FAKEOWNER` names a writable folder bind-mounted from the host on Docker
+/// Desktop (`-v "$PWD/work:/host"`, filesystem type fakeowner); skipped otherwise. Landlock
+/// refuses every access there whatever rule is on it, so a write root or read root on it is
+/// refused before the command starts, never left to fail with a bare Permission denied.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_root_landlock_cannot_reach_is_refused_aloud() {
+    let Some(dir) = std::env::var_os("SANDHOLD_FAKEOWNER") else {
+        return;
+    };
+    let dir = PathBuf::from(dir).canonicalize().unwrap();
+    let marker = dir.join(format!("ran{}", std::process::id()));
+    let settings =
+        std::env::temp_dir().join(format!("sandhold-fakeowner-{}.json", std::process::id()));
+    for root in [
+        serde_json::json!({ "write": [dir] }),
+        serde_json::json!({ "read": [dir] }),
+    ] {
+        std::fs::write(&settings, root.to_string()).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_sandhold"))
+            .arg("--settings")
+            .arg(&settings)
+            .args(["--", "sh", "-c", r#"ls "$0" && touch "$1""#])
+            .arg(&dir)
+            .arg(&marker)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(125), "{root}: {stderr}");
+        assert!(
+            stderr.starts_with(&format!("sandhold: {} cannot be reached", dir.display())),
+            "{root}: {stderr}"
+        );
+        assert!(stderr.contains("named Docker volume"), "{stderr}");
+        assert!(!marker.exists(), "the command ran");
+    }
+    let _ = std::fs::remove_file(settings);
+}
+
 /// While sandhold lives the kernel allows one notifier per filter chain, and sandhold's is it.
 /// Once sandhold is SIGKILLed that one is gone, and a process that left the group would install
 /// its own and let connections to any address on the old proxy port through: the filter refuses.

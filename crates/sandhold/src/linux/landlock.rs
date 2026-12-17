@@ -380,6 +380,82 @@ impl Ruleset {
     pub fn raw(&self) -> i32 {
         self.fd.as_raw_fd()
     }
+
+    /// Refuses a root that `rules` grant and the kernel still will not open under the ruleset.
+    /// A stacking filesystem that checks every access again on a lower path of its own, as Docker
+    /// Desktop's mounts from the host (`fakeowner`) do, is one Landlock refuses whatever rule is
+    /// on it, and the command would fail there with only `Permission denied` to go on.
+    pub fn reachable<'a>(
+        &self,
+        rules: &[Rule],
+        roots: impl Iterator<Item = &'a PathBuf>,
+    ) -> Result<(), String> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let open = |path: &Path, flags| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(flags)
+                .open(path)
+        };
+        let mut probes = Vec::new();
+        for root in roots {
+            let Ok(meta) = std::fs::metadata(root) else {
+                continue;
+            };
+            let (flags, right) = if meta.is_dir() {
+                (libc::O_DIRECTORY, READ_DIR)
+            } else if meta.is_file() {
+                (libc::O_NONBLOCK | libc::O_NOCTTY, READ_FILE)
+            } else {
+                continue;
+            };
+            // Only what a rule really grants: a read root with a deny below it is unlistable on
+            // purpose, and one the user's own permissions refuse says nothing about Landlock.
+            let granted = rules.iter().any(|r| {
+                r.rights & right != 0
+                    && root.starts_with(&r.path)
+                    && !self.skipped.contains(&r.path)
+            });
+            if granted && open(root, flags).is_ok() {
+                probes.push((root, flags));
+            }
+        }
+        if probes.is_empty() {
+            return Ok(());
+        }
+        let ruleset = self.raw();
+        // Landlock confines the thread that asks and nothing else, so a thread of its own tries
+        // the opens and sandhold is left as it was. A thread that cannot start (no processes left)
+        // skips the probe: the command's own fork then fails there, aloud.
+        let refused = std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .spawn_scoped(s, || {
+                    restrict(ruleset).ok()?;
+                    probes
+                        .iter()
+                        .find(|(root, flags)| {
+                            open(root, *flags)
+                                .is_err_and(|e| e.raw_os_error() == Some(libc::EACCES))
+                        })
+                        .map(|(root, _)| *root)
+                })
+                .ok()?
+                .join()
+                .ok()
+                .flatten()
+        });
+        match refused {
+            None => Ok(()),
+            Some(root) => Err(format!(
+                "{} cannot be reached inside the sandbox: its filesystem checks each access again \
+                 on a path of its own that no Landlock rule can name, as Docker Desktop's mounts \
+                 from the host (fakeowner) do, so every command touching it would get Permission \
+                 denied; put it on a named Docker volume instead of a host bind mount, or leave it \
+                 out of confine",
+                root.display()
+            )),
+        }
+    }
 }
 
 /// Whether the place opened as `path`, which the kernel names `at` and which has no links left
