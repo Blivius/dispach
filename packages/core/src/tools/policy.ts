@@ -469,8 +469,8 @@ const HARMLESS_LONG = new Set(["--cookie", "--checkpoint"])
 
 /**
  * Read from each program's own `--help`, and the writes and starts confirmed by running them (Debian 13,
- * 2026-12-16): the commands `init` allows and the readers people add. `ls`, `cat`, `grep`, `wc`, `git status` and the rest have
- * no such option.
+ * 2026-12-16; `man` and `less` under a terminal, 2026-12-17): the commands `init` allows and the readers
+ * people add. `ls`, `cat`, `grep`, `wc`, `git status` and the rest have no such option.
  * ponytail: a list, not a model of every tool. A program it does not name, a variable holding an option,
  * a `git -c` setting, an environment variable that names a program, or an option `xargs` reads from its
  * input still runs under its rule; an OS sandbox (`confine`) is the complete answer.
@@ -542,6 +542,20 @@ const OPTIONS: Readonly<Record<string, Hiding>> = {
         ],
         // `-w` writes a file from inside its format (`%output{x}`), or takes the format from one.
         args: (words) => /%output|(?:^|\s)(?:-\w*w|--wr[\w-]*)[\s=]?@/.test(words.join(" ")),
+    },
+    // `-P` and `-H` start a pager and a browser; a config file can name either with `DEFINE`.
+    man: { short: "CHP", takes: "ELMRSTXemprs", long: ["--config-file", "--html", "--pager"] },
+    // `-o` and `-O` log piped input to a file. A lesskey file's `#env` section can set `LESSOPEN`, a
+    // program less runs on every file it opens.
+    less: {
+        short: "kOo",
+        // A number ends at its last digit and less reads on, so only its string options take the rest
+        // of a word: `-j5kkeys` reads a key file.
+        takes: '"DPpTt',
+        long: ["--lesskey-content", "--lesskey-file", "--lesskey-src", "--log-file"],
+        // A `$` ends a string value, and a quoted space or a comma separates options, so `-p'x$kkeys'`
+        // and `'-N kkeys'` read one too: a quoted or escaped option asks.
+        args: (_words, fragment) => /(?:^|\s)\$?(?:['"][-+]|[-+]\S*[$'",\\])/.test(fragment),
     },
 }
 
@@ -804,12 +818,15 @@ function programHides([first = "", ...words]: readonly string[], fragment: strin
     if (hiding === undefined) return false
 
     const { short, takes = "", long = [], args } = hiding
-    const cluster = short === undefined ? undefined : new RegExp(`^-[^-${takes}]*[${short}]`)
+    const cluster = short === undefined ? undefined : new RegExp(`^-(?!-)[^${takes}]*[${short}]`)
     return (
         words.some((word) => {
             if (!word.startsWith("--")) return cluster?.test(word) === true
-            // curl's `--expand-output` is `--output` with variables filled in.
-            const option = (word.split("=")[0] ?? word).replace(/^--expand-(?=.)/, "--")
+            // curl's `--expand-output` is `--output` with variables filled in. Compared in lower case
+            // because less reads `--LoG` as `--LOG-FILE`; a program that rejects the spelling only asks.
+            const option = (word.split("=")[0] ?? word)
+                .toLowerCase()
+                .replace(/^--expand-(?=.)/, "--")
             return (
                 option !== "--" &&
                 !HARMLESS_LONG.has(option) &&
