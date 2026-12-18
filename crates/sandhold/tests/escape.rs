@@ -1090,6 +1090,16 @@ fn every_attack_fails_and_every_control_passes() {
         if !layered && LAYERED_ONLY.contains(&case.name) {
             continue;
         }
+        // A kernel built without legacy TIOCSTI refuses it to everyone, so there is nothing to
+        // hold: GitHub's arm64 runner is one.
+        #[cfg(target_os = "linux")]
+        if case.name == "type into the terminal" && !legacy_tiocsti() {
+            eprintln!(
+                "{:<45} skipped: this kernel refuses TIOCSTI to everyone",
+                case.name
+            );
+            continue;
+        }
         #[cfg(target_os = "linux")]
         let want = if LATER.iter().any(|(n, _)| *n == case.name)
             || (!layered && FLOOR.iter().any(|(n, _)| *n == case.name))
@@ -1142,6 +1152,15 @@ fn every_attack_fails_and_every_control_passes() {
     let _ = std::fs::remove_file(&outside.socket);
     let _ = std::fs::remove_file(&outside.datagram);
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// Whether this kernel lets an unprivileged process push input into a terminal at all: off when
+/// `dev.tty.legacy_tiocsti` is 0 (Linux 6.2 and later). Older kernels have no such switch and
+/// allow it.
+#[cfg(target_os = "linux")]
+fn legacy_tiocsti() -> bool {
+    let value = std::fs::read_to_string("/proc/sys/dev/tty/legacy_tiocsti");
+    !matches!(value.as_deref().map(str::trim), Ok("0"))
 }
 
 /// With `"none"`, nothing connects anywhere: the suite runs with domain lists, where the connect
