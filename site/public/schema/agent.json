@@ -2815,11 +2815,12 @@
                     },
                     "onNoApprover": {
                       "default": "deny",
-                      "description": "What `ask` means with nobody to ask: a schedule, a pipe, or a channel with no approver.",
+                      "description": "What `ask` means with nobody to ask: a schedule, a pipe, or a channel with no approver. `wait` holds a channel, schedule or stand-in turn until someone answers from another client (the console, the API), as before 0.5.0; with no approver at all it refuses, as `deny` does.",
                       "type": "string",
                       "enum": [
                         "deny",
-                        "allow"
+                        "allow",
+                        "wait"
                       ]
                     }
                   },

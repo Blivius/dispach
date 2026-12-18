@@ -834,7 +834,8 @@ Returns `202` with `{ turnId, sessionKey }` immediately, then streams SSE if `st
 true. **The turn is not bound to this connection.** Disconnecting does not cancel it.
 
 `unattended: true` (optional) says nobody is there to answer an approval, so an `ask`
-in this turn is settled by `tools.policy.onNoApprover` at once (see Approvals).
+in this turn is settled by `tools.policy.onNoApprover` at once (see Approvals). Under
+`onNoApprover: wait` it is ignored.
 
 **`sessionKey` in the body is a request; the one in the `202` is the key the turn runs in.** Under
 `sessions.scope: owner` or `peer` (`23-SPEC-SESSIONS.md`) a person's turn lands in their
@@ -1040,9 +1041,11 @@ POST is a `404`. The agent's own `confirm_without_approver` warning is where tha
 **Some turns are unattended, and never ask** (decision 21.23). A turn from a channel, a schedule or a
 stand-in has nobody at the other end who could answer, so it runs without the approver whatever the
 host attached: an `ask` settles at once through `tools.policy.onNoApprover`, instead of holding the
-turn until `limits.turnTimeoutMs`. A subagent, a delegated task and a handoff inherit their parent's
-answer. A client marks its own turn the same way with `unattended: true` on `POST …/messages`; the
-CLI does for `run --plain` on a pipe.
+turn until `limits.turnTimeoutMs`. A schedule run by hand (`POST …/schedules/:sid/run`) is unattended
+too, so it tests what the timed run will do. A subagent, a delegated task and a handoff inherit their
+parent's answer. A client marks its own turn the same way with `unattended: true` on `POST …/messages`;
+the CLI does for `run --plain` on a pipe. An agent with `tools.policy.onNoApprover: wait` keeps the
+approver on all of these, so the turn waits for an answer from any client (decision 21.63).
 
 ### MCP
 

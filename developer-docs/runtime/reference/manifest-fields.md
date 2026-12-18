@@ -318,7 +318,7 @@ id: milo
 | `tools.policy.mode` | `"ask" \| "allow" \| "deny"` | `"allow"` | What happens to a call no `allow` or `deny` rule mentions. |
 | `tools.policy.allow` | `string[]` | `[]` | Rules permitting a call: a tool name, or `Tool(pattern)` such as `exec(git *)`. A matching rule is also what lets a mutating tool run after untrusted content. |
 | `tools.policy.deny` | `string[]` | `[]` | Rules refusing a call, in the same `Tool(pattern)` form. Checked before `allow`, so a deny has no exceptions. |
-| `tools.policy.onNoApprover` | `"deny" \| "allow"` | `"deny"` | What `ask` means with nobody to ask: a schedule, a pipe, or a channel with no approver. |
+| `tools.policy.onNoApprover` | `"deny" \| "allow" \| "wait"` | `"deny"` | What `ask` means with nobody to ask: a schedule, a pipe, or a channel with no approver. `wait` holds a channel, schedule or stand-in turn until someone answers from another client (the console, the API), as before 0.5.0; with no approver at all it refuses, as `deny` does. |
 | `tools.eventDetail` | `"none" \| "redacted"` | `"none"` | What `tool.call` and `tool.result` events carry: a hash and size only, or also the arguments and the first 2 KB of output with secret-looking values redacted. |
 
 ## phases

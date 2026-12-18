@@ -5945,7 +5945,7 @@
                                         "description": "Attribution for a turn somebody other than the token-holder is sending. Omit for your own."
                                     },
                                     "unattended": {
-                                        "description": "Nobody at this client can answer an approval: a script, a pipe, a bot. The turn runs with no approver, so a call the policy would ask about falls to `tools.policy.onNoApprover` at once instead of waiting for someone in another client. Channel and schedule turns are always unattended.",
+                                        "description": "Nobody at this client can answer an approval: a script, a pipe, a bot. The turn runs with no approver, so a call the policy would ask about falls to `tools.policy.onNoApprover` at once instead of waiting for someone in another client. Channel and schedule turns are always unattended. Under `tools.policy.onNoApprover: wait` the flag is ignored and the turn waits for an answer from another client.",
                                         "type": "boolean"
                                     },
                                     "stream": {
