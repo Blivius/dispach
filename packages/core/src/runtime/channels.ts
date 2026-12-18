@@ -21,11 +21,13 @@ import { randomUUID } from "node:crypto"
 import { resolve } from "node:path"
 import type {
     ChannelBinding,
+    ChannelErrorDetail,
     ChannelHost,
     ChannelInput,
     ChannelStatus,
     ChannelTransport,
     InboundMessage,
+    InboundQuote,
     IssuedChannelInput,
     RawInbound,
     WebhookDelivery,
@@ -41,11 +43,20 @@ import {
     saveInbound,
     sizeLabel,
 } from "../channels/documents.ts"
+import {
+    bareMention,
+    groupTalk,
+    quotedNote,
+    saysStop,
+    senderKey,
+    speakerOf,
+    spoken,
+    wordsOnly,
+} from "../channels/group.ts"
 import { type InboundDecision, Inbox, isAllowed } from "../channels/inbox.ts"
 import { Outbox } from "../channels/outbox.ts"
 import {
     ConfigError,
-    type ErrorDetail,
     fileTooLarge,
     GovernorError,
     imageRefused,
@@ -57,9 +68,10 @@ import type { EnvSource } from "../manifest/env.ts"
 import { imageFromBytes, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "../media/image-input.ts"
 import type { ImageInput } from "../model/provider.ts"
 import { formatSessionKey } from "../store/session-key.ts"
-import type { DeliveryAttachment, OutboxStore } from "../store/store.ts"
+import type { DeliveryAttachment, DeliveryReplyTo, OutboxStore } from "../store/store.ts"
 import type { ChannelClaimData, ChannelClaimOutcome } from "../webhooks/webhooks.ts"
 import type { Agent } from "./agent.ts"
+import { Job, Lane } from "./channel-lane.ts"
 import { type OwnerTarget, type Question, Questions, type Reply } from "./questions.ts"
 
 /**
@@ -89,6 +101,22 @@ const PHOTO_FETCH_MS = 30_000
 const FILE_FETCH_MS = 120_000
 /** Reading a long PDF's text. Past it the file is saved and the turn told it was not read. */
 const FILE_READ_MS = 60_000
+/** How far back a photo or a file somebody sent to the group still belongs to the question after it. */
+const NEARBY_MEDIA_MS = 10 * 60_000
+/** A mention with no words, when its author had just said something: long enough for one more line. */
+const MENTION_AFTER_WORDS_MS = 4_000
+/** A mention with no words and nothing before it: the question is still being typed. */
+const MENTION_BEFORE_WORDS_MS = 30_000
+/** How recent "had just said something" is. */
+const WORDS_BEFORE_MENTION_MS = 2 * 60_000
+/** Group messages remembered when `groupHistory` shows none: enough to join a mention to its question. */
+const MIN_OVERHEARD = 10
+
+const NOT_ANSWERED = "Sorry, I couldn't answer that. Please ask me again in a few minutes."
+const NOT_FINISHED = "Sorry, I couldn't finish that. Please ask me again in a few minutes."
+const DECLINED = "Sorry, I can't help with that one."
+const RAN_LONG =
+    "That took longer than I'm allowed, so I stopped. Could you ask for a smaller part of it?"
 
 export interface ChannelHubOptions {
     readonly bus: EventBus
@@ -130,6 +158,51 @@ interface Bound {
     readonly status: Map<string, ChannelState>
 }
 
+/** A question with no words at all: the group's talk above it is all there is to go on. */
+const NO_WORDS =
+    "(mentioned you and wrote nothing else; if what was said above is what they mean, answer that, and otherwise ask what they need)"
+
+function bindingOf(bound: Bound, transport: ChannelTransport): ChannelBinding | undefined {
+    return bound.bindings.find((binding) => binding.transport.id === transport.id)
+}
+
+/** Something stable to key a one-off line by, so a provider replay cannot send it twice. */
+function idOf(raw: RawInbound): string {
+    return raw.providerMessageId ?? raw.receivedAt
+}
+
+/** In a group, the message an answer is for. One to one there is nothing to tell apart. */
+function answering(raw: RawInbound): { readonly replyTo?: DeliveryReplyTo } {
+    if (raw.group !== true || raw.providerMessageId === undefined) return {}
+    return {
+        replyTo: {
+            providerMessageId: raw.providerMessageId,
+            ...(raw.senderId === undefined ? {} : { senderId: raw.senderId }),
+            text: raw.text.slice(0, 500),
+        },
+    }
+}
+
+function hasMedia(said: Pick<RawInbound, "images" | "files"> | undefined): boolean {
+    return (said?.images?.length ?? 0) > 0 || (said?.files?.length ?? 0) > 0
+}
+
+/** What the same person added while the turn ran, as the turn should read it. */
+function heardSince(job: Job<Bound>): string | undefined {
+    const more = job.unread()
+    if (more.length === 0) return undefined
+    job.reads.push(...more)
+    return `[Sent while you were working on this, by the same person. Nobody has seen an answer yet, so give one that covers all of it; where this changes what was asked before, do it this way.]\n${more
+        .map((raw) => spoken(speakerOf(raw), raw.text))
+        .join("\n")}`
+}
+
+/** What the person is told when a turn failed, after whatever it had managed to say. */
+function failureWords(code: string | undefined, reply: string): string {
+    if (code === "model_refused") return reply.trim() === "" ? DECLINED : ""
+    return reply.trim() === "" ? NOT_ANSWERED : NOT_FINISHED
+}
+
 export class ChannelHub {
     readonly #bus: EventBus
     readonly #outboxStore: OutboxStore
@@ -137,8 +210,8 @@ export class ChannelHub {
     readonly #documentReader: DocumentReader | undefined
     readonly #pollIntervalMs: number | undefined
     readonly #agents = new Map<string, Bound>()
-    /** One promise chain per session key. See the file comment. */
-    readonly #queues = new Map<string, Promise<void>>()
+    /** One per conversation: its queue, and what was said there. See the file comment. */
+    readonly #lanes = new Map<string, Lane<Bound>>()
     readonly #questions: Questions
     #started = false
     #stopped = false
@@ -401,6 +474,7 @@ export class ChannelHub {
         if (this.#stopped) return
         this.#stopped = true
         this.#questions.shutdown()
+        for (const lane of this.#lanes.values()) lane.close()
         for (const bound of this.#agents.values()) {
             bound.outbox.stop()
             for (const binding of bound.bindings) {
@@ -540,22 +614,69 @@ export class ChannelHub {
                     { agentId },
                 )
             },
-            error: (detail: ErrorDetail) => {
+            error: (detail: ChannelErrorDetail) => {
                 this.#bus.emit(
                     "agent.channel.error",
                     { ...detail, channelId: transport.id },
                     { agentId },
                 )
             },
+            withdraw: (message) => this.#withdraw(agentId, transport, message),
         }
     }
 
-    async #onInbound(agentId: string, transport: ChannelTransport, raw: RawInbound): Promise<void> {
+    #laneOf(key: string, groupHistory = 0): Lane<Bound> {
+        const limit = Math.max(groupHistory, MIN_OVERHEARD)
+        const lane = this.#lanes.get(key) ?? new Lane<Bound>(limit)
+        lane.heard.limit = limit
+        this.#lanes.set(key, lane)
+        return lane
+    }
+
+    /** Forget a conversation nobody is waiting in, so the map does not grow with every chat. */
+    #tidy(lane: Lane<Bound>): void {
+        if (!lane.idle) return
+        for (const [key, known] of this.#lanes) if (known === lane) this.#lanes.delete(key)
+    }
+
+    /**
+     * One message from a transport. Everything up to the queue is synchronous, so two messages are
+     * seen in the order they were sent whatever each of them then waits for.
+     */
+    async #onInbound(
+        agentId: string,
+        transport: ChannelTransport,
+        received: RawInbound,
+    ): Promise<void> {
         const bound = this.#agents.get(agentId)
-        if (bound === undefined) return
+        if (bound === undefined || this.#stopped) return
 
         const inbox = bound.inboxes.get(transport.id)
         if (inbox === undefined) return
+
+        const now = Date.now()
+        const sender = senderKey(received)
+        const binding = bindingOf(bound, transport)
+        const lane = this.#laneOf(
+            `${agentId}␟${inbox.normalise(received).sessionKey}`,
+            binding?.groupHistory,
+        )
+
+        let raw = received
+        if (raw.edited === true && lane.revise(raw)) return
+        if (raw.overheard === true) {
+            // Group talk, unless its author mentioned the agent a moment ago and said nothing else:
+            // then these are the words that mention was about.
+            if (!lane.holds(sender)) {
+                lane.heard.add(raw, now)
+                return
+            }
+            const { overheard: _overheard, ...asked } = raw
+            raw = asked
+        } else if (raw.edited === true) {
+            // The edit is what mentioned the agent, so until now the message was group talk.
+            lane.heard.drop(raw.providerMessageId)
+        }
 
         // Dedupe first and outside the queue: a provider replay must never reach the claim hook, a
         // turn or the queue a second time.
@@ -565,36 +686,219 @@ export class ChannelHub {
             return
         }
 
-        // One chain per session: a second message waits for the first turn rather than racing it
-        // through the same history. The claim runs inside it, so a "Done" and the message after it
-        // reach the hook and the agent in the order they were sent.
-        const key = `${agentId}␟${inbox.normalise(raw).sessionKey}`
-        const previous = this.#queues.get(key) ?? Promise.resolve()
-        const next = previous.catch(() => {}).then(() => this.#admit(bound, transport, inbox, raw))
-        this.#queues.set(key, next)
-        // Cleared only if nothing else has queued behind it, so the map does not grow per session.
-        void next.finally(() => {
-            if (this.#queues.get(key) === next) this.#queues.delete(key)
+        const accepted = inbox.authorise(raw).kind === "accept"
+        if (bareMention(raw)) {
+            const before = lane.heard.lastFrom(sender, now - WORDS_BEFORE_MENTION_MS)
+            if (accepted) this.#acknowledge(bound, transport, raw)
+            lane.hold(
+                sender,
+                raw,
+                before === undefined ? MENTION_BEFORE_WORDS_MS : MENTION_AFTER_WORDS_MS,
+                () => {
+                    const words = lane.heard.lastFrom(sender, now - WORDS_BEFORE_MENTION_MS)
+                    lane.heard.drop(words?.providerMessageId)
+                    const { overheard: _overheard, ...asked } = words ?? raw
+                    // Its id joins the window, so the same words are never asked twice.
+                    if (words !== undefined) inbox.duplicate(asked)
+                    const job = new Job(bound, asked, now)
+                    if (accepted) job.acks.push(raw)
+                    this.#enqueue(transport, inbox, lane, job)
+                },
+            )
+            return
+        }
+
+        const mention = lane.release(sender)
+        // Their own question is running or waiting here: "stop" ends it, and more words join it.
+        // Somebody else's message only ever waits its turn.
+        if (accepted && wordsOnly(raw)) {
+            const ended = saysStop(raw.text) ? lane.stop(sender) : []
+            if (ended.length > 0) {
+                // Said at once and not through the queue, where it would wait behind other people.
+                for (const job of ended) {
+                    for (const ack of job.acks.splice(0)) this.#react(transport, ack, "")
+                }
+                if (mention !== undefined) this.#react(transport, mention, "")
+                await this.#say(bound, transport, raw, "Stopped.", `stopped:${idOf(raw)}`)
+                return
+            }
+            const own = raw.group === true ? lane.openFor(sender) : undefined
+            if (own !== undefined) {
+                if (mention !== undefined) own.acks.push(mention)
+                if (this.#acknowledge(bound, transport, raw)) own.acks.push(raw)
+                if (own.state === "waiting") own.pending.push(raw)
+                else this.#join(bound, transport, inbox, lane, own, raw)
+                return
+            }
+        }
+
+        const job = new Job(bound, raw, now)
+        if (mention !== undefined) job.acks.push(mention)
+        if (accepted && this.#acknowledge(bound, transport, raw)) job.acks.push(raw)
+        await this.#enqueue(transport, inbox, lane, job)
+    }
+
+    /**
+     * One chain per session: a second message waits for the first turn rather than racing it through
+     * the same history. The claim runs inside it, so a "Done" and the message after it reach the hook
+     * and the agent in the order they were sent.
+     */
+    #enqueue(
+        transport: ChannelTransport,
+        inbox: Inbox,
+        lane: Lane<Bound>,
+        job: Job<Bound>,
+    ): Promise<void> {
+        lane.jobs.push(job)
+        return this.#then(lane, async () => {
+            try {
+                await this.#admit(transport, inbox, lane, job)
+            } finally {
+                lane.finish(job)
+                for (const raw of job.acks.splice(0)) this.#react(transport, raw, "")
+                // Said too late for the turn to read: asked again as a turn of its own.
+                const [first, ...rest] = job.unread()
+                if (first !== undefined) {
+                    const next = new Job(job.bound, first, Date.now())
+                    next.pending.push(...rest)
+                    next.cleared = true
+                    void this.#enqueue(transport, inbox, lane, next)
+                }
+                this.#tidy(lane)
+            }
         })
-        await next
+    }
+
+    #then(lane: Lane<Bound>, work: () => Promise<void>): Promise<void> {
+        const next = lane.tail.catch(() => {}).then(work)
+        lane.tail = next
+        return next
     }
 
     /** Claim, then `allowFrom`, then the age, then the turn: the order decision 19.1 sets. */
-    async #admit(bound: Bound, transport: ChannelTransport, inbox: Inbox, raw: RawInbound) {
-        if (await this.#claimed(bound, transport, inbox, raw)) return
+    async #admit(
+        transport: ChannelTransport,
+        inbox: Inbox,
+        lane: Lane<Bound>,
+        job: Job<Bound>,
+    ): Promise<void> {
+        const said: InboundMessage[] = []
+        for (let raw = job.pending.shift(); raw !== undefined; raw = job.pending.shift()) {
+            const message = await this.#passed(transport, inbox, job, raw)
+            if (message !== undefined) said.push(message)
+        }
+        // From here what its author adds joins the running turn instead of the list above.
+        job.state = "running"
+        const left = said.filter((message) => !job.gone(message))
+        if (left.length === 0 || job.ended !== undefined) return
+        await this.#runTurn(transport, lane, job, left)
+    }
+
+    async #passed(
+        transport: ChannelTransport,
+        inbox: Inbox,
+        job: Job<Bound>,
+        raw: RawInbound,
+    ): Promise<InboundMessage | undefined> {
+        const bound = job.bound
+        if (!job.cleared && (await this.#claimed(bound, transport, inbox, raw, job)))
+            return undefined
         const decision = inbox.authorise(raw)
         if (decision.kind !== "accept") {
             this.#reject(bound.agent.id, transport, raw, decision)
             await this.#tellRefused(bound, transport, inbox, raw)
-            return
+            return undefined
         }
-        if (await this.#answered(bound, transport, decision.message)) return
-        const stale = inbox.stale(raw, Date.now())
+        if (await this.#answered(bound, transport, decision.message)) return undefined
+        // By when it arrived, not by now: a question that waited behind a long answer was on time, and
+        // dropping it here told its author nothing and the operator that the channel had been down.
+        const stale = inbox.stale(raw, job.arrivedAt)
         if (stale !== undefined) {
             this.#reject(bound.agent.id, transport, raw, stale)
-            return
+            return undefined
         }
-        await this.#runTurn(bound, transport, decision.message)
+        return decision.message
+    }
+
+    /** More words from the person whose turn is running: past the same claim, then into the turn. */
+    #join(
+        bound: Bound,
+        transport: ChannelTransport,
+        inbox: Inbox,
+        lane: Lane<Bound>,
+        job: Job<Bound>,
+        raw: RawInbound,
+    ): void {
+        lane.joins += 1
+        job.joining = job.joining.then(async () => {
+            try {
+                if (await this.#claimed(bound, transport, inbox, raw, job)) return
+                if (job.state === "running" && job.ended === undefined) {
+                    job.notes.push(raw)
+                    return
+                }
+                // The answer went out while the hook was being asked: a turn of its own, then.
+                const next = new Job(bound, raw, Date.now())
+                next.cleared = true
+                void this.#enqueue(transport, inbox, lane, next)
+            } finally {
+                lane.joins -= 1
+                this.#tidy(lane)
+            }
+        })
+    }
+
+    /** The author deleted a message: nobody is waiting for its answer any more. */
+    #withdraw(
+        agentId: string,
+        transport: ChannelTransport,
+        message: { readonly peerId: string; readonly providerMessageId: string },
+    ): void {
+        const lane = this.#lanes.get(
+            `${agentId}␟${formatSessionKey({ channel: transport.id, peerId: message.peerId })}`,
+        )
+        for (const raw of lane?.withdraw(message.providerMessageId) ?? []) {
+            this.#react(transport, raw, "")
+        }
+    }
+
+    /** The channel's `ackReaction` on a group question. True when one was put there, to take off later. */
+    #acknowledge(bound: Bound, transport: ChannelTransport, raw: RawInbound): boolean {
+        const emoji = bindingOf(bound, transport)?.ackReaction
+        if (emoji === undefined || raw.group !== true || transport.react === undefined) return false
+        return this.#react(transport, raw, emoji)
+    }
+
+    /** Cosmetic, like typing: never awaited, and a failure is not a channel error. */
+    #react(transport: ChannelTransport, raw: RawInbound, emoji: string): boolean {
+        if (raw.providerMessageId === undefined) return false
+        void transport.react?.(raw.peerId, raw.providerMessageId, emoji).catch(() => {})
+        return true
+    }
+
+    /** One line to the chat a message came from, with no turn behind it. */
+    async #say(
+        bound: Bound,
+        transport: ChannelTransport,
+        raw: RawInbound,
+        text: string,
+        key: string,
+    ): Promise<void> {
+        await bound.outbox.enqueue({
+            agentId: bound.agent.id,
+            sessionKey: formatSessionKey({
+                channel: transport.id,
+                peerId: raw.peerId,
+                ...(raw.thread === undefined ? {} : { thread: raw.thread }),
+            }),
+            channelId: transport.id,
+            recipient: raw.peerId,
+            key,
+            ...(raw.thread === undefined ? {} : { thread: raw.thread }),
+            ...answering(raw),
+            text,
+        })
+        await bound.outbox.drain(bound.agent.id)
     }
 
     // ─── Questions to the owner (decision 20.4, docs/28-SPEC-MCP-INBOUND.md) ────────────────
@@ -826,13 +1130,15 @@ export class ChannelHub {
         transport: ChannelTransport,
         inbox: Inbox,
         raw: RawInbound,
+        job: Job<Bound>,
     ): Promise<boolean> {
         const text = raw.text.trim()
+        // Outside a group the hook reads words, so a voice note or a file has nothing for it. In a group
+        // it is also how the embedder decides who may ask at all, and a voice note must not slip past.
+        const wordless = text === "" || raw.audio !== undefined || raw.files !== undefined
         if (
             this.#claim === undefined ||
-            text === "" ||
-            raw.audio !== undefined ||
-            raw.files !== undefined ||
+            (wordless && raw.group !== true) ||
             raw.senderKind === "agent" ||
             !inbox.claims(raw)
         ) {
@@ -844,6 +1150,7 @@ export class ChannelHub {
             channelId: transport.id,
             channelType: transport.type,
             peerId: raw.peerId,
+            ...(raw.peerName === undefined ? {} : { peerName: raw.peerName }),
             sessionKey: message.sessionKey,
             text,
             ...(raw.senderId === undefined ? {} : { senderId: raw.senderId }),
@@ -861,18 +1168,22 @@ export class ChannelHub {
                 { agentId },
             )
         }
+        if (outcome.kind === "pass" && outcome.note !== undefined) job.note = outcome.note
         if (outcome.kind !== "handled") return false
 
         const sender = raw.senderHandle ?? raw.peerId
         this.#bus.emit("agent.channel.claimed", { channelId: transport.id, sender }, { agentId })
-        await bound.agent.observe(raw.text, {
-            sessionKey: message.sessionKey,
-            from: {
-                id: `${transport.type}:${raw.senderId ?? raw.peerId}`,
-                kind: "user",
-                ...(raw.senderName === undefined ? {} : { name: raw.senderName }),
+        await bound.agent.observe(
+            raw.group === true ? spoken(speakerOf(raw), raw.text) : raw.text,
+            {
+                sessionKey: message.sessionKey,
+                from: {
+                    id: `${transport.type}:${raw.senderId ?? raw.peerId}`,
+                    kind: "user",
+                    ...(raw.senderName === undefined ? {} : { name: raw.senderName }),
+                },
             },
-        })
+        )
         if (outcome.reply === undefined) return true
         await bound.agent.recordDelivered(outcome.reply, { sessionKey: message.sessionKey })
         await bound.outbox.enqueue({
@@ -885,17 +1196,25 @@ export class ChannelHub {
             // dedupe window cannot send the acknowledgement twice.
             key: `claim:${raw.providerMessageId ?? message.sessionKey}:${raw.receivedAt}`,
             ...(raw.thread === undefined ? {} : { thread: raw.thread }),
+            ...answering(raw),
         })
         await bound.outbox.drain(agentId)
         return true
     }
 
     async #runTurn(
-        bound: Bound,
         transport: ChannelTransport,
-        message: InboundMessage,
+        lane: Lane<Bound>,
+        job: Job<Bound>,
+        said: readonly InboundMessage[],
     ): Promise<void> {
+        // The first is the question and the only one that can carry a file; the rest are words.
+        const [message] = said
+        if (message === undefined) return
+        const bound = job.bound
         const agentId = bound.agent.id
+        const group = message.group === true
+        job.reads = [...said]
         const stopTyping = this.#startTyping(transport, message.peerId, message.thread)
 
         let input = message.text
@@ -924,6 +1243,25 @@ export class ChannelHub {
             }
             images = seen
         }
+        // Taken now, so what the group says from here on belongs to the next question.
+        const talk = group ? lane.heard.take() : []
+        const shown = bindingOf(bound, transport)?.groupHistory ?? 0
+        const around = shown === 0 ? [] : talk.slice(-shown)
+        const notes = [groupTalk(around.map((entry) => entry.raw)), quotedNote(message)]
+        // A photo or a file the question points at without carrying it: in the message it replies to,
+        // or the last one the group was sent. Never worth refusing the question over.
+        if (images.length === 0 && message.files === undefined && message.audio === undefined) {
+            const since = Date.now() - NEARBY_MEDIA_MS
+            const source =
+                message.quoted !== undefined
+                    ? message.quoted
+                    : around.findLast((entry) => entry.at >= since && hasMedia(entry.raw))?.raw
+            if (source !== undefined && hasMedia(source)) {
+                const borrowed = await this.#borrow(bound, transport, message, source)
+                notes.push(borrowed.note)
+                images = borrowed.images
+            }
+        }
         // The channel's own model role, when its manifest entry names one (pilot.14). Read from
         // the agent each time, never captured at registration.
         const role = bound.agent.manifest.channels?.find((entry) => entry.id === transport.id)?.role
@@ -931,32 +1269,54 @@ export class ChannelHub {
         // `send` so a failure gets the same reply a blind agent always gave the sender.
         if (images.length > 0 && bound.agent.readsImagesThroughVision(role)) {
             try {
-                input = `${await bound.agent.describeImages(images, { sessionKey: message.sessionKey })}\n\n${input}`
+                const described = await bound.agent.describeImages(images, {
+                    sessionKey: message.sessionKey,
+                })
+                if (message.images === undefined) notes.push(described)
+                else input = `${described}\n\n${input}`
                 images = []
             } catch (cause) {
-                await this.#unanswered(bound, transport, message, {
-                    key: "unseen",
-                    reply: "I can't see photos here yet. Could you describe it in words instead?",
-                    code: "model_no_vision",
-                    what: "A photo",
-                    failed: "was not read",
-                    cause,
-                })
-                stopTyping()
-                return
+                if (message.images !== undefined) {
+                    await this.#unanswered(bound, transport, message, {
+                        key: "unseen",
+                        reply: "I can't see photos here yet. Could you describe it in words instead?",
+                        code: "model_no_vision",
+                        what: "A photo",
+                        failed: "was not read",
+                        cause,
+                    })
+                    stopTyping()
+                    return
+                }
+                notes.push(
+                    "[That photo could not be looked at. Say so if the question is about it.]",
+                )
+                images = []
             }
+        }
+
+        // Everything above waited on a download or a model, and the author may have changed their mind.
+        if (job.ended !== undefined) {
+            lane.heard.restore(talk)
+            stopTyping()
+            return
         }
 
         try {
             const senderId = `${message.channelType}:${message.senderId ?? message.peerId}`
             // In a group the model hears several people in one history, so each message says who.
-            if (message.group === true) {
-                input = `${message.senderName ?? message.senderHandle ?? message.senderId ?? "Someone"}: ${input}`
-            }
+            input = [
+                group ? spoken(speakerOf(message), input.trim() === "" ? NO_WORDS : input) : input,
+                ...said.slice(1).map((more) => spoken(speakerOf(more), more.text)),
+            ].join("\n")
+            const context = notes.filter((note) => note !== undefined).join("\n\n")
             const result = await bound.agent.send(input, {
                 sessionKey: message.sessionKey,
                 source: transport.id,
-                ...(message.group === true ? { group: true } : {}),
+                signal: job.controller.signal,
+                ...(group ? { group: true, interject: () => heardSince(job) } : {}),
+                ...(context === "" ? {} : { runtimeNote: context }),
+                ...(job.note === undefined ? {} : { turnNote: job.note }),
                 ...(message.audio === undefined ? {} : { inputKind: "voice" as const }),
                 ...(role === undefined ? {} : { role }),
                 ...(images.length === 0 ? {} : { images }),
@@ -992,6 +1352,10 @@ export class ChannelHub {
                       }),
             })
             stopTyping()
+            // Stopped or deleted by its author: they were told, or they asked for nothing.
+            if (job.ended !== undefined) return
+            // A failed turn leaves nothing in the history, so what the group said goes back for the next.
+            if (result.reason === "error") lane.heard.restore(talk)
 
             // An empty reply is still a turn that happened; it is just not something to send. A
             // zero-length message is an error at every provider, and delivering one would turn a
@@ -1010,8 +1374,27 @@ export class ChannelHub {
                 bound.agent.manifest.delivery?.reply === "final" && result.finalText !== undefined
                     ? result.finalText
                     : result.text
-            const text = reply.trim() === "" ? (note ?? "") : reply
+            const failed = result.reason === "error"
+            // `endNote` names manifest settings, which is for an operator's own chat. A group is people.
+            const ended = failed
+                ? failureWords(result.error?.code, reply)
+                : group && note !== undefined && reply.trim() === ""
+                  ? RAN_LONG
+                  : undefined
+            const text = failed
+                ? [reply.trim(), ended].filter((part) => part !== "").join("\n\n")
+                : reply.trim() === ""
+                  ? (ended ?? note ?? "")
+                  : reply
             const attachments = result.attachments ?? []
+            if (failed) {
+                this.#turnFailed(
+                    bound,
+                    transport,
+                    message,
+                    result.error?.message ?? "no reason given",
+                )
+            }
             if (text === "" && attachments.length === 0) return
 
             await bound.outbox.enqueue({
@@ -1023,11 +1406,12 @@ export class ChannelHub {
                 recipient: message.peerId,
                 turnId: result.turnId,
                 ...(message.thread === undefined ? {} : { thread: message.thread }),
+                ...answering(job.reads.at(-1) ?? message),
                 text,
                 ...(attachments.length === 0 ? {} : { attachments }),
             })
             await bound.outbox.drain(agentId)
-            if (message.audio !== undefined && reply.trim() !== "") {
+            if (message.audio !== undefined && reply.trim() !== "" && !failed) {
                 await this.#speak(
                     bound,
                     transport,
@@ -1039,38 +1423,115 @@ export class ChannelHub {
             }
         } catch (cause) {
             stopTyping()
-            // A governor refusal ran nothing, so no loop event reports it — and the person is waiting.
-            // Told in their words rather than the manifest's; the event below carries the field name.
-            if (cause instanceof GovernorError) {
-                await bound.outbox.enqueue({
-                    agentId,
-                    sessionKey: message.sessionKey,
-                    channelId: transport.id,
-                    recipient: message.peerId,
-                    // No turn ran, so no turn id; the enqueuer runs once per refusal.
-                    key: `refused:${Date.now()}`,
-                    ...(message.thread === undefined ? {} : { thread: message.thread }),
-                    text:
-                        cause.code === "agent_at_capacity"
-                            ? "I'm busy with other conversations right now. Please send that again in a moment."
-                            : "I've reached my usage limit for now, so I can't answer that yet. Please try again later.",
-                })
-                await bound.outbox.drain(agentId)
+            lane.heard.restore(talk)
+            if (job.ended !== undefined) return
+            this.#turnFailed(
+                bound,
+                transport,
+                message,
+                cause instanceof Error ? cause.message : String(cause),
+            )
+            // Shutting down cut the turn short, and the store it would be told through is closing too.
+            if (this.#stopped) return
+            // Nothing ran or nothing finished, and the person is waiting either way. A governor refusal
+            // is told in their words rather than the manifest's; the event above carries the field name.
+            const text =
+                cause instanceof GovernorError
+                    ? cause.code === "agent_at_capacity"
+                        ? "I'm busy with other conversations right now. Please send that again in a moment."
+                        : "I've reached my usage limit for now, so I can't answer that yet. Please try again later."
+                    : NOT_ANSWERED
+            // No turn ran, so no turn id; the enqueuer runs once per refusal.
+            await this.#say(bound, transport, message, text, `refused:${Date.now()}`)
+        }
+    }
+
+    /**
+     * The turn failing is already reported by the loop; what is added here is that it failed *on a
+     * channel*, where a person was waiting and was told only that it did.
+     */
+    #turnFailed(
+        bound: Bound,
+        transport: ChannelTransport,
+        message: InboundMessage,
+        why: string,
+    ): void {
+        this.#bus.emit(
+            "agent.channel.error",
+            {
+                channelId: transport.id,
+                code: "channel_turn_failed",
+                message: `A turn from ${transport.id} failed: ${why}`,
+                hint: "The sender was told it did not work and asked to try again. The turn's own error event carries the cause; this one records that a waiting person was affected.",
+                peerId: message.peerId,
+            },
+            { agentId: bound.agent.id, sessionKey: message.sessionKey },
+        )
+    }
+
+    /**
+     * A photo or a file the question is about and does not carry. The same readers a message's own media
+     * goes through, but a failure is a line the model reads rather than a refusal: nobody asked the
+     * agent to open it, so nobody should be told to send it again instead of getting an answer.
+     */
+    async #borrow(
+        bound: Bound,
+        transport: ChannelTransport,
+        message: InboundMessage,
+        source: RawInbound | InboundQuote,
+    ): Promise<{ readonly note: string; readonly images: readonly ImageInput[] }> {
+        const whose = "fromAgent" in source && source.fromAgent ? "you" : speakerOf(source)
+        const [photo] = source.images ?? []
+        try {
+            if (photo !== undefined) {
+                if (bound.agent.refusesImages() !== undefined) {
+                    return {
+                        note: `[The photo ${whose} sent can't be looked at here.]`,
+                        images: [],
+                    }
+                }
+                if (photo.sizeBytes !== undefined && photo.sizeBytes > MAX_IMAGE_BYTES) {
+                    return {
+                        note: `[The photo ${whose} sent is too large to look at.]`,
+                        images: [],
+                    }
+                }
+                const bytes = await photo.fetch(AbortSignal.timeout(PHOTO_FETCH_MS))
+                return {
+                    note: `[The photo ${whose} sent comes with this message.]`,
+                    images: [imageFromBytes(bytes, "photo")],
+                }
             }
-            // The turn failing is already reported by the loop; what is added here is that it
-            // failed *on a channel*, where a person is waiting and will otherwise see silence.
+            const [file] = source.files ?? []
+            if (file === undefined) return { note: "", images: [] }
+            const name = safeFileName(file.name, file.mimeType)
+            if (file.sizeBytes !== undefined && file.sizeBytes > MAX_FILE_BYTES) {
+                throw fileTooLarge(name, file.sizeBytes)
+            }
+            const bytes = await file.fetch(AbortSignal.timeout(FILE_FETCH_MS))
+            if (bytes.byteLength > MAX_FILE_BYTES) throw fileTooLarge(name, bytes.byteLength)
+            const workspaceDir = resolve(bound.agent.dir, bound.agent.manifest.context.workspace)
+            const saved = await saveInbound(workspaceDir, message.receivedAt, name, bytes)
+            const facts = { name, bytes: bytes.byteLength, saved }
+            const read = await this.#textOf(bound, transport, message, facts, file.mimeType, bytes)
+            return { note: spoken(`[A file ${whose} sent]`, fileNote(facts, read)), images: [] }
+        } catch (cause) {
             this.#bus.emit(
                 "agent.channel.error",
                 {
                     channelId: transport.id,
-                    code: "channel_turn_failed",
-                    message: `A turn from ${transport.id} failed: ${
+                    code: isHarnessError(cause) ? cause.code : "nearby_media_failed",
+                    message: `A photo or file near a question on ${transport.id} was not read: ${
                         cause instanceof Error ? cause.message : String(cause)
                     }`,
-                    hint: "The sender received no reply. The turn's own error event carries the cause; this one records that a waiting person was affected.",
+                    hint: "The question was answered without it, and the agent was told it could not be opened.",
                 },
-                { agentId, sessionKey: message.sessionKey },
+                { agentId: bound.agent.id, sessionKey: message.sessionKey },
             )
+            return {
+                note: `[What ${whose} sent could not be opened. Say so if the question is about it.]`,
+                images: [],
+            }
         }
     }
 
@@ -1347,6 +1808,7 @@ export class ChannelHub {
             // No turn ran. The provider's id makes a redelivered message collide with this reply.
             key: `${why.key}:${message.providerMessageId ?? Date.now()}`,
             ...(message.thread === undefined ? {} : { thread: message.thread }),
+            ...answering(message),
             text: why.reply,
         })
         await bound.outbox.drain(bound.agent.id)

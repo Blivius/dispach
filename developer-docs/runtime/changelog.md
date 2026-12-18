@@ -4,7 +4,29 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- `agent.channel.error` with code `whatsapp_group_not_allowed` carries `peerId`, the group's JID, and `peerName`, the group's name, so an embedder can ask "let the agent answer in Mobile app team?" instead of showing a JID. The name is asked of WhatsApp once per group and left out when it does not come within 5 seconds.
+- Groups, `channels[].groupHistory`: how many of the messages said in a group since the agent last answered there are shown to it with the next question. Held in memory, never stored until a question takes them, and off by default. WhatsApp reports them.
+- Groups, `channels[].ackReaction`: an emoji put on a question in a group as soon as it arrives and taken off when it is answered, so whoever waits behind a long job knows it was seen. WhatsApp. Off by default.
+- Groups: the same person's further words join their question while it waits or runs, for one answer instead of two; their own "stop" ends it at once; a message they delete is not answered. Nobody's message ends anybody else's question.
+- Groups: a photo or a file sent shortly before the question, or in the message it replies to, is opened with it.
+- WhatsApp groups: the message a question replies to reaches the agent; an answer quotes the question it answers; `@Name` in an answer notifies that person; an edit that adds the mention is answered; a mention alone takes its words from the same person's message before or after it; polls, and the wrappers disappearing-message groups use, are read.
+- `channel.claim` may answer `{ "action": "pass", "note": "…" }`: up to 8,000 characters the agent reads for that turn only, such as who is asking.
+- For channel packages: `ChannelTransport.react?`, `ChannelHost.withdraw?`, `OutboundMessage.replyTo`, and `RawInbound` `senderTag`, `overheard`, `edited`, `late` and `quoted`.
+
+### Changed
+
+- A group message reaches the model as `Name (tag): text`, the tag being the member's number or handle, with every later line indented. Two people with one name were one person to the model, and a message could contain a line that read as somebody else's.
+- A failed turn on a channel is always told to the person waiting, in plain words. `agent.channel.error` `channel_turn_failed` now fires for every failed turn, with `peerId`.
+- In a group, `channel.claim` is asked about voice notes, photos and files too, with `text` empty when there are no words: an embedder that approves each member there was never asked about a voice note.
+- `channels[].maxAgeMs` measures a message's age when it arrives. A question that waited behind a long answer was dropped as if the channel had been down.
+
+### Fixed
+
+- WhatsApp groups: with two agents in one group, a reply to one was answered by both. The quoted message's author now decides.
+- WhatsApp groups: a list lost its line breaks when the agent was mentioned in it.
+- WhatsApp: messages sent while the channel was disconnected were dropped when WhatsApp handed them over as `append`. On a session that was already paired they are answered up to `maxAgeMs`, or 10 minutes where none is set, and reported as `stale` past it.
 
 ## 0.4.3 — 2026-12-09
 

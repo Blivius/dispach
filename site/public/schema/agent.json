@@ -3156,6 +3156,18 @@
             "type": "string",
             "minLength": 1
           },
+          "groupHistory": {
+            "description": "In a group, how many of the messages said since the agent last answered are shown to it with the next question. It still answers only when spoken to. Kept in memory only. WhatsApp reports them; other channels do not yet. Absent shows none.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "ackReaction": {
+            "description": "An emoji put on a question in a group as soon as it arrives, and taken off once it is answered. For channels that can react (WhatsApp). Absent puts none.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          },
           "enabled": {
             "default": true,
             "description": "Whether the channel is started. A disabled channel is never constructed.",

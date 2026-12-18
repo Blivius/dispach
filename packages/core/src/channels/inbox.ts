@@ -46,6 +46,12 @@ export interface InboxOptions {
 const DEFAULT_DEDUPE_WINDOW = 512
 
 /**
+ * How old a message its transport marked `late` may be when the channel sets no `maxAgeMs`. Without
+ * one, every channel that came back after a night away would answer the whole night at once.
+ */
+const LATE_MAX_AGE_MS = 10 * 60_000
+
+/**
  * Per-channel inbound gate.
  *
  * The duplicate window is **in-memory and bounded**, which is a deliberate limit rather than an
@@ -107,14 +113,17 @@ export class Inbox {
         raw: RawInbound,
         now: number,
     ): Extract<InboundDecision, { readonly kind: "stale" }> | undefined {
-        if (this.#maxAgeMs === undefined) return undefined
+        const maxAgeMs = this.#maxAgeMs ?? (raw.late === true ? LATE_MAX_AGE_MS : undefined)
+        if (maxAgeMs === undefined) return undefined
         const sent = Date.parse(raw.receivedAt)
-        if (Number.isNaN(sent) || now - sent <= this.#maxAgeMs) return undefined
+        if (Number.isNaN(sent) || now - sent <= maxAgeMs) return undefined
         const minutes = Math.round((now - sent) / 60_000)
         return {
             kind: "stale",
             sender: raw.senderHandle ?? raw.peerId,
-            reason: `Sent ${minutes} min before it arrived, past channel "${this.channelId}"'s maxAgeMs of ${this.#maxAgeMs} ms, so no turn ran. It most likely waited while the channel was disconnected; raise or remove maxAgeMs to answer such messages.`,
+            reason: `Sent ${minutes} min before it arrived, past channel "${this.channelId}"'s maxAgeMs of ${maxAgeMs} ms${
+                this.#maxAgeMs === undefined ? " (the default for what waited while offline)" : ""
+            }, so no turn ran. It most likely waited while the channel was disconnected; set maxAgeMs higher to answer such messages.`,
         }
     }
 

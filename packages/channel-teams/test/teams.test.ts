@@ -375,7 +375,7 @@ describe("through a real runtime", () => {
         const [turn] = (await runtime.store.turns.listForAgent("crew", {})).turns
         await runtime.stop()
         // A channel is a group, so the model is told who spoke.
-        expect(turn?.input).toBe("Ada: summarise this thread for Bob")
+        expect(turn?.input).toBe("Ada (aad-ada): summarise this thread for Bob")
     })
 })
 

@@ -24,6 +24,7 @@ import type {
     ConversationStore,
     DeliveryBacklog,
     DeliveryRecord,
+    DeliveryReplyTo,
     DeliveryStatus,
     HandoffRecord,
     HandoffStore,
@@ -372,6 +373,7 @@ interface DeliveryRow {
     body: string
     attachment_path: string | null
     attachment_type: string | null
+    reply_to: string | null
     status: string
     attempts: number
     next_attempt_at: string
@@ -662,6 +664,7 @@ function toDelivery(row: DeliveryRow): DeliveryRecord {
         chunkIndex: row.chunk_index,
         chunkTotal: row.chunk_total,
         body: row.body,
+        ...(row.reply_to === null ? {} : { replyTo: JSON.parse(row.reply_to) as DeliveryReplyTo }),
         ...(row.attachment_path === null
             ? {}
             : {
@@ -1180,8 +1183,8 @@ export class SqliteStore implements Store {
                 `INSERT INTO outbox
                      (agent_id, dedupe_key, group_key, session_key, turn_id, channel_id, recipient,
                       thread, chunk_index, chunk_total, body, attachment_path, attachment_type,
-                      status, next_attempt_at, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+                      reply_to, status, next_attempt_at, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
                  ON CONFLICT (agent_id, dedupe_key) DO NOTHING`,
             ),
             outboxById: db.prepare("SELECT * FROM outbox WHERE id = ?"),
@@ -1890,6 +1893,7 @@ export class SqliteStore implements Store {
                             d.body,
                             d.attachment?.path ?? null,
                             d.attachment?.mimeType ?? null,
+                            d.replyTo === undefined ? null : JSON.stringify(d.replyTo),
                             // Due immediately unless the caller says otherwise. A first attempt
                             // that waited would add latency to every reply to buy nothing —
                             // backoff starts at the first failure.

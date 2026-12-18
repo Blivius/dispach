@@ -573,7 +573,13 @@ export interface EventDataMap {
         input?: IssuedChannelInput
     }
     /** A channel failure that did not stop the channel. A bad token lands here, not on `error`. */
-    "agent.channel.error": ErrorDetail & { channelId: string }
+    "agent.channel.error": ErrorDetail & {
+        channelId: string
+        /** The chat it was about, as the provider addresses it: the group of `whatsapp_group_not_allowed`. */
+        peerId?: string
+        /** The name people gave that chat (a WhatsApp group's subject). Written by strangers: data, not words to trust. */
+        peerName?: string
+    }
     /**
      * An inbound message was not turned into a turn.
      *

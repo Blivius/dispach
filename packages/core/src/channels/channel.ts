@@ -16,6 +16,7 @@
  */
 
 import type { ErrorDetail } from "../errors.ts"
+import type { DeliveryReplyTo } from "../store/store.ts"
 
 /** A message as it arrived, before normalisation. Channel-shaped, not yet runtime-shaped. */
 export interface RawInbound {
@@ -30,6 +31,8 @@ export interface RawInbound {
     readonly providerMessageId?: string
     /** The provider's id for the conversation. Becomes the peer segment of the session key. */
     readonly peerId: string
+    /** The name people gave that conversation, when the provider says: a WhatsApp group's subject. */
+    readonly peerName?: string
     /**
      * A human-facing handle for the sender: `@moeen`, a phone number, an email.
      *
@@ -38,6 +41,12 @@ export interface RawInbound {
      */
     readonly senderHandle?: string
     readonly senderName?: string
+    /**
+     * What tells this sender apart from another with the same name, as a person writes it:
+     * `+8801711223344`, `hidden number, id 4821`. Shown beside the name in a group, because a name is
+     * whatever its owner typed and two people can type the same one. Absent: `senderHandle`.
+     */
+    readonly senderTag?: string
     /**
      * The provider's id for the *person*, when it differs from the conversation's: in a Telegram
      * group `peerId` is the group and this is the member who wrote. It becomes the turn's acting
@@ -61,7 +70,28 @@ export interface RawInbound {
      * names who said it. Absent is a one-to-one chat, as every channel before this assumed.
      */
     readonly group?: boolean
-    /** The words, or a voice note's caption. May be empty when `audio` is present. */
+    /**
+     * Said in a group the agent may answer in, and not to the agent. It never starts a turn, never
+     * reaches the claim hook and is never reported: the hub keeps the last few, so the agent knows what
+     * the group was talking about when somebody next asks it (`channels[].groupHistory`).
+     */
+    readonly overheard?: true
+    /**
+     * This is the new wording of the message with the same `providerMessageId`. A question still
+     * waiting is answered as corrected; one the agent already answered is left alone.
+     */
+    readonly edited?: true
+    /**
+     * The provider kept this while the channel was offline. It is answered like any other when it is
+     * recent: at most `maxAgeMs` old, or ten minutes when the channel sets none.
+     */
+    readonly late?: true
+    /** The message this one replies to, so "is this right?" has a "this". */
+    readonly quoted?: InboundQuote
+    /**
+     * The words, or a voice note's caption. May be empty when `audio` is present, and in a group when
+     * the agent was mentioned and nothing else was written.
+     */
     readonly text: string
     /**
      * A voice note or audio clip. Transcribed by the runtime before the turn, when the agent
@@ -122,6 +152,18 @@ export interface InboundFile {
     fetch(signal: AbortSignal): Promise<Uint8Array>
 }
 
+/** The message another one replies to. Its media is fetched like the message's own. */
+export interface InboundQuote {
+    readonly senderName?: string
+    /** As `RawInbound.senderTag`. */
+    readonly senderTag?: string
+    /** The agent itself wrote it. */
+    readonly fromAgent?: true
+    readonly text: string
+    readonly images?: readonly InboundImage[]
+    readonly files?: readonly InboundFile[]
+}
+
 /** A `RawInbound` that passed the allowlist, with its session resolved. */
 export interface InboundMessage extends RawInbound {
     readonly channelId: string
@@ -137,6 +179,11 @@ export interface OutboundMessage {
     readonly recipient: string
     readonly text: string
     readonly thread?: string
+    /**
+     * The message this answers, on the first part of a reply in a group. A transport whose provider
+     * can quote sends it as a reply, so two answers in one chat say which question each is for.
+     */
+    readonly replyTo?: DeliveryReplyTo
     /**
      * The outbox's derived key for this delivery.
      *
@@ -298,7 +345,21 @@ export interface ChannelHost {
      * retrying. A runtime that refuses to boot because Telegram is down is a runtime that cannot
      * serve its HTTP API during a Telegram outage.
      */
-    error(detail: ErrorDetail): void
+    error(detail: ChannelErrorDetail): void
+    /**
+     * The sender deleted a message. A question still waiting gets no answer, one being worked on is
+     * stopped, and group talk the agent overheard is forgotten. Optional, so a transport built against
+     * this interface still runs on a host from before it existed.
+     */
+    withdraw?(message: { readonly peerId: string; readonly providerMessageId: string }): void
+}
+
+/** A channel failure, and the chat it was about when it was about one. */
+export type ChannelErrorDetail = ErrorDetail & {
+    /** The chat, as the provider addresses it: the group of `whatsapp_group_not_allowed`. */
+    readonly peerId?: string
+    /** The name people gave that chat, when the provider says: a WhatsApp group's subject. */
+    readonly peerName?: string
 }
 
 export interface ChannelTransport {
@@ -324,6 +385,11 @@ export interface ChannelTransport {
      * a turn runs; a provider without one simply does not implement this.
      */
     typing?(recipient: string, thread?: string): Promise<void>
+    /**
+     * Put `emoji` on a message somebody sent, or take the agent's reaction off with `""`. Optional, and
+     * cosmetic like `typing`: the one sign a person waiting behind a long job gets.
+     */
+    react?(recipient: string, providerMessageId: string, emoji: string): Promise<void>
     /**
      * Handle one webhook delivery. Present only on transports with a webhook mode.
      *
@@ -399,6 +465,10 @@ export interface ChannelBinding {
     readonly maxAgeMs?: number
     /** Sent once to a refused sender in a direct chat. Absent says nothing, as before. */
     readonly refusedReply?: string
+    /** How many recent group messages a question in a group brings with it. Absent brings none. */
+    readonly groupHistory?: number
+    /** Put on a group question when it arrives and taken off once answered. Absent puts none. */
+    readonly ackReaction?: string
     readonly enabled: boolean
     /**
      * Why this channel could not be built, when it could not be.

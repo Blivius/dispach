@@ -72,7 +72,11 @@ function recorder(): {
 }
 
 /** A socket whose events a test drives by hand. One connection attempt per `connect` call. */
-function fakeBaileys(lids: Record<string, string> = {}): {
+function fakeBaileys(
+    lids: Record<string, string> = {},
+    groupMetadata?: WhatsAppSocket["groupMetadata"],
+    user?: WhatsAppSocket["user"],
+): {
     api: BaileysApi
     connects: number
     emit: (update: ConnectionUpdate) => void
@@ -110,13 +114,17 @@ function fakeBaileys(lids: Record<string, string> = {}): {
                     ? { jid, text: content.text }
                     : "audio" in content
                       ? { jid, text: "", voice: content.ptt && content.mimetype.includes("opus") }
-                      : { jid, text: content.caption ?? "", image: content.mimetype },
+                      : "react" in content
+                        ? { jid, text: content.react.text }
+                        : { jid, text: content.caption ?? "", image: content.mimetype },
             )
             return { key: { id: "WA1" } }
         },
         sendPresenceUpdate: async () => {},
         logout: async () => {},
         end: () => {},
+        ...(groupMetadata === undefined ? {} : { groupMetadata }),
+        ...(user === undefined ? {} : { user }),
         signalRepository: { lidMapping: { getPNForLID: async (lid) => lids[lid] ?? null } },
     }
 
@@ -398,7 +406,8 @@ describe("the message mapping", () => {
 
 describe("groups: listed, and only when spoken to", () => {
     const GROUP = "120363012345678901@g.us"
-    const own = new Set(["8809999000000@s.whatsapp.net", "77001122@lid"])
+    const me = { id: "8809999000000@s.whatsapp.net", lid: "77001122@lid" }
+    const own = new Set([me.id, me.lid])
     const listed = { ownJids: own, sentIds: [] as string[], groups: new Set([GROUP]) }
     const inGroup = (text: string, contextInfo?: object, extra: object = {}) => ({
         key: {
@@ -426,13 +435,16 @@ describe("groups: listed, and only when spoken to", () => {
             group: true,
             // The mention that addressed the agent is not part of the question.
             text: "what's on today?",
+            // Beside a name anybody can pick, the number nobody can.
+            senderTag: "+8801711223344",
         })
     })
 
+    /** A reply to a message this agent sent. WhatsApp names its author beside the id. */
+    const toAgent = () => ({ stanzaId: agentMessageId(), participant: "77001122@lid" })
+
     test("a reply to one of the agent's messages is a turn too, by its mark or by memory", () => {
-        expect(
-            toInbound(inGroup("and tomorrow?", { stanzaId: agentMessageId() }), listed)?.text,
-        ).toBe("and tomorrow?")
+        expect(toInbound(inGroup("and tomorrow?", toAgent()), listed)?.text).toBe("and tomorrow?")
         expect(
             toInbound(inGroup("and tomorrow?", { stanzaId: "WA9" }), {
                 ...listed,
@@ -461,13 +473,15 @@ describe("groups: listed, and only when spoken to", () => {
     })
 
     test("a mention in an unlisted group is reported once, with the line to add", async () => {
-        const fake = fakeBaileys()
+        const fake = fakeBaileys({}, undefined, me)
         const { host, received, errors } = recorder()
         const channel = transport(fake.api)
         await channel.start(host)
         await settle()
-        const asked = inGroup("hi", { stanzaId: agentMessageId() })
+        fake.emit({ connection: "open" })
+        const asked = inGroup("hi", toAgent())
         fake.deliver({ type: "notify", messages: [asked, asked, inGroup("chatter")] })
+        await settle()
         expect(received).toEqual([])
         // Under `bun test` the Bun limitation is reported too; only the group's error is asserted.
         const named = errors.filter(
@@ -475,11 +489,56 @@ describe("groups: listed, and only when spoken to", () => {
         )
         expect(named).toHaveLength(1)
         expect(JSON.stringify(named[0])).toContain(`groups: [\\"${GROUP}\\"]`)
+        expect(named[0]).toMatchObject({ peerId: GROUP })
+        expect(named[0]).not.toHaveProperty("peerName")
         await channel.stop()
     })
 
-    test("a listed group's reply goes back to the group", async () => {
-        const fake = fakeBaileys()
+    test("the report carries the group's name, and goes out without it when WhatsApp gives none", async () => {
+        const answers: [string, () => Promise<{ subject?: string } | undefined>, string?][] = [
+            ["named", async () => ({ subject: " Mobile app team " }), "Mobile app team"],
+            ["blank", async () => ({ subject: "" })],
+            ["refused", () => Promise.reject(new Error("item-not-found"))],
+        ]
+        for (const [, answer, expected] of answers) {
+            const asked: string[] = []
+            const fake = fakeBaileys(
+                {},
+                (jid) => {
+                    asked.push(jid)
+                    return answer()
+                },
+                me,
+            )
+            const { host, errors } = recorder()
+            const channel = transport(fake.api)
+            await channel.start(host)
+            await settle()
+            fake.emit({ connection: "open" })
+            const mention = inGroup("hi", toAgent())
+            fake.deliver({ type: "notify", messages: [mention, mention] })
+            await settle()
+            const named = errors.filter(
+                (e) => (e as { code?: string }).code === "whatsapp_group_not_allowed",
+            ) as { peerId?: string; peerName?: string }[]
+            expect(asked).toEqual([GROUP])
+            expect(named).toHaveLength(1)
+            expect(named[0]?.peerId).toBe(GROUP)
+            expect(named[0]?.peerName).toBe(expected)
+            await channel.stop()
+        }
+    })
+
+    test("a listed group's messages carry its name, looked up once when the connection opens", async () => {
+        const asked: string[] = []
+        const fake = fakeBaileys(
+            {},
+            async (jid) => {
+                asked.push(jid)
+                return { subject: " Mobile app team " }
+            },
+            me,
+        )
         const channel = whatsappChannel({
             id: "wa",
             agentId: "test",
@@ -490,12 +549,60 @@ describe("groups: listed, and only when spoken to", () => {
         const { host, received } = recorder()
         await channel.start(host)
         await settle()
+        fake.emit({ connection: "open" })
+        await settle()
         fake.deliver({
             type: "notify",
-            messages: [inGroup("hi", { stanzaId: agentMessageId() })],
+            messages: [inGroup("hi", toAgent()), inGroup("and?", toAgent())],
         })
-        expect(received).toHaveLength(1)
+        await settle()
+        const names = (received as { peerName?: string }[]).map((m) => m.peerName)
+        expect(names).toEqual(["Mobile app team", "Mobile app team"])
+        expect(asked).toEqual([GROUP])
+        await channel.stop()
+    })
+
+    test("a group WhatsApp won't name still gets its messages through, without a name", async () => {
+        const fake = fakeBaileys({}, () => Promise.reject(new Error("item-not-found")), me)
+        const channel = whatsappChannel({
+            id: "wa",
+            agentId: "test",
+            dir: authDir,
+            env: {},
+            config: { authDir, api: fake.api, groups: [GROUP] },
+        })
+        const { host, received } = recorder()
+        await channel.start(host)
+        await settle()
         fake.emit({ connection: "open" })
+        await settle()
+        fake.deliver({ type: "notify", messages: [inGroup("hi", toAgent())] })
+        await settle()
+        expect(received).toHaveLength(1)
+        expect(received[0]).not.toHaveProperty("peerName")
+        await channel.stop()
+    })
+
+    test("a listed group's reply goes back to the group", async () => {
+        const fake = fakeBaileys({}, undefined, me)
+        const channel = whatsappChannel({
+            id: "wa",
+            agentId: "test",
+            dir: authDir,
+            env: {},
+            config: { authDir, api: fake.api, groups: [GROUP] },
+        })
+        const { host, received } = recorder()
+        await channel.start(host)
+        await settle()
+        fake.emit({ connection: "open" })
+        fake.deliver({
+            type: "notify",
+            messages: [inGroup("hi", toAgent())],
+        })
+        // A quoted LID is looked up before the message is handed on.
+        await settle()
+        expect(received).toHaveLength(1)
         await channel.send({
             channelId: "wa",
             recipient: GROUP,
