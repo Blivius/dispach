@@ -74,7 +74,7 @@ function provider(unattended: (boolean | undefined)[]): ToolProviderFactory {
     })
 }
 
-async function boot(channel = false, mode = "ask") {
+async function boot(channel = false, mode = "ask", onNoApprover = "deny", approver = true) {
     const dir = mkdtempSync(join(tmpdir(), "unattended-"))
     writeFileSync(
         join(dir, "agent.yaml"),
@@ -93,6 +93,7 @@ tools:
   pinned: [probe]
   policy:
     mode: ${mode}
+    onNoApprover: ${onNoApprover}
 ${channel ? "channels:\n  - type: stub\n    id: tg\n    allowFrom: ['*']\n" : ""}`,
     )
     const seen: (boolean | undefined)[] = []
@@ -117,10 +118,14 @@ ${channel ? "channels:\n  - type: stub\n    id: tg\n    allowFrom: ['*']\n" : ""
         toolProviders: { rec: provider(seen) },
         channels: { stub },
         startChannels: channel,
-        approve: async () => {
-            asked += 1
-            return true
-        },
+        ...(approver
+            ? {
+                  approve: async () => {
+                      asked += 1
+                      return true
+                  },
+              }
+            : {}),
     })
     return { runtime, seen, results, asked: () => asked, host: () => host }
 }
@@ -159,6 +164,34 @@ describe("an unattended turn asks nobody", () => {
         })
         for (let i = 0; i < 50 && results.length === 0; i += 1) await sleep(10)
         expect(asked()).toBe(0)
+        expect(results.at(-1)).toContain("Nobody is available to ask")
+        await runtime.stop()
+    })
+
+    test("under onNoApprover: wait, a channel turn and an unattended send keep the approver (21.63)", async () => {
+        const { runtime, asked, host, results, seen } = await boot(true, "ask", "wait")
+        host()?.receive({
+            peerId: "1",
+            senderId: "1",
+            senderName: "Ada",
+            text: "from telegram",
+            receivedAt: new Date().toISOString(),
+        })
+        for (let i = 0; i < 50 && results.length === 0; i += 1) await sleep(10)
+        expect(asked()).toBe(1)
+        expect(results.at(-1)).toBe("ran")
+        await runtime.agent("careful").send("unattended", { unattended: true })
+        expect(asked()).toBe(2)
+        // Its tools are still told nobody is at this turn, so a member or peer it reaches decides by
+        // its own onNoApprover rather than inheriting this agent's wait.
+        expect(seen).toEqual([true, true])
+        await runtime.stop()
+    })
+
+    test("onNoApprover: wait with no approver at all refuses, as deny does", async () => {
+        const { runtime, seen, results } = await boot(false, "ask", "wait", false)
+        await runtime.agent("careful").send("one", {})
+        expect(seen).toEqual([])
         expect(results.at(-1)).toContain("Nobody is available to ask")
         await runtime.stop()
     })

@@ -379,7 +379,8 @@ export interface AgentSendOptions {
      * Nobody at this turn can answer an approval: a channel, a schedule, a stand-in (decision 21.23).
      * The turn runs with no approver, so `ask` falls to `tools.policy.onNoApprover` at once instead of
      * waiting on a process-wide approver for a person who is not looking. Its subagents and handoffs
-     * inherit it through `ToolContext.unattended`.
+     * inherit it through `ToolContext.unattended`. Under `onNoApprover: wait` this agent keeps its approver, and
+     * what it hands on is still marked, so each agent settles `ask` by its own policy (decision 21.63).
      */
     readonly unattended?: boolean
     /** A subagent's handed call, cleared on its parent. See `ExecuteInput.claimDelegated`. */
@@ -2023,8 +2024,13 @@ export class Agent {
                           ),
                       ),
                   }
+        // The turn and what it hands on keep the fact; `wait` only keeps this agent's own approver, so
+        // a member or peer it reaches settles `ask` by its own policy (21.63).
         const unattended = options.unattended === true
-        const turnRuntime = unattended ? withoutApprover(sized) : sized
+        const turnRuntime =
+            unattended && this.manifest.tools.policy.onNoApprover !== "wait"
+                ? withoutApprover(sized)
+                : sized
         if (options.from?.id !== undefined) this.#senders.set(turnId, options.from.id)
         if (options.deferMutations !== undefined) this.#defers.set(turnId, options.deferMutations)
         this.#inputs.set(turnId, input)

@@ -591,10 +591,14 @@ export const ToolsPolicySchema = z
             description:
                 "Rules refusing a call, in the same `Tool(pattern)` form. Checked before `allow`, so a deny has no exceptions.",
         }),
-        /** What `ask` means with nobody to ask — a schedule, a pipe, a channel with no approver. */
-        onNoApprover: z.enum(["deny", "allow"]).default("deny").meta({
+        /**
+         * What `ask` means with nobody to ask — a schedule, a pipe, a channel with no approver. `wait`
+         * keeps the approver on channel, schedule and stand-in turns, for an embedder that answers
+         * approvals from another client (decision 21.63); with no approver at all it is `deny`.
+         */
+        onNoApprover: z.enum(["deny", "allow", "wait"]).default("deny").meta({
             description:
-                "What `ask` means with nobody to ask: a schedule, a pipe, or a channel with no approver.",
+                "What `ask` means with nobody to ask: a schedule, a pipe, or a channel with no approver. `wait` holds a channel, schedule or stand-in turn until someone answers from another client (the console, the API), as before 0.5.0; with no approver at all it refuses, as `deny` does.",
         }),
     })
     .strict()

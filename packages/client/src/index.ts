@@ -190,7 +190,8 @@ export interface SendOptions {
     /**
      * Nobody here can answer an approval — a script, a pipe. The turn asks nobody, so a call the
      * policy would ask about is refused at once (`tools.policy.onNoApprover`) instead of waiting for
-     * someone in another client. Decision 21.23.
+     * someone in another client. Decision 21.23. Under `tools.policy.onNoApprover: wait` the flag is
+     * ignored and the turn waits for an answer from another client (decision 21.63).
      */
     readonly unattended?: boolean
     /**

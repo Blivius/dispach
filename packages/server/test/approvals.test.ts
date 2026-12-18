@@ -54,12 +54,20 @@ const WRITES_A_NOTE = [
 ]
 
 async function asking(
-    options: { readonly turnTimeoutMs?: number; readonly replies?: readonly string[] } = {},
+    options: {
+        readonly turnTimeoutMs?: number
+        readonly replies?: readonly string[]
+        readonly onNoApprover?: string
+    } = {},
 ) {
     const dir = workspace(
-        options.turnTimeoutMs === undefined
-            ? ASK_MANIFEST
-            : `${ASK_MANIFEST}limits:\n  turnTimeoutMs: ${options.turnTimeoutMs}\n`,
+        ASK_MANIFEST +
+            (options.onNoApprover === undefined
+                ? ""
+                : `    onNoApprover: ${options.onNoApprover}\n`) +
+            (options.turnTimeoutMs === undefined
+                ? ""
+                : `limits:\n  turnTimeoutMs: ${options.turnTimeoutMs}\n`),
     )
     const model = recordingFetch(options.replies ?? WRITES_A_NOTE)
     const approvals = createApprovalRegistry()
@@ -225,6 +233,69 @@ describe("a blocked call asks, and a POST releases it", () => {
             )
         } finally {
             await h.runtime.stop()
+        }
+    })
+
+    /** A schedule whose task writes a note, run by hand the way an owner tests it. */
+    const runSchedule = async (h: Awaited<ReturnType<typeof asking>>) => {
+        const created = await h.call("POST", "/v1/agents/assistant/schedules", {
+            id: "notes",
+            kind: "every",
+            expr: "1h",
+            task: "save a note",
+            deliver: "none",
+        })
+        expect(created.status).toBe(201)
+        const response = await h.call("POST", "/v1/agents/assistant/schedules/notes/run")
+        expect(response.status).toBe(202)
+        return ((await response.json()) as { turnId: string }).turnId
+    }
+
+    test("a schedule run by hand is unattended, as the timed run is (21.23)", async () => {
+        // It used to ask, so "run now" passed where the 9am run of the same schedule refused.
+        const h = await asking()
+        try {
+            const row = await h.turnRow(await runSchedule(h))
+            expect(row.status).toBe("final")
+            expect(h.approvals.size).toBe(0)
+            expect(h.model.prompts().some((p) => p.includes("Nobody is available to ask"))).toBe(
+                true,
+            )
+        } finally {
+            await h.runtime.stop()
+        }
+    })
+
+    test("onNoApprover: wait holds an unattended turn for another client's answer (21.63)", async () => {
+        const unattendedMessage = async (h: Awaited<ReturnType<typeof asking>>) =>
+            (
+                (await (
+                    await h.call("POST", "/v1/agents/assistant/messages", {
+                        text: "save a note",
+                        unattended: true,
+                    })
+                ).json()) as { turnId: string }
+            ).turnId
+        for (const start of [runSchedule, unattendedMessage]) {
+            const h = await asking({ onNoApprover: "wait" })
+            try {
+                const turnId = await start(h)
+                const [question] = await h.waitForQuestion()
+                expect(question?.turnId).toBe(turnId)
+                expect(question?.slug).toBe("memory_write")
+                const answered = await h.call(
+                    "POST",
+                    `/v1/agents/assistant/approvals/${question?.approvalId}`,
+                    { granted: true },
+                )
+                expect(answered.status).toBe(200)
+                expect((await h.turnRow(turnId)).status).toBe("final")
+                expect(
+                    h.model.prompts().some((p) => p.includes("Nobody is available to ask")),
+                ).toBe(false)
+            } finally {
+                await h.runtime.stop()
+            }
         }
     })
 

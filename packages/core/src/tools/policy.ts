@@ -63,8 +63,11 @@ export interface PolicyConfig {
     readonly mode: PolicyMode
     readonly allow: readonly string[]
     readonly deny: readonly string[]
-    /** What `ask` means when nothing can reach a person — an unattended run, a schedule, a pipe. */
-    readonly onNoApprover: "deny" | "allow"
+    /**
+     * What `ask` means when nothing can reach a person — an unattended run, a schedule, a pipe.
+     * `wait` is decided before this point (the turn keeps its approver); with none it is `deny`.
+     */
+    readonly onNoApprover: "deny" | "allow" | "wait"
 }
 
 /**

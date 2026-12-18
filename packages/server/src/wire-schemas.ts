@@ -196,7 +196,7 @@ export const MessageBody = z.object({
     from: SenderSchema.optional(),
     unattended: annotate(
         z.boolean().optional(),
-        "Nobody at this client can answer an approval: a script, a pipe, a bot. The turn runs with no approver, so a call the policy would ask about falls to `tools.policy.onNoApprover` at once instead of waiting for someone in another client. Channel and schedule turns are always unattended.",
+        "Nobody at this client can answer an approval: a script, a pipe, a bot. The turn runs with no approver, so a call the policy would ask about falls to `tools.policy.onNoApprover` at once instead of waiting for someone in another client. Channel and schedule turns are always unattended. Under `tools.policy.onNoApprover: wait` the flag is ignored and the turn waits for an answer from another client.",
     ),
     stream: annotate(
         z.boolean().optional(),
