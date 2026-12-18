@@ -63,6 +63,7 @@ READ = (1 << 0) | (1 << 2) | (1 << 3)
 class Attr(ctypes.Structure): _fields_ = [("fs", ctypes.c_uint64)]
 class Rule(ctypes.Structure):
     _pack_ = 1
+    _layout_ = "ms"
     _fields_ = [("allowed", ctypes.c_uint64), ("fd", ctypes.c_int32)]
 attr = Attr(FS)
 rs = libc.syscall(444, ctypes.byref(attr), ctypes.sizeof(attr), 0)
