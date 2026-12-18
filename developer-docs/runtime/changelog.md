@@ -58,6 +58,7 @@
 - sandhold refuses a write or read root that Landlock cannot reach, such as a folder bind-mounted from the host on Docker Desktop, with exit 125 and a line naming it. Every command touching it used to fail with a bare `Permission denied`; a command that never touches it is now refused too. Use a named Docker volume for that folder (#89).
 - Security: `deny` rules could be passed with `sudo`, `env`, `nice`, `timeout -s`, `VAR=1`, `/bin/rm`, `sh -c`, quotes, and other spellings of a path. Deny rules now see through them; allow rules are unchanged.
 - A pipe at `agent.yaml` or `.env` no longer hangs the runtime.
+- With `confine` and no sandhold, Python 3.14 printed a `DeprecationWarning` from the launcher into every command's output.
 - Security: `file_write` and `file_edit` followed a symlink out of the write roots and onto protected files (`.env`, `agent.yaml`, `SOUL.md`), and `grep` searched a credential folder through a link. Protected and secret names now match as a Mac's disk does: in any case (`ſ` and ligatures too) and either Unicode form, in every folder of the path, not only the last name.
 - Security: a command rule meant for reading also covered options that write a file or start a program when they were short or quoted: `sort -o`, `tree -o`, `git grep -O`, `sed -i`, `curl -o`. They ask.
 - "Yes, don't ask again" on a skill's script had no effect. Rules can name `skill.<skill>.<script>`.
