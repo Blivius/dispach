@@ -924,6 +924,19 @@ export const ChannelSchema = z
             description:
                 "Sent once to a sender `allowFrom` refuses, in a direct chat only, then never again to that chat. Absent says nothing to a refused sender, as before.",
         }),
+        /**
+         * What the group was saying, brought along with a question asked there. Off by default: it is
+         * other people's talk, and reading it is the embedder's or the operator's decision.
+         */
+        groupHistory: z.number().int().min(1).max(200).optional().meta({
+            description:
+                "In a group, how many of the messages said since the agent last answered are shown to it with the next question. It still answers only when spoken to. Kept in memory only. WhatsApp reports them; other channels do not yet. Absent shows none.",
+        }),
+        /** The sign that a question arrived, for whoever waits behind a long job. */
+        ackReaction: z.string().trim().min(1).max(16).optional().meta({
+            description:
+                "An emoji put on a question in a group as soon as it arrives, and taken off once it is answered. For channels that can react (WhatsApp). Absent puts none.",
+        }),
         enabled: z.boolean().default(true).meta({
             description: "Whether the channel is started. A disabled channel is never constructed.",
         }),

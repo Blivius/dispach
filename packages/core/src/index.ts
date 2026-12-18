@@ -24,6 +24,7 @@ export {
 } from "./brand.ts"
 export type {
     ChannelBinding,
+    ChannelErrorDetail,
     ChannelHost,
     ChannelInput,
     ChannelLimits,
@@ -33,6 +34,7 @@ export type {
     InboundFile,
     InboundImage,
     InboundMessage,
+    InboundQuote,
     IssuedChannelInput,
     OutboundMessage,
     RawInbound,

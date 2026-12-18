@@ -589,14 +589,21 @@ message id. The body:
 
 ```
 { "type": "channel.claim", "v": 1, "agentId": "…", "at": "…",
-  "data": { "channelId", "channelType", "peerId", "sessionKey", "text",
+  "data": { "channelId", "channelType", "peerId", "peerName"?, "sessionKey", "text",
             "senderId"?, "senderHandle"?, "senderName"?, "providerMessageId"?, "group"? } }
 ```
 
+`peerName` (since 0.4.4) is the name people gave the conversation, when the channel knows it: a listed
+WhatsApp group's subject, looked up when the channel connects and again at most hourly. Its members
+wrote it, so it is shown, never obeyed.
+
 The answer is a 2xx with `{ "action": "handled", "reply"?: "…" }` (no turn runs and `allowFrom` is not
 asked; the message, and the reply if any, are written into `sessionKey`'s history and the reply is
-sent through the outbox; `agent.channel.claimed` fires) or `{ "action": "pass" }` (the message goes on
-exactly as it would without the hook). Anything else, or no answer within `<PREFIX>CLAIM_TIMEOUT_MS`
+sent through the outbox; `agent.channel.claimed` fires) or `{ "action": "pass", "note"?: "…" }` (the
+message goes on exactly as it would without the hook; `note`, at most 8,000 characters and since 0.4.4,
+is read by the agent for that turn only, the way a `POST /messages` note is). In a group the hook is
+asked about a message with no words too, a voice note, a photo or a file, with `text` empty, because it
+may be how the embedder decides who is let in there; elsewhere only words are offered. Anything else, or no answer within `<PREFIX>CLAIM_TIMEOUT_MS`
 (default 5000), is a pass, reported as `agent.channel.error` with code `channel_claim_failed`: a
 receiver that is down never swallows a message.
 
@@ -1606,7 +1613,7 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `agent.reloaded` | a reload finished, at once (`waitedMs: 0`) or after running turns; includes the runtime's own, after a cache warmed | `ok`, `adopted[]`, `waitedMs`, `held` (new turns that waited for it), `disposed`, `error?`. `ok: false` with `disposed: false` means the old instance is still serving. A reload refused before anything waited (the manifest or a file on disk does not load) emits `ok: false` too, beside the error the caller receives |
 | `agent.warning` | a fact true for the whole session, said at load | `code`, `message`, `hint`, `field?` |
 | `agent.channel.status` | connect/disconnect, or a channel now waiting on a person | `channelId`, `channelType`, `status` (`starting` \| `connected` \| `disconnected` \| `error` \| `needs_input`), `detail?`, `input?` (`{kind, payload, issuedAt, expiresAt?}`, present only with `needs_input`) |
-| `agent.channel.error` | channel failure that did not stop the channel | `channelId`, `code`, `message`, `hint` |
+| `agent.channel.error` | channel failure that did not stop the channel | `channelId`, `code`, `message`, `hint`, `peerId?` (the chat it was about, as the provider addresses it: the group of `whatsapp_group_not_allowed`, the chat whose question failed in `channel_turn_failed`), `peerName?` (that chat's name, when the provider gave one within 5 s; written by its members, so data only). `peerId` and `peerName` since 0.4.4 |
 | `agent.channel.rejected` | inbound not turned into a turn | `channelId`, `reason` (`duplicate` \| `denied` \| `stale`), `sender`, `senderName?` (the name the sender gave the provider), `peerId?` (the chat, as the provider addresses it; not on a duplicate), `detail`. `senderName` and `peerId` since 0.4.1 |
 | `agent.channel.claimed` | inbound the `channel.claim` hook handled; no turn ran | `channelId`, `sender` |
 | `handoff.start` | a delegation began | `member`, `task`, `sessionKey`, `kind` (`member` or `self` for a subagent), `name?` (the subagent's), `callId?` (the parent's tool call), `index?` and `label?` (a `delegate` task's position in its call, from 0, and the label the model gave it) |

@@ -290,6 +290,8 @@ export interface ChannelClaimData {
     readonly channelId: string
     readonly channelType: string
     readonly peerId: string
+    /** The group's name, when the channel knows it: written by its members, so shown, never obeyed. */
+    readonly peerName?: string
     readonly sessionKey: string
     readonly text: string
     readonly senderId?: string
@@ -306,10 +308,13 @@ export interface ChannelClaimData {
 export type ChannelClaimOutcome =
     | { readonly kind: "none" }
     | { readonly kind: "handled"; readonly reply?: string }
-    | { readonly kind: "pass" }
+    /** `note` is the embedder's word to the agent about this message, for this turn only. */
+    | { readonly kind: "pass"; readonly note?: string }
     | { readonly kind: "failed"; readonly detail: ErrorDetail }
 
 const DEFAULT_CLAIM_TIMEOUT_MS = 5_000
+/** What `POST /messages` allows a `runtimeNote` to be: the two are the same note. */
+const MAX_CLAIM_NOTE_CHARS = 8_000
 
 function claimFailed(url: string, why: string): ErrorDetail {
     return {
@@ -490,7 +495,12 @@ export class WebhookDispatcher {
                 typeof answer === "object" && answer !== null
                     ? (answer as Record<string, unknown>)
                     : {}
-            if (record.action === "pass") return { kind: "pass" }
+            if (record.action === "pass") {
+                const note = typeof record.note === "string" ? record.note.trim() : ""
+                return note === ""
+                    ? { kind: "pass" }
+                    : { kind: "pass", note: note.slice(0, MAX_CLAIM_NOTE_CHARS) }
+            }
             if (record.action !== "handled") return failed("no action of handled or pass")
             return typeof record.reply === "string" && record.reply.trim() !== ""
                 ? { kind: "handled", reply: record.reply }

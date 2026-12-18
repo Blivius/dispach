@@ -161,7 +161,7 @@ describe("sessions.scope: owner", () => {
         expect(sent.at(-1)?.recipient).toBe("120363@g.us")
         const keys = (await agent.store.sessions.list("milo")).map((s) => s.sessionKey)
         expect(keys).toEqual(["tg:120363@g.us"])
-        expect(seen.at(-1)?.map((m) => m.content)).toContain("Moeen: what's on today?")
+        expect(seen.at(-1)?.map((m) => m.content)).toContain("Moeen (moeen): what's on today?")
         await runtime.stop()
     })
 
