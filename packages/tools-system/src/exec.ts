@@ -30,6 +30,7 @@
 import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
 import {
+    BRAND,
     plainFiles,
     type Tool,
     type ToolContext,
@@ -316,9 +317,20 @@ export function render(input: RenderInput): string {
                 "A resource limit stopped it (tools.providers.system.limits), which a person sets. Do less at once, or ask them for more.",
             )
         }
+        if (
+            /^sandhold: this kernel's Landlock is ABI \d+, which cannot stop a file being truncated/m.test(
+                said,
+            )
+        ) {
+            // The launcher is reachable only by asking for it: below ABI 3 it cannot stop a command
+            // emptying any file this user owns, other agents' and the store included (21.65).
+            notes.push(
+                `Nothing ran. This kernel is older than Linux 6.2, where the sandbox cannot stop a command emptying files that are not the agent's. A person upgrades the kernel, or starts the runtime with ${BRAND.envPrefix}SANDHOLD set to an empty value, which uses the python3 launcher: it still keeps writes inside the agent's places, but any file this user owns can then be emptied. You cannot change this.`,
+            )
+        }
         if (/^sandhold: .* is denied inside a write root/m.test(said)) {
             notes.push(
-                "Nothing ran. tools.providers.system.writeRoots covers the folder the runtime keeps command output in, and this system cannot keep it closed. A person narrows writeRoots, or starts the runtime with TMPDIR outside them; you cannot.",
+                `Nothing ran. tools.providers.system.writeRoots covers the folder the runtime keeps command output in, and this system cannot keep it closed. A person narrows writeRoots, or starts the runtime with ${BRAND.envPrefix}HOME outside them; you cannot.`,
             )
         }
     }

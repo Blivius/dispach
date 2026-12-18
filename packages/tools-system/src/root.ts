@@ -111,9 +111,9 @@ export function outputDir(agentDir: string): string {
 
 /**
  * Make the folder a command's output goes to: the agent's own where it has one, else the shared one.
- * Its path can be guessed and the temp directory may be open to every user, so what is already there is
- * used only when nobody else could have made it or can write in it. `files` is a confined agent's: under
- * the Python launcher an operator's writeRoots may cover the temp directory.
+ * Its path can be guessed and `<PREFIX>HOME` may name a shared folder, so what is already there is used
+ * only when nobody else could have made it or can write in it. `files` is a confined agent's: under the
+ * Python launcher an operator's writeRoots may cover the folder.
  */
 export async function makeOutputDir(own?: string, files: AgentFiles = plainFiles): Promise<string> {
     for (const dir of own === undefined ? [spillDir()] : [spillDir(), own]) {

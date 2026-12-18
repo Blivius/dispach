@@ -108,11 +108,14 @@ const pathIn = (text: string) => /(\/\S+\.(?:log|out))/.exec(text)?.[1] ?? "no p
 
 const home = process.env.HOME
 const temp = process.env.TMPDIR
+const state = process.env.DISPACH_HOME
 const named = process.env.DISPACH_SANDHOLD
 afterEach(() => {
     process.env.HOME = home
     if (temp === undefined) delete process.env.TMPDIR
     else process.env.TMPDIR = temp
+    if (state === undefined) delete process.env.DISPACH_HOME
+    else process.env.DISPACH_HOME = state
     if (named === undefined) delete process.env.DISPACH_SANDHOLD
     else process.env.DISPACH_SANDHOLD = named
     resetConfineSupport()
@@ -297,6 +300,25 @@ test("DISPACH_SANDHOLD names the binary, and empty turns sandhold off", () => {
     expect(findSandhold().why).toContain("which is not a program")
 })
 
+test("below Linux 6.2 sandhold refuses, and the note names the launcher as a person's choice (21.65)", async () => {
+    // sandhold's own line, as it prints it on Landlock ABI 1 or 2; the kernel here is newer.
+    const bin = mkdtempSync(join(tmpdir(), "confine-abi-"))
+    const stub = join(bin, "sandhold")
+    writeFileSync(
+        stub,
+        '#!/bin/sh\necho "sandhold: this kernel\'s Landlock is ABI 2, which cannot stop a file being truncated; sandhold needs ABI 3 (Linux 6.2)" >&2\nexit 125\n',
+        { mode: 0o755 },
+    )
+    process.env.DISPACH_SANDHOLD = stub
+    resetConfineSupport()
+    const { run } = await silo({ confine: "workspace" })
+    const said = await run("echo ran")
+    expect(said).not.toContain("ran\n")
+    expect(said).toContain("exit code 125")
+    expect(said).toContain("DISPACH_SANDHOLD set to an empty value")
+    expect(said).toContain("can then be emptied")
+})
+
 test("without sandhold, network or limits refuse rather than run unheld", async () => {
     process.env.DISPACH_SANDHOLD = ""
     resetConfineSupport()
@@ -438,11 +460,12 @@ test("with confineReads alone, file_read opens the output path exec names", asyn
 })
 
 test.if(sandhold)(
-    "a writeRoot that covers the temp directory does not open the runtime's output folders",
+    "a writeRoot that covers the runtime's state folder does not open its output folders",
     async () => {
         // A temp directory of its own: sandhold looks through a whole write root before it starts.
         const temp = mkdtempSync(join(tmpdir(), "confine-temp-"))
         process.env.TMPDIR = temp
+        process.env.DISPACH_HOME = temp
         const { dir, other, run } = await silo({ confine: "agent", writeRoots: [temp] })
         expect(dirname(spillDir())).toBe(temp)
         const own = outputDir(dir)
@@ -650,6 +673,7 @@ test.if(process.platform === "linux")(
         if (confineUnsupported() !== undefined) return
         const temp = mkdtempSync(join(tmpdir(), "confine-launcher-"))
         process.env.TMPDIR = temp
+        process.env.DISPACH_HOME = temp
         const { other, run, script } = await silo({ confine: "agent", writeRoots: [temp] })
         // silo() made the agents under the temp folder too, so b has to be out of it.
         const b = join(realpathSync(tmpdir()), "..", `b-${basename(temp)}`)

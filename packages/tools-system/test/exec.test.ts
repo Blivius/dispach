@@ -385,7 +385,7 @@ test("small output leaves nothing behind in the spill directory", async () => {
     const output = await handler(dir)({ command: "echo tidy" }, toolContext({ dir }))
     expect(output).toBe("tidy")
     // No path is offered, so keeping the file would be litter nobody will ever open.
-    expect(output.includes(tmpdir())).toBe(false)
+    expect(output.includes(spillDir())).toBe(false)
 })
 
 test("readOutput reports the size before the preview was taken", async () => {
@@ -463,9 +463,9 @@ test("a long command full of quotes starts, with and without a terminal", async 
 })
 
 test("the output folder is used only when it is this user's own", async () => {
-    const before = process.env.TMPDIR
+    const before = process.env.DISPACH_HOME
     const temp = tempDir()
-    process.env.TMPDIR = temp
+    process.env.DISPACH_HOME = temp
     try {
         const shared = spillDir()
         const run = (confineReads: boolean) =>
@@ -498,8 +498,42 @@ test("the output folder is used only when it is this user's own", async () => {
         expect(await run(true)).toBe("hi")
         expect(await run(false)).toBe("hi")
     } finally {
-        if (before === undefined) delete process.env.TMPDIR
-        else process.env.TMPDIR = before
+        if (before === undefined) delete process.env.DISPACH_HOME
+        else process.env.DISPACH_HOME = before
+    }
+})
+
+test("spilled output is kept in the runtime's state folder, not the temp directory (21.64)", async () => {
+    // A container's /tmp is often memory: one long output there took down a 300 MB runtime, and a
+    // restart emptied it while the model still held the path.
+    const before = { home: process.env.DISPACH_HOME, temp: process.env.TMPDIR }
+    const state = tempDir()
+    const temp = tempDir()
+    const dir = tempDir()
+    process.env.DISPACH_HOME = state
+    process.env.TMPDIR = temp
+    try {
+        for (const confineReads of [false, true]) {
+            const output = await execHandler({
+                sessions: new ShellSessions(),
+                env: process.env,
+                roots: resolveRoots(dir, [], confineReads),
+            })(
+                { command: "awk 'BEGIN { while (i++ < 2000) print \"0123456789\" }'" },
+                toolContext({ dir }),
+            )
+            const path = /(\/[^\s]+\.log)/.exec(output)?.[1] ?? ""
+            expect(path.startsWith(`${join(state, "output")}/`)).toBe(true)
+            expect(readdirSync(temp)).toEqual([])
+        }
+    } finally {
+        for (const [key, value] of [
+            ["DISPACH_HOME", before.home],
+            ["TMPDIR", before.temp],
+        ] as const) {
+            if (value === undefined) delete process.env[key]
+            else process.env[key] = value
+        }
     }
 })
 

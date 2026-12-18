@@ -49,7 +49,7 @@ export function execOutputUnsafe(path: string, why: string): ToolError {
     return new ToolError({
         code: "exec_output_unsafe",
         message: `The command was not run: its output cannot be kept in ${path} (${why}).`,
-        hint: "Output goes there so that it can be read back, and only a folder that belongs to this user alone is used. A person on this machine removes it, or starts the runtime with TMPDIR set to a directory of its own.",
+        hint: `Output goes there so that it can be read back, and only a folder that belongs to this user alone is used. A person on this machine removes it, or starts the runtime with ${BRAND.envPrefix}HOME set to a folder of its own.`,
     })
 }
 

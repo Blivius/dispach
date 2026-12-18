@@ -183,9 +183,9 @@ function lookFor(env: NodeJS.ProcessEnv): { path?: string; why: string } {
  * folder and the folder of agents are closed instead, the agent's own roots excepted. `.git/config`
  * stays writable, as under the launcher; sandhold still keeps `.git/hooks` and the shell's startup files.
  *
- * The runtime's output folders are closed, the agent's own excepted for reading: macOS reads the temp
- * directory by default, and an operator's writeRoots may cover it. Landlock only adds, so under the
- * Python launcher such a writeRoot does open them to a command.
+ * The runtime's output folders are closed, the agent's own excepted for reading: an operator's
+ * writeRoots may cover them. Landlock only adds, so under the Python launcher such a writeRoot does
+ * open them to a command.
  */
 export function sandholdSettings(
     confinement: Confinement,
