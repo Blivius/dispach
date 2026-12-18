@@ -29,7 +29,7 @@ import {
 } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { BRAND, HarnessError, processAlive, readManifestHeader, SqliteStore } from "@dispach/core"
+import { BRAND, HarnessError, processAlive, SqliteStore } from "@dispach/core"
 import { realpathOr, selfInvocation } from "#lib/binary"
 import { EXIT_FAILURE, EXIT_OK, LOG_POLL_MS } from "#lib/const"
 import {
@@ -54,6 +54,7 @@ import {
 } from "#lib/launchd"
 import { HOST_LEASE, liveHosts } from "#lib/lifecycle"
 import { type FollowIO, followLogs } from "#lib/log-follow"
+import { headerOf } from "#lib/manifest-header"
 import { bytes, indent, keyValue, tildify } from "#lib/render"
 import { listAgents, logPaths, sandboxRoot, serverLogPaths, storePath } from "#lib/sandbox"
 import { type Exec, resolveServiceManager, unsupported } from "#lib/service"
@@ -758,7 +759,7 @@ function followIO(): FollowIO {
  * is most needed — on the machine where something is already wrong.
  */
 function agentIdOf(manifestPath: string): string {
-    const header = readManifestHeader(manifestPath)
+    const header = headerOf(manifestPath)
     if (header.id === undefined || header.id === "") {
         throw new HarnessError({
             code: "cli_daemon_agent_id_missing",

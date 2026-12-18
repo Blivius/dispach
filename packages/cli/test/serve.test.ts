@@ -443,6 +443,7 @@ describe("a broken agent does not take the host down", () => {
         for (const [id, keyEnv, extra] of [
             ["fine", "MODEL_API_KEY", ""],
             ["halfdone", "KEY_NOBODY_SET", ""],
+            ["badrule", "MODEL_API_KEY", 'tools:\n  policy:\n    deny: ["exec(command:rm *)"]\n'],
             [
                 "mediahalf",
                 "MODEL_API_KEY",
@@ -534,6 +535,8 @@ ${extra}`,
         expect(out).toContain("NOT served")
         expect(out).toContain("halfdone")
         expect(out).toContain("KEY_NOBODY_SET")
+        expect(out).toContain("badrule")
+        expect(out).toContain("tools.policy.deny[0]")
         expect(out).toContain("mediahalf")
         expect(out).toContain("MEDIA_KEY_NOBODY_SET")
     }, 30_000)

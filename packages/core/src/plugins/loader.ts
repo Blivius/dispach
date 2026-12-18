@@ -61,6 +61,7 @@ import {
     pluginSetupFailed,
 } from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import type { PluginRef } from "../manifest/schema.ts"
 import type { MediaProviderFactory } from "../media/provider.ts"
@@ -107,6 +108,7 @@ export interface LoadPluginsOptions {
     readonly pluginRoot?: string
     readonly agentId: string
     readonly paths: PluginPaths
+    readonly files?: AgentFiles
     readonly env: EnvSource
     readonly bus: EventBus
     readonly logger?: Logger
@@ -411,6 +413,7 @@ export async function loadPlugins(options: LoadPluginsOptions): Promise<LoadedPl
                 config: validateConfig(plugin, config),
                 agentId: options.agentId,
                 paths: options.paths,
+                ...(options.files === undefined ? {} : { files: options.files }),
                 env: options.env,
                 logger: options.logger ?? busLogger(options.bus, plugin.name, options.agentId),
                 events: options.bus,
@@ -561,6 +564,7 @@ export interface AgentPluginSupplyOptions {
     readonly refs: readonly (string | { spec: string; config?: Record<string, unknown> })[]
     readonly agentId: string
     readonly paths: PluginPaths
+    readonly files?: AgentFiles
     readonly env: EnvSource
     readonly bus: EventBus
     readonly builtIn?: BuiltInPlugins
@@ -601,6 +605,7 @@ export async function agentPluginSupply(
         ),
         agentId: options.agentId,
         paths: options.paths,
+        ...(options.files === undefined ? {} : { files: options.files }),
         env: options.env,
         bus: options.bus,
         ...(options.builtIn === undefined ? {} : { builtIn: options.builtIn }),

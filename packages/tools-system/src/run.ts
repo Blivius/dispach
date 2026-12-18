@@ -17,10 +17,12 @@
  *   that the two are no longer distinguishable, and that is the right trade: a compiler's error is
  *   useless without the line of output it refers to.
  *
- * ## The status sidecar
+ * ## The status descriptor
  *
  * A second, tiny file receives the exit code and the final working directory, written by the wrapper
- * after the command finishes. It exists because neither can be trusted from the spawn alone:
+ * after the command finishes. The shell gets it as an open descriptor, never as a path: this process is
+ * not confined, so a path the command can write is one it can turn into a link to any file this process
+ * can. It exists because neither can be trusted from the spawn alone:
  *
  * - Under `pty: true` the command runs beneath `script`, whose own exit status is not the command's
  *   on every platform. A wrong exit code is a *silent* wrong answer — a failed build reported as
@@ -36,8 +38,9 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process"
-import { mkdir, open, readFile } from "node:fs/promises"
-import { subcommands } from "@dispach/core"
+import { closeSync, readSync } from "node:fs"
+import { isAbsolute } from "node:path"
+import { plainFiles, subcommands } from "@dispach/core"
 import { type Confinement, confinedCommand, confinedTemp } from "./confine.ts"
 import { execPtyUnavailable, execSpawnFailed, execTooManyBackground } from "./errors.ts"
 
@@ -127,18 +130,16 @@ export interface RunRequest {
     readonly signal: AbortSignal
     /** Merged stdout and stderr. */
     readonly outPath: string
-    /** Exit code on the first line, final working directory on the second. */
-    readonly statusPath: string
     /**
-     * Run inside the agent's own directory under Landlock (`confine.ts`). `TMPDIR` and `HOME` move
-     * to its private temp, and the caller puts `statusPath` there too, since the command writes it.
+     * Run inside the agent's own directory under sandhold or Landlock (`confine.ts`). `TMPDIR` and `HOME` move
+     * to its private temp; `outPath` must be somewhere the command cannot write.
      */
     readonly confine?: Confinement
 }
 
 export interface RunResult {
     readonly ending: RunEnding
-    /** From the sidecar where there is one, from the spawn otherwise. Absent when nothing waited. */
+    /** From the status where the shell wrote one, from the spawn otherwise. Absent when nothing waited. */
     readonly code?: number
     readonly killedBy?: string
     readonly cwdAfter?: string
@@ -188,52 +189,66 @@ function shellQuote(value: string): string {
 }
 
 /**
- * The command, followed by the two lines that report on it.
+ * What runs the command, its first argument, and then reports on it in two lines.
  *
- * Newline-separated rather than `{ …; }` or `… ;` because the command is written by a model and may
- * legitimately end in a comment, a background `&`, or a here-document — all of which a wrapper that
- * appends on the same line would break. A newline terminates any of them.
+ * An argument rather than text pasted in here, because one argument is limited to 128 KB on Linux and
+ * quoting makes a command longer. And `eval` because the command is written by a model and may
+ * legitimately end in a comment, a background `&`, or a here-document, all of which a wrapper that
+ * appends to it would break. `3>&-` closes the status for the command alone, so an `exec 3>notes.txt`
+ * of its own cannot send our two lines into that file.
+ *
+ * To do that, the shell keeps 3 open as 10 until `eval` returns. In bash (`/bin/sh` on macOS) a command
+ * can name 10, and its own `exec 10>file` would then be the status, so there the status moves to 199
+ * first. Programs the command starts inherit that one; all they can do with it is misreport the command.
  *
  * `$?` is captured on the very next line, before anything else can overwrite it, and re-raised at the
  * end so the spawn's own exit status stays truthful for the non-pty path.
  */
-export function buildWrapper(command: string, statusPath: string): string {
-    return [
-        command,
-        "__code=$?",
-        `{ printf '%s\\n' "$__code"; pwd; } > ${shellQuote(statusPath)} 2>/dev/null`,
-        "exit $__code",
-    ].join("\n")
-}
+export const WRAPPER = [
+    "__command=$1; shift; __status=3",
+    // `true` first: a failed `exec` would end the shell, and the command would never run.
+    `if [ -n "$BASH_VERSION" ] && { true >&3; } 2>/dev/null; then __status=199; exec 199>&3 3>&-; fi`,
+    `eval "$__command" 3>&-`,
+    "__code=$?",
+    `{ { printf '%s\\n' "$__code"; pwd; } >&"$__status"; } 2>/dev/null`,
+    "exit $__code",
+].join("\n")
 
 /**
- * How to run the wrapper, with or without a terminal.
+ * Confined, the status arrives as stdin and moves to 3 here: sandhold lets nothing above 2 through to a
+ * command on Linux, so that no file its caller holds open escapes the sandbox.
+ */
+const STATUS_FROM_STDIN = 'exec 3<&0 </dev/null; exec "$@"'
+
+/**
+ * How to run a command in the wrapper, with or without a terminal.
  *
  * A pty needs a native module or a helper binary, and `script` is the helper every Unix already has.
  * Its two calling conventions differ, which is the whole reason this is a function: util-linux takes
- * the command as a string after `-c`, BSD (and therefore macOS) takes it as trailing argv. Both forms
- * are passed as separate argv entries, so nothing here has to be shell-quoted a second time.
+ * the command as a string after `-c`, which is the one place it has to be quoted; BSD (and therefore
+ * macOS) takes it as trailing argv.
  *
  * `SHELL` is forced to `/bin/sh` for the pty path: util-linux `script` hands its command string to
  * `$SHELL`, and an interactive user's fish or zsh would parse it under different rules than the one
  * the wrapper was written for.
  */
 export function commandLine(
-    wrapper: string,
+    command: string,
     pty: boolean,
     platform: string = process.platform,
 ): { file: string; args: string[]; env: Record<string, string> } {
-    if (!pty) return { file: "/bin/sh", args: ["-c", wrapper], env: {} }
+    const args = ["-c", WRAPPER, "/bin/sh", command]
+    if (!pty) return { file: "/bin/sh", args, env: {} }
     if (platform === "linux") {
         return {
             file: "script",
-            args: ["-qec", `/bin/sh -c ${shellQuote(wrapper)}`, "/dev/null"],
+            args: ["-qec", ["/bin/sh", ...args].map(shellQuote).join(" "), "/dev/null"],
             env: { SHELL: "/bin/sh" },
         }
     }
     return {
         file: "script",
-        args: ["-q", "/dev/null", "/bin/sh", "-c", wrapper],
+        args: ["-q", "/dev/null", "/bin/sh", ...args],
         env: { SHELL: "/bin/sh" },
     }
 }
@@ -249,21 +264,23 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
     }
 }
 
-/** Exit code and final directory, as the wrapper left them. Absent file means it never got there. */
-export async function readStatus(path: string): Promise<{ code?: number; cwd?: string }> {
-    try {
-        const [first, second] = (await readFile(path, "utf8")).split("\n")
-        const code = Number.parseInt(first ?? "", 10)
-        const cwd = second?.trim()
-        return {
-            ...(Number.isNaN(code) ? {} : { code }),
-            ...(cwd === undefined || cwd === "" ? {} : { cwd }),
-        }
-    } catch {
-        // The shell exited before reaching the wrapper's tail — `exec`, `exit`, or a fatal signal.
-        // The spawn's own exit code is used instead, which is right in exactly those cases.
-        return {}
-    }
+/** More than an exit code and the longest path. What a command may have added is not read into memory. */
+const STATUS_BYTES = 8_192
+
+/**
+ * Exit code and final directory, as the wrapper left them. Empty means it never got there — `exec`,
+ * `exit`, or a fatal signal — and the spawn's own exit code is used, which is right in exactly those cases.
+ * Anything else is not the wrapper's, and a directory read from it would fail the next call.
+ */
+export async function readStatus(status: {
+    readonly fd: number
+}): Promise<{ code?: number; cwd?: string }> {
+    const buffer = Buffer.alloc(STATUS_BYTES)
+    const bytesRead = readSync(status.fd, buffer, 0, STATUS_BYTES, 0)
+    const [first, second] = buffer.toString("utf8", 0, bytesRead).split("\n")
+    if (!/^\d+$/.test(first ?? "")) return {}
+    const cwd = second?.trim() ?? ""
+    return { code: Number(first), ...(isAbsolute(cwd) ? { cwd } : {}) }
 }
 
 export async function runCommand(request: RunRequest): Promise<RunResult> {
@@ -276,20 +293,67 @@ export async function runCommand(request: RunRequest): Promise<RunResult> {
         throw execTooManyBackground(backgroundedCommands().map((entry) => entry.command))
     }
 
-    const wrapper = buildWrapper(request.command, request.statusPath)
-    const line = commandLine(wrapper, request.pty)
-    const { file, args } =
+    const line = commandLine(request.command, request.pty)
+    const { file, args, held } =
         request.confine === undefined
-            ? line
-            : confinedCommand(request.confine, line.file, line.args)
+            ? { ...line, held: [] }
+            : await confinedCommand(request.confine, "/bin/sh", [
+                  "-c",
+                  STATUS_FROM_STDIN,
+                  "sh",
+                  line.file,
+                  ...line.args,
+              ])
+    try {
+        return await prepared(request, file, args, held, line.env)
+    } finally {
+        for (const fd of held) closeSync(fd)
+    }
+}
+
+/** The output and status files opened, and the command run on them. */
+async function prepared(
+    request: RunRequest,
+    file: string,
+    args: readonly string[],
+    held: readonly number[],
+    lineEnv: Readonly<Record<string, string>>,
+): Promise<RunResult> {
     const temp = request.confine === undefined ? undefined : confinedTemp(request.confine.agentDir)
-    if (temp !== undefined) await mkdir(temp, { recursive: true })
-    const env = temp === undefined ? line.env : { ...line.env, TMPDIR: temp, HOME: temp }
+    // A confined command may have put a link at either of these: `.tmp` is its own, and an operator's
+    // writeRoots can cover the output folder.
+    const files = request.confine?.files ?? plainFiles
+    if (temp !== undefined) files.mkdirSync(temp)
+    const env = temp === undefined ? lineEnv : { ...lineEnv, TMPDIR: temp, HOME: temp }
 
     // Opened before the spawn so a failure to create it is reported as itself rather than as a
     // command that mysteriously produced nothing.
-    const handle = await open(request.outPath, "w")
+    const out = files.openSync(request.outPath, "w")
+    try {
+        const statusPath = `${request.outPath}.status`
+        const status = files.openSync(statusPath, "w+")
+        try {
+            // Only the descriptor is used from here.
+            files.removeSync(statusPath)
+            return await supervise(request, file, args, env, out, status, held)
+        } finally {
+            closeSync(status)
+        }
+    } finally {
+        closeSync(out)
+    }
+}
 
+/** Start the child on the two open files, and wait for it to end or to be left running. */
+async function supervise(
+    request: RunRequest,
+    file: string,
+    args: readonly string[],
+    env: Readonly<Record<string, string>>,
+    out: number,
+    status: number,
+    held: readonly number[],
+): Promise<RunResult> {
     let child: ChildProcess
     try {
         child = spawn(file, args, {
@@ -297,11 +361,13 @@ export async function runCommand(request: RunRequest): Promise<RunResult> {
             env: { ...request.env, ...env } as NodeJS.ProcessEnv,
             // stdin is closed rather than inherited: a command that asks a question gets EOF and
             // fails, instead of hanging until the deadline holding a terminal nobody is watching.
-            stdio: ["ignore", handle.fd, handle.fd],
+            stdio:
+                request.confine === undefined
+                    ? ["ignore", out, out, status]
+                    : [status, out, out, ...held],
             detached: true,
         })
     } catch (cause) {
-        await handle.close()
         throw execSpawnFailed(request.command, String(cause))
     }
 
@@ -378,15 +444,15 @@ export async function runCommand(request: RunRequest): Promise<RunResult> {
                 ...(child.pid === undefined ? {} : { pid: child.pid }),
             })
         })
-    }).finally(() => handle.close())
+    })
 
-    const status = await readStatus(request.statusPath)
+    const reported = await readStatus({ fd: status })
     return {
         ...ending,
-        // The sidecar wins. Under `pty` the spawn's status is `script`'s, not the command's, and a
-        // build that failed being reported as exit 0 is the worst shape a bug in here could take.
-        ...(status.code === undefined ? {} : { code: status.code }),
-        ...(status.cwd === undefined ? {} : { cwdAfter: status.cwd }),
+        // The shell's own report wins. Under `pty` the spawn's status is `script`'s, not the command's,
+        // and a build that failed being reported as exit 0 is the worst shape a bug in here could take.
+        ...(reported.code === undefined ? {} : { code: reported.code }),
+        ...(reported.cwd === undefined ? {} : { cwdAfter: reported.cwd }),
     }
 }
 

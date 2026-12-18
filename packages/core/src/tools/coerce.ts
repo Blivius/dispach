@@ -13,7 +13,7 @@
 
 import { nearest } from "../nearest.ts"
 import { typeWords } from "./json-schema.ts"
-import type { FieldError, JsonSchemaNode, JsonType, ToolSpec } from "./types.ts"
+import type { FieldError, JsonSchemaNode, JsonType, ToolIntent, ToolSpec } from "./types.ts"
 
 export interface CoercionSuccess {
     readonly ok: true
@@ -286,10 +286,15 @@ function convertOne(node: JsonSchemaNode, value: unknown, _field: string): Conve
  * Every problem is collected: a block with three bad fields should produce three field errors, so
  * the single repair step can fix all of them at once instead of discovering them one at a time.
  */
-export function coerceArgs(spec: ToolSpec, raw: Readonly<Record<string, unknown>>): Coercion {
+export function coerceArgs(
+    spec: ToolSpec,
+    raw: Readonly<Record<string, unknown>>,
+    quotedEmpty: ToolIntent["quotedEmpty"] = [],
+): Coercion {
     const properties = spec.parameters.properties
     const names = Object.keys(properties)
     const required = new Set(spec.parameters.required ?? [])
+    const mayBeEmpty = new Set(spec.mayBeEmpty ?? [])
 
     const byNormalised = new Map<string, string[]>()
     for (const name of names) {
@@ -303,7 +308,7 @@ export function coerceArgs(spec: ToolSpec, raw: Readonly<Record<string, unknown>
     const args: Record<string, unknown> = {}
     const seen = new Set<string>()
 
-    for (const [writtenKey, value] of Object.entries(raw)) {
+    for (const [writtenKey, written] of Object.entries(raw)) {
         const candidates = byNormalised.get(normaliseKey(writtenKey)) ?? []
         // Two declared fields differing only in case or separator: tolerant matching would have to
         // pick one, so it refuses and names both. This is a provider schema problem, and guessing
@@ -332,8 +337,11 @@ export function coerceArgs(spec: ToolSpec, raw: Readonly<Record<string, unknown>
         if (node === undefined) continue
 
         // An empty value is an omission, not a value. `subject:` with nothing after it is the model
-        // saying it has nothing — treating it as the empty string would send a blank email.
-        if (typeof value === "string" && value.trim() === "") continue
+        // saying it has nothing — treating it as the empty string would send a blank email. A field the
+        // tool lists in `mayBeEmpty` takes it as written; NLT's bare `content:` arrives as undefined.
+        const value = mayBeEmpty.has(name) && quotedEmpty.includes(writtenKey) ? "" : written
+        if (value === undefined) continue
+        if (typeof value === "string" && value.trim() === "" && !mayBeEmpty.has(name)) continue
 
         seen.add(name)
         const converted = convert(node, value, name)
@@ -359,7 +367,7 @@ export function coerceArgs(spec: ToolSpec, raw: Readonly<Record<string, unknown>
                 message: "is required but was not given.",
                 hint: `Add a line \`${name}: <value>\`${
                     node.description === undefined ? "" : ` — ${node.description.trim()}`
-                }.`,
+                }.${mayBeEmpty.has(name) ? ` If it is meant to be empty, write \`${name}: ""\`.` : ""}`,
             })
             continue
         }

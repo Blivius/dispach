@@ -294,6 +294,37 @@ function reduceChild(state: TranscriptState, event: AnyEvent): TranscriptState {
 }
 
 function reduceEvent(state: TranscriptState, event: AnyEvent): TranscriptState {
+    // Before the subagent branch, which drops what it does not draw: a child turn's question is still a
+    // question this person has to answer, and dropping it left the turn waiting on nobody.
+    if (event.type === "approval.requested") {
+        const { approvalId, slug, match, workdir, mutating, reason } = event.data
+        const queued = state.approvals ?? []
+        if (queued.some((view) => view.approvalId === approvalId)) return state
+        return {
+            ...state,
+            approvals: [
+                ...queued,
+                {
+                    approvalId,
+                    slug,
+                    mutating,
+                    reason,
+                    ...(match === undefined ? {} : { match }),
+                    ...(workdir === undefined ? {} : { workdir }),
+                },
+            ],
+        }
+    }
+    if (event.type === "approval.resolved") {
+        // However it ended — here, in another client, or with its turn — it is no longer a question.
+        const queued = state.approvals ?? []
+        return queued.some((view) => view.approvalId === event.data.approvalId)
+            ? {
+                  ...state,
+                  approvals: queued.filter((view) => view.approvalId !== event.data.approvalId),
+              }
+            : state
+    }
     if (event.parentTurnId !== undefined) return reduceChild(state, event)
     switch (event.type) {
         case "handoff.start": {

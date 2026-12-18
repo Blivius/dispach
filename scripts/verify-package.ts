@@ -16,7 +16,13 @@
  * than running the CLI, and that `dispach/client` pulls in no terminal UI. Every one of those was
  * wrong at some point while this package was being shaped.
  *
+ * And, with `--sandhold`, that this machine's sandhold platform package installs beside it, where
+ * the lookup in tools-system resolves it, and runs at this version. The release and the canary pass
+ * it after the binary is built into `crates/sandhold/npm/<os>-<arch>/bin/`; without it the check is
+ * skipped by name, since a checkout has no binary there.
+ *
  *     bun run verify:package
+ *     bun run verify:package --sandhold
  */
 
 import {
@@ -117,9 +123,27 @@ try {
     check("npm has nothing to correct in package.json", corrected.length === 0)
     for (const line of corrected) process.stdout.write(`        ${line.trim()}\n`)
 
+    /**
+     * The platform package, packed and installed **with** the tarball. npm skips an optional
+     * dependency it cannot fetch with exit 0 (measured, npm 11), so before publishing the only way to
+     * install the pin is to hand npm a tarball that satisfies it.
+     */
+    const platform = `sandhold-${process.platform}-${process.arch}`
+    const wrapper = join(ROOT, "crates", "sandhold", "npm", `${process.platform}-${process.arch}`)
+    const withSandhold = process.argv.includes("--sandhold")
+    const extra: string[] = []
+    if (withSandhold) {
+        const binary = join(wrapper, "bin", "sandhold")
+        if (!existsSync(binary)) throw new Error(`--sandhold, but there is no binary at ${binary}`)
+        const [packedWrapper] = JSON.parse(
+            run("npm", ["pack", "--json", "--pack-destination", work], wrapper),
+        ) as [{ filename: string }]
+        extra.push(join(work, packedWrapper.filename))
+    }
+
     process.stdout.write("installing into a clean directory\n")
     writeFileSync(join(work, "package.json"), JSON.stringify({ name: "consumer", type: "module" }))
-    run("npm", ["install", "--no-audit", "--no-fund", join(work, tarball.filename)], work)
+    run("npm", ["install", "--no-audit", "--no-fund", join(work, tarball.filename), ...extra], work)
 
     process.stdout.write("using it\n")
     const cli = run(join(work, "node_modules", ".bin", "dispach"), ["--version"], work).trim()
@@ -142,6 +166,29 @@ try {
      * door of the whole project, empty, with nothing anywhere reporting it. It is copied from the
      * root README at build time rather than maintained twice.
      */
+    if (withSandhold) {
+        // Resolved from the bundle's own directory, the way `createRequire(import.meta.url)` in
+        // tools-system does once bundled into `dist/`.
+        const found = run(
+            "node",
+            [
+                "-e",
+                `const r = require("node:module").createRequire(process.argv[1]); console.log(r.resolve("${platform}/package.json"))`,
+                join(work, "node_modules", "dispach", "dist", "index.js"),
+            ],
+            work,
+        ).trim()
+        const binary = join(dirname(found), "bin", "sandhold")
+        const said = existsSync(binary) ? run(binary, ["--version"], work).trim() : "missing"
+        check(
+            `${platform} installs where the lookup finds it, and runs`,
+            said === `sandhold ${expected}`,
+            said,
+        )
+    } else {
+        process.stdout.write(`  skip  ${platform}: no --sandhold, so no binary to install\n`)
+    }
+
     const readme = join(work, "node_modules", "dispach", "README.md")
     const readmeBytes = existsSync(readme) ? statSync(readme).size : 0
     check("it ships a readme", readmeBytes > 1000, `${readmeBytes} bytes`)

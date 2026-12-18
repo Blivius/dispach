@@ -7,8 +7,9 @@
  * cost win.
  */
 
+import { BRAND } from "../brand.ts"
 import type { ErrorDetail } from "../errors.ts"
-import { unknownModelRole } from "../errors.ts"
+import { ConfigError, unknownModelRole } from "../errors.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import type { AgentManifest, ModelRole, ModelRoleConfig } from "../manifest/schema.ts"
 import { customRoleNames, DEFAULT_MODEL_API, MODEL_ROLES } from "../manifest/schema.ts"
@@ -87,15 +88,64 @@ export interface ResolveRolesOptions {
     readonly onFallback?: (info: FallbackInfo) => void
     /** The signed-in ChatGPT plan, offered by a local host only (decision 18.3). */
     readonly planCredentials?: PlanCredentials
+    /** Keys saved on this machine, for a role that names one with `credential:` (decision 21.5). */
+    readonly credentials?: CredentialSource
+}
+
+/** A saved API key: its value, and the variable name a transport reads it under. */
+export interface StoredKey {
+    readonly key: string
+    readonly keyEnv: string
+}
+
+/**
+ * Looks a `credential:` name up on disk. The host supplies it, because core never chooses where the
+ * machine's credentials live; reading a file at load is not network, so this runs before readiness.
+ */
+export type CredentialSource = (name: string) => StoredKey | undefined
+
+/**
+ * A role that names `credential:` read as the role that names its key's variable, with the value
+ * supplied beside the environment rather than in it. Every transport already reads `apiKeyEnv` from
+ * `env`, so none of them learns a second way to find a key. Throws when the credential is not saved:
+ * the same refusal at load as an unset `apiKeyEnv`, and `validate` reaches it through `resolveRoles`.
+ */
+export function withCredential(
+    config: ModelRoleConfig,
+    field: string,
+    env: EnvSource | undefined,
+    credentials: CredentialSource | undefined,
+): { readonly config: ModelRoleConfig; readonly env: EnvSource | undefined } {
+    const name = config.credential
+    if (name === undefined) return { config, env }
+    const stored = credentials?.(name)
+    if (stored === undefined) {
+        const provider = name.split("@")[0] ?? name
+        const label = name.includes("@") ? ` --label ${name.slice(provider.length + 1)}` : ""
+        throw new ConfigError({
+            code: "model_credential_missing",
+            message: `${field}.credential names ${name}, and no key by that name is saved on this machine.`,
+            hint:
+                credentials === undefined
+                    ? "This host reads no saved credentials. Name the key's variable with apiKeyEnv instead."
+                    : `Save it with \`${BRAND.slug} auth add ${provider}${label}\`, or see what is saved with \`${BRAND.slug} auth list\`.`,
+            field: `${field}.credential`,
+        })
+    }
+    return {
+        config: { ...config, apiKeyEnv: stored.keyEnv },
+        env: { ...(env ?? process.env), [stored.keyEnv]: stored.key },
+    }
 }
 
 /** One configuration's provider, through its transport. Shared by a role and its fallbacks. */
 function providerFor(
-    config: ModelRoleConfig,
+    declared: ModelRoleConfig,
     field: string,
     id: string,
     options: ResolveRolesOptions,
 ): ModelProvider {
+    const { config, env } = withCredential(declared, field, options.env, options.credentials)
     const { transport, options: transportOptions } = transportFor(
         config,
         field,
@@ -106,7 +156,7 @@ function providerFor(
         field,
         config,
         options: transportOptions,
-        ...(options.env === undefined ? {} : { env: options.env }),
+        ...(env === undefined ? {} : { env }),
         ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
         ...(options.onRetry === undefined ? {} : { onRetry: options.onRetry }),
         ...(options.onUsageUnsupported === undefined
@@ -269,11 +319,20 @@ export function windowReport(manifest: AgentManifest): readonly RoleWindow[] {
         const declared = manifest.model[role]
         const config = declared ?? manifest.model.main
         const configuredAs: ModelRole = (declared === undefined ? "main" : role) as ModelRole
+        const found = windowProvenance(config.id, config.capabilities)
+        // `context.window` beats the main model's own number wherever the prompt is budgeted, so a window `init`
+        // measured was being called a floor. The loader fills the field in, so only a different number is known to
+        // have been written. ponytail: one equal to the registry's still reads as the registry's; the loader would
+        // have to record which it was.
+        const window = configuredAs === "main" ? manifest.context.window : undefined
         return {
             role: role as ModelRole,
             configuredAs,
             modelId: config.id,
-            window: windowProvenance(config.id, config.capabilities),
+            window:
+                window === undefined || window === found.contextWindow
+                    ? found
+                    : { source: "manifest", pattern: undefined, contextWindow: window },
         }
     })
 }

@@ -25,8 +25,17 @@
  */
 
 import { BRAND, VERSION } from "@dispach/core"
-import { Box, Text, useApp, useInput } from "ink"
-import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Box, Text, useApp, useStdin } from "ink"
+import {
+    type ComponentType,
+    useCallback,
+    useEffect,
+    useEffectEvent,
+    useMemo,
+    useRef,
+    useState,
+} from "react"
+import { ApprovalCard } from "#components/ApprovalCard"
 import { BRAND_INDENT, Brandmark } from "#components/Brandmark"
 import { CommandOutput } from "#components/CommandOutput"
 import type { ConfigEditorProps } from "#components/ConfigEditor"
@@ -41,9 +50,13 @@ import { StatusBar } from "#components/StatusBar"
 import { Transcript } from "#components/Transcript"
 import { applyIntent, EMPTY_EDITOR, selectionRange, submit } from "#editor"
 import { useElapsed } from "#hooks/useElapsed"
+import { useKeys } from "#hooks/useKeys"
 import { useTerminalSize } from "#hooks/useTerminalSize"
 import { useTurn } from "#hooks/useTurn"
-import { keyContext, keyToIntent } from "#keymap"
+import { keyContext, keyToIntent, mouseIntent } from "#keymap"
+import { CARD_START, type CardState, cardKey, cardLayout } from "#lib/approval-card"
+import { rulesCover } from "#lib/approval-rules"
+import { askAttention, RELEASE_ATTENTION } from "#lib/attention"
 import { chatFrame, composerHit, transcriptHit, transcriptRowsAfterBrand } from "#lib/chat-frame"
 import { copyToClipboard } from "#lib/clipboard"
 import type { EditorRow } from "#lib/config-editor"
@@ -82,6 +95,7 @@ import {
     wordAt,
 } from "#lib/text-selection"
 import { THEME } from "#lib/theme"
+import type { Intent } from "#lib/types"
 import { wordmark } from "#lib/wordmark"
 import { lastStats, transcriptRows } from "#transcript"
 
@@ -127,7 +141,6 @@ export function App({
     warnings,
     freshSession,
     initial,
-    correctKeys,
     showReasoning,
     quiet,
     onRestart,
@@ -139,6 +152,7 @@ export function App({
     catalogue,
     status,
     contextView,
+    onAttention,
 }: AppProps) {
     const { exit } = useApp()
     const size = useTerminalSize()
@@ -214,7 +228,27 @@ export function App({
      */
     const lastPress = useRef<{ at: TextPoint; when: number; clicks: number } | undefined>(undefined)
     // Derived from the buffer rather than stored, so the only palette state is where the cursor is.
-    const palette = pane.kind === "none" ? paletteFor(editor.value) : undefined
+    /**
+     * The question on screen: the head of the queue, while no pane is open. A pane is something the
+     * person opened on purpose and the card waits under it; closing the pane shows the card.
+     */
+    const asking = pane.kind === "none" ? state.approvals?.[0] : undefined
+    /** The card's cursor and reason field, keyed by the question so the next one starts clean. */
+    const [card, setCard] = useState<{ readonly id: string; readonly state: CardState }>({
+        id: "",
+        state: CARD_START,
+    })
+    const cardState = card.id === asking?.approvalId ? card.state : CARD_START
+    /**
+     * Rules granted for the rest of this session by "don't ask again" (decision 21.24).
+     *
+     * Saved to the manifest as well, but a running agent's policy is fixed at load and an attached host
+     * may not reload while a turn holds it — so without these the next identical call would ask again in
+     * the session that just said not to.
+     */
+    const sessionRules = useRef<readonly string[]>([])
+    const palette =
+        pane.kind === "none" && asking === undefined ? paletteFor(editor.value) : undefined
     const [paletteIndex, setPaletteIndex] = useState(0)
 
     const elapsed = useElapsed(busy)
@@ -267,6 +301,12 @@ export function App({
         confirming,
         landing,
         hint: landing,
+        ...(asking === undefined
+            ? {}
+            : {
+                  approvalRows: cardLayout(asking, cardState, columns, state.approvals?.length ?? 1)
+                      .rows,
+              }),
     })
     /**
      * The brand mark, rendered here so the conversation is charged what it actually draws.
@@ -583,7 +623,7 @@ export function App({
     )
 
     // ── the pane has the keyboard while it is open ────────────────────────────────────────
-    useInput(
+    useKeys(
         (input, key) => {
             if (pane.kind !== "output") return
             if (key.escape || input === "q") {
@@ -604,17 +644,224 @@ export function App({
         { isActive: pane.kind === "output" },
     )
 
-    useInput(
-        (input, reported) => {
-            // Modifiers off the wire where they can be had, before anything reads one.
-            //
-            // Ink folds the super bit into `meta` on its legacy path (`modifier & 10`), so `cmd+←` and
-            // `⌥←` arrive as the same keystroke and both word-move — measured in a real Warp session.
-            // First line of the handler rather than beside `keyToIntent`, because the palette branch below
-            // reads `key.escape` and `key.upArrow` too, and a correction applied after it would be one
-            // that two of the three branches never got.
-            const key = correctKeys === undefined ? reported : correctKeys(reported, input)
+    /**
+     * Send an answer. The card comes down on `approval.resolved`, not here: only the runtime knows the
+     * question is over, and an answer that lost a race with another client must not hide the one that won.
+     */
+    const answer = useCallback(
+        (approvalId: string, outcome: { granted: boolean; note?: string }): void => {
+            void source
+                .answerApproval(approvalId, outcome.note === undefined ? outcome.granted : outcome)
+                .catch((error: unknown) =>
+                    note(
+                        `could not answer: ${error instanceof Error ? error.message : String(error)}`,
+                    ),
+                )
+        },
+        [source, note],
+    )
 
+    // A question a rule granted this session already answered is answered without asking.
+    useEffect(() => {
+        if (asking === undefined || sessionRules.current.length === 0) return
+        if (rulesCover(sessionRules.current, asking.slug, asking.match)) {
+            answer(asking.approvalId, { granted: true })
+        }
+    }, [asking, answer])
+
+    // The bell and the title once when questions start waiting, and the title back when none are.
+    const waiting = (state.approvals?.length ?? 0) > 0
+    useEffect(() => {
+        if (!waiting || onAttention === undefined) return
+        onAttention(askAttention(agentName))
+        return () => onAttention(RELEASE_ATTENTION)
+    }, [waiting, onAttention, agentName])
+
+    useKeys(
+        (input, key) => {
+            if (asking === undefined) return
+            const next = cardKey(cardState, asking, input, key)
+            setCard({ id: asking.approvalId, state: next.state })
+            const outcome = next.outcome
+            if (outcome === undefined) return
+            if (outcome.granted && outcome.always !== undefined && outcome.always.length > 0) {
+                const rules = outcome.always
+                sessionRules.current = [...sessionRules.current, ...rules]
+                answer(asking.approvalId, { granted: true })
+                void source
+                    .allowAlways(rules)
+                    .then((said) => note(said))
+                    .catch((error: unknown) =>
+                        note(
+                            `allowed for this session; not saved: ${error instanceof Error ? error.message : String(error)}`,
+                        ),
+                    )
+            } else {
+                answer(
+                    asking.approvalId,
+                    outcome.granted
+                        ? { granted: true }
+                        : {
+                              granted: false,
+                              ...(outcome.note === undefined ? {} : { note: outcome.note }),
+                          },
+                )
+            }
+            if (next.cancel === true) cancel()
+        },
+        { isActive: asking !== undefined },
+    )
+
+    /**
+     * The view's half of the chat: scroll the transcript, or place, drag and finish a mouse selection.
+     *
+     * One function for both callers. The keyboard reaches it through `keyToIntent` (PgUp, ⌥↑, esc back to
+     * the newest reply); the mouse through stdin's raw `data`, below, because Ink 8 drops mouse reports before
+     * any `useInput` (decision 21.33). Two copies of the selection logic would be two answers to which text a
+     * drag selected.
+     */
+    const moveView = (intent: Extract<Intent, { kind: "scroll" | "pointer" }>): void => {
+        if (intent.kind === "scroll") {
+            // `times` is the wheel: one chunk can carry several notches, and applying one of them makes
+            // a flick of the wheel move a single row. Folded rather than given its own move, so the
+            // clamping at both ends stays in one function.
+            const times = Math.max(1, intent.times ?? 1)
+            setView((current) => {
+                let next = current
+                for (let step = 0; step < times; step += 1) {
+                    next = scroll(next, intent.move, rows.length, frame.transcript)
+                }
+                return next
+            })
+            return
+        }
+        if (intent.kind === "pointer") {
+            // Screen cell to buffer row, through the one function that owns the frame's vertical
+            // arithmetic. `undefined` means the cell was chrome — the header, the composer, the status
+            // line — and a click there clears the selection rather than selecting the nearest row,
+            // because clamping would make clicking the status bar highlight the last reply.
+            const hit = transcriptHit(
+                { column: intent.column, row: intent.row },
+                { brandLines: mark?.lines.length ?? 0, from: window.from, to: window.to },
+            )
+            if (hit === undefined) {
+                // Not the transcript — try the composer. Selecting your own draft with the mouse is
+                // the same gesture and a different target, so it is the same branch rather than a
+                // second handler that would have to re-derive which cell belongs to whom.
+                const offset = composerHit(
+                    { column: intent.column, row: intent.row },
+                    { editor, columns, rows: size.rows, hint: landing },
+                )
+                if (offset === undefined) {
+                    // Genuine chrome. A press clears both selections rather than clamping to whatever
+                    // is nearest, because a click on the status line that highlighted the last reply
+                    // would look deliberate.
+                    if (intent.gesture === "press") {
+                        setSelection(undefined)
+                        setEditor((current) => ({ ...current, anchor: undefined }))
+                    }
+                    return
+                }
+                setSelection(undefined)
+                setEditor((current) =>
+                    intent.gesture === "press" && !intent.shift
+                        ? // A press places the caret and starts a possible selection from it; the
+                          // anchor is set now so the first drag report has something to extend from.
+                          { ...current, cursor: offset, anchor: offset }
+                        : // A drag, or a shift-click, moves the cursor and keeps the anchor — which is
+                          // exactly what `extend` does for a shifted motion, expressed directly
+                          // because there is no motion here, only a destination.
+                          {
+                              ...current,
+                              cursor: offset,
+                              anchor: current.anchor ?? current.cursor,
+                          },
+                )
+                return
+            }
+            if (intent.gesture === "press") {
+                // Shift extends whatever is already there, which is the gesture for correcting a
+                // selection that stopped a word short. Checked before the click count, because a
+                // shift-click is a deliberate second gesture rather than a fast repeat of the first.
+                if (intent.shift && selection !== undefined) {
+                    setSelection(extendSelection(selection, hit))
+                    lastPress.current = undefined
+                    return
+                }
+                const previous = lastPress.current
+                const repeat =
+                    previous !== undefined &&
+                    Date.now() - previous.when <= MULTI_CLICK_MS &&
+                    previous.at.row === hit.row &&
+                    previous.at.column === hit.column
+                // Third click wraps back to one, so a fourth starts a fresh drag rather than doing
+                // nothing — a count that only grew would leave rapid clicking permanently stuck on
+                // "line".
+                const clicks = repeat ? (previous.clicks % 3) + 1 : 1
+                lastPress.current = { at: hit, when: Date.now(), clicks }
+                // One selection at a time. Two visible highlights with one clipboard between them is
+                // a screen that cannot say what ⌘C would copy.
+                setEditor((current) => ({ ...current, anchor: undefined }))
+                setSelection(
+                    clicks === 3
+                        ? lineAt(rows, hit)
+                        : clicks === 2
+                          ? wordAt(rows, hit)
+                          : beginSelection(hit),
+                )
+                return
+            }
+            if (intent.gesture === "drag") {
+                setSelection((current) =>
+                    current === undefined ? undefined : dragSelection(current, hit),
+                )
+                return
+            }
+            // Release. The clipboard is written here and nowhere else, because `cmd+c` cannot reach a
+            // terminal app — the terminal claims it and finds no native selection, mouse tracking
+            // having disabled the one it would have used. Copying on mouse-up is what makes `cmd+v`
+            // work, and a copy that failed says so rather than leaving the previous clipboard in place
+            // looking like the wrong text was selected.
+            // Derived from *this* report rather than from the state in the closure. A release carries
+            // its own final position, and `selection` here is whatever the last render saw — which on
+            // a fast drag-and-release is one motion behind, so copying from it would drop the last few
+            // characters somebody deliberately included.
+            const finished =
+                selection === undefined ? undefined : endSelection(dragSelection(selection, hit))
+            setSelection(finished)
+            const text = selectedText(rows, finished)
+            if (text !== "") {
+                void copyToClipboard(text).then((result) => {
+                    if (!result.copied && result.problem !== "nothing selected") {
+                        note(`could not copy: ${result.problem ?? "unknown"}`)
+                    }
+                })
+            }
+            return
+        }
+    }
+
+    // The mouse, read off stdin itself. Ink 8 consumes every report before `useInput`, and Ink reads stdin
+    // in its `readable` handler, which makes this `data` listener fire inside that read with the raw bytes.
+    // Only while the composer has the screen: a pane or the approval card owns its own surface, and a click
+    // there is not a selection in the transcript. Not routed through the key handler, so a wheel notch no
+    // longer answers the /exit confirmation or disarms ^C, which it only ever did by accident.
+    const { stdin } = useStdin()
+    const mouseOn = pane.kind === "none" && asking === undefined
+    const onMouse = useEffectEvent((chunk: Buffer | string) => {
+        const intent = mouseIntent(typeof chunk === "string" ? chunk : chunk.toString("utf8"))
+        if (intent?.kind === "scroll" || intent?.kind === "pointer") moveView(intent)
+    })
+    useEffect(() => {
+        if (!mouseOn) return
+        stdin.on("data", onMouse)
+        return () => {
+            stdin.off("data", onMouse)
+        }
+    }, [stdin, mouseOn])
+
+    useKeys(
+        (input, key) => {
             // A pending confirmation owns the keyboard for exactly one keystroke. Anything other than a
             // yes is a no — including a stray arrow, because the safe answer to an unclear one is to stay.
             if (confirming) {
@@ -687,124 +934,8 @@ export function App({
                 setArmed(true)
                 return
             }
-            if (intent.kind === "scroll") {
-                // `times` is the wheel: one chunk can carry several notches, and applying one of them makes
-                // a flick of the wheel move a single row. Folded rather than given its own move, so the
-                // clamping at both ends stays in one function.
-                const times = Math.max(1, intent.times ?? 1)
-                setView((current) => {
-                    let next = current
-                    for (let step = 0; step < times; step += 1) {
-                        next = scroll(next, intent.move, rows.length, frame.transcript)
-                    }
-                    return next
-                })
-                return
-            }
-            if (intent.kind === "pointer") {
-                // Screen cell to buffer row, through the one function that owns the frame's vertical
-                // arithmetic. `undefined` means the cell was chrome — the header, the composer, the status
-                // line — and a click there clears the selection rather than selecting the nearest row,
-                // because clamping would make clicking the status bar highlight the last reply.
-                const hit = transcriptHit(
-                    { column: intent.column, row: intent.row },
-                    { brandLines: mark?.lines.length ?? 0, from: window.from, to: window.to },
-                )
-                if (hit === undefined) {
-                    // Not the transcript — try the composer. Selecting your own draft with the mouse is
-                    // the same gesture and a different target, so it is the same branch rather than a
-                    // second handler that would have to re-derive which cell belongs to whom.
-                    const offset = composerHit(
-                        { column: intent.column, row: intent.row },
-                        { editor, columns, rows: size.rows, hint: landing },
-                    )
-                    if (offset === undefined) {
-                        // Genuine chrome. A press clears both selections rather than clamping to whatever
-                        // is nearest, because a click on the status line that highlighted the last reply
-                        // would look deliberate.
-                        if (intent.gesture === "press") {
-                            setSelection(undefined)
-                            setEditor((current) => ({ ...current, anchor: undefined }))
-                        }
-                        return
-                    }
-                    setSelection(undefined)
-                    setEditor((current) =>
-                        intent.gesture === "press" && !intent.shift
-                            ? // A press places the caret and starts a possible selection from it; the
-                              // anchor is set now so the first drag report has something to extend from.
-                              { ...current, cursor: offset, anchor: offset }
-                            : // A drag, or a shift-click, moves the cursor and keeps the anchor — which is
-                              // exactly what `extend` does for a shifted motion, expressed directly
-                              // because there is no motion here, only a destination.
-                              {
-                                  ...current,
-                                  cursor: offset,
-                                  anchor: current.anchor ?? current.cursor,
-                              },
-                    )
-                    return
-                }
-                if (intent.gesture === "press") {
-                    // Shift extends whatever is already there, which is the gesture for correcting a
-                    // selection that stopped a word short. Checked before the click count, because a
-                    // shift-click is a deliberate second gesture rather than a fast repeat of the first.
-                    if (intent.shift && selection !== undefined) {
-                        setSelection(extendSelection(selection, hit))
-                        lastPress.current = undefined
-                        return
-                    }
-                    const previous = lastPress.current
-                    const repeat =
-                        previous !== undefined &&
-                        Date.now() - previous.when <= MULTI_CLICK_MS &&
-                        previous.at.row === hit.row &&
-                        previous.at.column === hit.column
-                    // Third click wraps back to one, so a fourth starts a fresh drag rather than doing
-                    // nothing — a count that only grew would leave rapid clicking permanently stuck on
-                    // "line".
-                    const clicks = repeat ? (previous.clicks % 3) + 1 : 1
-                    lastPress.current = { at: hit, when: Date.now(), clicks }
-                    // One selection at a time. Two visible highlights with one clipboard between them is
-                    // a screen that cannot say what ⌘C would copy.
-                    setEditor((current) => ({ ...current, anchor: undefined }))
-                    setSelection(
-                        clicks === 3
-                            ? lineAt(rows, hit)
-                            : clicks === 2
-                              ? wordAt(rows, hit)
-                              : beginSelection(hit),
-                    )
-                    return
-                }
-                if (intent.gesture === "drag") {
-                    setSelection((current) =>
-                        current === undefined ? undefined : dragSelection(current, hit),
-                    )
-                    return
-                }
-                // Release. The clipboard is written here and nowhere else, because `cmd+c` cannot reach a
-                // terminal app — the terminal claims it and finds no native selection, mouse tracking
-                // having disabled the one it would have used. Copying on mouse-up is what makes `cmd+v`
-                // work, and a copy that failed says so rather than leaving the previous clipboard in place
-                // looking like the wrong text was selected.
-                // Derived from *this* report rather than from the state in the closure. A release carries
-                // its own final position, and `selection` here is whatever the last render saw — which on
-                // a fast drag-and-release is one motion behind, so copying from it would drop the last few
-                // characters somebody deliberately included.
-                const finished =
-                    selection === undefined
-                        ? undefined
-                        : endSelection(dragSelection(selection, hit))
-                setSelection(finished)
-                const text = selectedText(rows, finished)
-                if (text !== "") {
-                    void copyToClipboard(text).then((result) => {
-                        if (!result.copied && result.problem !== "nothing selected") {
-                            note(`could not copy: ${result.problem ?? "unknown"}`)
-                        }
-                    })
-                }
+            if (intent.kind === "scroll" || intent.kind === "pointer") {
+                moveView(intent)
                 return
             }
             if (intent.kind === "copySelection" || intent.kind === "cutSelection") {
@@ -892,7 +1023,7 @@ export function App({
             if (palette !== undefined) setPaletteIndex(0)
             setEditor((current) => applyIntent(current, intent))
         },
-        { isActive: pane.kind === "none" },
+        { isActive: pane.kind === "none" && asking === undefined },
     )
 
     if (pane.kind === "config") {
@@ -1064,7 +1195,9 @@ export function App({
                     maxRows={frame.paletteRows}
                 />
             )}
-            <HistorySearch editor={editor} width={columns} maxRows={listRows} />
+            {asking === undefined ? (
+                <HistorySearch editor={editor} width={columns} maxRows={listRows} />
+            ) : null}
             {/*
              * Rendered once, in the one frame, which is the fix rather than a feature: this lived only in the
              * transcript layout, so `/exit` typed on the landing screen asked for a confirmation nobody could
@@ -1075,12 +1208,23 @@ export function App({
                     {"  leave this session? press y to confirm · any other key stays"}
                 </Text>
             ) : null}
-            <Prompt
-                editor={editor}
-                busy={busy}
-                columns={columns}
-                {...(landing ? { placeholder: "Ask anything…" } : {})}
-            />
+            {/* In place of the composer, not above it: the turn is waiting on this and nothing typed now
+                could be sent anyway. The draft is kept and comes back when the card goes. */}
+            {asking === undefined ? (
+                <Prompt
+                    editor={editor}
+                    busy={busy}
+                    columns={columns}
+                    {...(landing ? { placeholder: "Ask anything…" } : {})}
+                />
+            ) : (
+                <ApprovalCard
+                    view={asking}
+                    state={cardState}
+                    columns={columns}
+                    waiting={state.approvals?.length ?? 1}
+                />
+            )}
             {/*
              * The keys worth knowing before there is a conversation to learn them from. It stands down once
              * one exists: the status line already carries `^C`, and a permanent hint is a row of conversation.

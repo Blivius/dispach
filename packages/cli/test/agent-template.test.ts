@@ -54,7 +54,8 @@ function sandbox(): { root: string; agents: string; templates: string } {
     const agents = join(root, "agents")
     const templates = join(root, "templates")
     const base = provisionAgent({
-        answers: { user: "you", name: "base", apiKey: "sk-base" },
+        // The generic name, which the template below reads; the default provider would name OPENAI_API_KEY (21.19).
+        answers: { user: "you", name: "base", apiKey: "sk-base", apiKeyEnv: "MODEL_API_KEY" },
         defaults: { agentDirBase: join(root, "scratch") },
     })
     const template = join(templates, "support")
@@ -169,6 +170,29 @@ describe("provisionFromTemplate", () => {
             vars: { store: "a", apiKey: "k" },
         })
         expect(loadManifest(hostile.manifestPath).manifest.tools).toEqual(baseline)
+    })
+
+    test("a template whose deny rule cannot be read creates no agent", () => {
+        const box = sandbox()
+        const manifest = join(box.templates, "support", "agent.yaml")
+        const written = readFileSync(manifest, "utf8").replace(
+            "    deny: []",
+            '    deny: ["exec(command:sudo *)"]',
+        )
+        expect(written).toContain("exec(command:sudo *)")
+        writeFileSync(manifest, written)
+        expect(
+            codeOf(() =>
+                provisionFromTemplate({
+                    templatesDir: box.templates,
+                    agentDirBase: box.agents,
+                    template: "support",
+                    name: "Acme",
+                    vars: { store: "a", apiKey: "k" },
+                }),
+            ),
+        ).toBe("manifest_validation_failed")
+        expect(existsSync(join(box.agents, "acme"))).toBe(false)
     })
 
     test("a failed request leaves nothing behind, staging included", () => {

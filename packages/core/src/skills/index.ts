@@ -29,11 +29,16 @@
  * Synchronous and filesystem-only, called inside boot where hard rule 4 puts the network out of reach.
  */
 
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { BRAND } from "../brand.ts"
 import { estimateTokens } from "../context/tokens.ts"
-import { skillRuntimeMissing, skillsDirMissing } from "../errors.ts"
+import {
+    type HarnessError,
+    isLinkRefusal,
+    skillRuntimeMissing,
+    skillsDirMissing,
+} from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import { DEFAULT_PROMPT_STYLE, type PromptStyle, renderPromptStyle } from "../model/prompt-style.ts"
 import type { ScriptRunner } from "../tools/types.ts"
 import { parseSkillFile, type SkillFrontmatter } from "./frontmatter.ts"
@@ -98,6 +103,10 @@ export interface LoadSkillsOptions {
     readonly runner?: ScriptRunner
     /** Which runtime hosts a `.ts` or `.js` script. Defaults to whichever is executing.  */
     readonly host?: "bun" | "node"
+    /** The agent's files. Absent is `node:fs`. */
+    readonly files?: AgentFiles
+    /** Told of each path the link rule refused, which is then left out. Without it the refusal throws. */
+    readonly onRefused?: (refusal: HarnessError) => void
 }
 
 export function cachePath(agentDir: string): string {
@@ -137,23 +146,42 @@ function styleKey(style: PromptStyle): string {
 export function loadSkills(options: LoadSkillsOptions): SkillCatalogue {
     const style = options.style ?? DEFAULT_PROMPT_STYLE
 
-    let names: string[]
-    try {
-        if (!statSync(options.dir).isDirectory()) throw new Error("not a directory")
-        names = readdirSync(options.dir, { withFileTypes: true })
-            .filter((entry) => entry.isDirectory())
-            .map((entry) => entry.name)
-    } catch {
-        throw skillsDirMissing(options.dir, options.dir)
+    const files = options.files ?? plainFiles
+    /** Run `work`, or leave its result out when the link rule refuses a path in it, and say so. */
+    const unlessRefused = <T>(work: () => T): T | undefined => {
+        try {
+            return work()
+        } catch (error) {
+            if (!isLinkRefusal(error) || options.onRefused === undefined) throw error
+            options.onRefused(error)
+            return undefined
+        }
     }
 
+    const names =
+        unlessRefused(() => {
+            try {
+                if (!files.statSync(options.dir).isDirectory()) throw new Error("not a directory")
+                return files
+                    .readdirSync(options.dir)
+                    .filter((entry) => entry.isDirectory())
+                    .map((entry) => entry.name)
+            } catch (error) {
+                if (isLinkRefusal(error)) throw error
+                throw skillsDirMissing(options.dir, options.dir)
+            }
+        }) ?? []
+
+    const { agentDir } = options
     const cache =
-        options.agentDir === undefined ? undefined : readCache(options.agentDir, styleKey(style))
+        agentDir === undefined
+            ? undefined
+            : unlessRefused(() => readCache(agentDir, styleKey(style), files))
     const fresh: Record<string, CachedSkill> = {}
     const skills: Skill[] = []
     let allCached = true
 
-    for (const name of names.sort()) {
+    const index = (name: string): void => {
         const dir = join(options.dir, name)
         const path = join(dir, SKILL_FILE)
 
@@ -162,14 +190,15 @@ export function loadSkills(options: LoadSkillsOptions): SkillCatalogue {
         // unusable for anything else.
         let stat: { mtimeMs: number; size: number }
         try {
-            const found = statSync(path)
-            if (!found.isFile()) continue
+            const found = files.statSync(path)
+            if (!found.isFile()) return
             stat = { mtimeMs: found.mtimeMs, size: found.size }
-        } catch {
-            continue
+        } catch (error) {
+            if (isLinkRefusal(error)) throw error
+            return
         }
 
-        const scriptsMtimeMs = directoryMtime(join(dir, SCRIPTS_DIR))
+        const scriptsMtimeMs = directoryMtime(join(dir, SCRIPTS_DIR), files)
         const hit = cache?.skills[name]
         if (
             hit !== undefined &&
@@ -186,19 +215,20 @@ export function loadSkills(options: LoadSkillsOptions): SkillCatalogue {
                 scripts: hit.scripts,
                 ignoredScripts: hit.ignoredScripts,
             })
-            continue
+            return
         }
 
         allCached = false
-        const parsed = parseSkillFile(name, readFileSync(path, "utf8"))
+        const parsed = parseSkillFile(name, files.readFileSync(path, "utf8"))
         const tokens = estimateTokens(renderPromptStyle(parsed.body, style))
         const found =
             options.runner === undefined
                 ? { scripts: [], ignoredScripts: [] }
-                : discoverScripts(name, dir, options.host ?? hostRuntime())
+                : discoverScripts(name, dir, options.host ?? hostRuntime(), files)
         fresh[name] = { ...stat, scriptsMtimeMs, tokens, frontmatter: parsed.frontmatter, ...found }
         skills.push({ name, dir, frontmatter: parsed.frontmatter, tokens, ...found })
     }
+    for (const name of names.sort()) unlessRefused(() => index(name))
 
     // Probed on every load, warm cache included: a machine can gain or lose an interpreter between
     // boots, and a cached "python3 was here last week" is exactly the kind of stale fact that turns into
@@ -220,12 +250,12 @@ export function loadSkills(options: LoadSkillsOptions): SkillCatalogue {
         }
     }
 
-    if (options.agentDir !== undefined && !allCached) {
-        writeCache(options.agentDir, {
-            version: CACHE_VERSION,
-            style: styleKey(style),
-            skills: fresh,
-        })
+    if (agentDir !== undefined && !allCached) {
+        writeCache(
+            agentDir,
+            { version: CACHE_VERSION, style: styleKey(style), skills: fresh },
+            files,
+        )
     }
 
     return {
@@ -242,11 +272,12 @@ function hostRuntime(): "bun" | "node" {
 }
 
 /** 0 for an absent directory, so "no scripts" and "scripts unchanged" are the same comparison. */
-function directoryMtime(path: string): number {
+function directoryMtime(path: string, files: AgentFiles): number {
     try {
-        const found = statSync(path)
+        const found = files.statSync(path)
         return found.isDirectory() ? found.mtimeMs : 0
-    } catch {
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return 0
     }
 }
@@ -261,6 +292,7 @@ function discoverScripts(
     name: string,
     dir: string,
     host: "bun" | "node",
+    files: AgentFiles,
 ): {
     scripts: readonly ScriptPlan[]
     ignoredScripts: readonly { readonly file: string; readonly reason: string }[]
@@ -268,12 +300,14 @@ function discoverScripts(
     let entries: string[]
     let root: string[]
     try {
-        entries = readdirSync(join(dir, SCRIPTS_DIR), { withFileTypes: true })
+        entries = files
+            .readdirSync(join(dir, SCRIPTS_DIR))
             .filter((entry) => entry.isFile())
             .map((entry) => entry.name)
             .sort()
-        root = readdirSync(dir)
-    } catch {
+        root = files.readdirSync(dir).map((entry) => entry.name)
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return { scripts: [], ignoredScripts: [] }
     }
 
@@ -284,7 +318,7 @@ function discoverScripts(
             skill: name,
             file,
             root,
-            executable: isExecutable(join(dir, SCRIPTS_DIR, file)),
+            executable: isExecutable(join(dir, SCRIPTS_DIR, file), files),
             host,
         })
         if (resolution.kind === "runnable") scripts.push(resolution.plan)
@@ -294,10 +328,11 @@ function discoverScripts(
 }
 
 /** Any execute bit — owner, group or other. `access(X_OK)` would answer for *this* process only. */
-function isExecutable(path: string): boolean {
+function isExecutable(path: string, files: AgentFiles): boolean {
     try {
-        return (statSync(path).mode & 0o111) !== 0
-    } catch {
+        return (files.statSync(path).mode & 0o111) !== 0
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return false
     }
 }
@@ -322,14 +357,15 @@ function isCachedSkill(value: unknown): value is CachedSkill {
 /**
  * Read the cache, or nothing.
  *
- * Never throws. Absent, unreadable, truncated, written by an older version, or measured under a
- * different rendering all have the same correct answer at boot: scan cold.
+ * Throws only what the link rule refuses. Absent, unreadable, truncated, written by an older version,
+ * or measured under a different rendering all have the same correct answer at boot: scan cold.
  */
-function readCache(agentDir: string, style: string): CacheFile | undefined {
+function readCache(agentDir: string, style: string, files: AgentFiles): CacheFile | undefined {
     let raw: string
     try {
-        raw = readFileSync(cachePath(agentDir), "utf8")
-    } catch {
+        raw = files.readFileSync(cachePath(agentDir), "utf8")
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return undefined
     }
     try {
@@ -355,14 +391,13 @@ function readCache(agentDir: string, style: string): CacheFile | undefined {
  * and a cache is an optimisation. Losing it costs one cold scan per boot and nothing else, which is
  * not worth refusing to start over.
  */
-function writeCache(agentDir: string, file: CacheFile): void {
+function writeCache(agentDir: string, file: CacheFile, files: AgentFiles): void {
     const path = cachePath(agentDir)
     try {
-        mkdirSync(dirname(path), { recursive: true })
-        const temp = `${path}.${process.pid}.tmp`
-        writeFileSync(temp, `${JSON.stringify(file, null, 2)}\n`, "utf8")
-        renameSync(temp, path)
+        files.mkdirSync(dirname(path))
+        files.replaceSync(path, `${JSON.stringify(file, null, 2)}\n`)
     } catch {
+        // A link the rule refused was reported by the read just before.
         // Deliberately silent here and reported by `skills list`, which can say "uncached" next to
         // the reason. A warning on every turn of a read-only deployment is a warning nobody reads.
     }

@@ -188,6 +188,13 @@ export interface SendOptions {
      */
     readonly runtimeNote?: string
     /**
+     * Nobody here can answer an approval — a script, a pipe. The turn asks nobody, so a call the
+     * policy would ask about is refused at once (`tools.policy.onNoApprover`) instead of waiting for
+     * someone in another client. Decision 21.23. Under `tools.policy.onNoApprover: wait` the flag is
+     * ignored and the turn waits for an answer from another client (decision 21.63).
+     */
+    readonly unattended?: boolean
+    /**
      * Images sent with this message: PNG, JPEG, GIF or WebP, at most five, 3.75 MB each. A path
      * relative to the agent's directory is preferred; inline base64 must fit the 1 MB body limit.
      * A model without vision refuses with `model_no_vision`.
@@ -398,8 +405,10 @@ export interface AgentClient {
      * settled approval is kept, so there is no state to tell them apart with. Watch
      * `approval.resolved` for `by: "abandoned"` if you need to take a prompt down for the right
      * reason.
+     *
+     * `note` is the person's reason; on a refusal the model reads it in place of "not approved".
      */
-    approve(approvalId: string, granted: boolean): Promise<void>
+    approve(approvalId: string, granted: boolean, note?: string): Promise<void>
     /**
      * Switch this agent off — durably, and out of the host now.
      *
@@ -539,10 +548,22 @@ export interface PendingApproval {
     readonly approvalId: string
     /** Which agent is asking. Always the agent in the path — a listing never crosses agents. */
     readonly agentId: string
+    /** Which conversation is asking. */
+    readonly sessionKey: string
+    /** The turn that is waiting: `turn(turnId).stream()` shows it live, this question included. */
+    readonly turnId: string
+    /**
+     * When a subagent is asking: the turn that ran it, and that turn's conversation. Open those instead;
+     * the parent's stream carries the question with `children: true`.
+     */
+    readonly parentTurnId?: string
+    readonly parentSessionKey?: string
     readonly slug: string
     readonly callId: string
     /** The command or path a rule would match — what the person actually needs to read. */
     readonly match?: string
+    /** The directory it would run in, when that is not the tool's usual one. Show it beside `match`. */
+    readonly workdir?: string
     readonly mutating: boolean
     readonly reason: string
     readonly requestedAt: string
@@ -876,6 +897,40 @@ export interface ChatGPTPlanLike {
     readonly manageUrl: string
 }
 
+/** One provider, as `GET /v1/providers` serves it (decision 21.2). */
+export interface ProviderLike {
+    readonly id: string
+    readonly name: string
+    readonly group: string
+    readonly transport: string
+    /** Empty when the person supplies the endpoint (Azure, a custom server). */
+    readonly baseUrl: string
+    readonly keyEnv?: string
+    readonly keyless: boolean
+    /** The sign-in this server offers for it. */
+    readonly signIn?: "openai" | "openrouter"
+    readonly doc?: string
+}
+
+/** A live listing, `POST /v1/providers/:id/models`. A refused key is an answer here, not a thrown error. */
+export type ModelListingLike =
+    | {
+          readonly ok: true
+          readonly models: readonly ({ readonly id: string } & Record<string, unknown>)[]
+          /** How many the provider listed that cannot be an agent's model. */
+          readonly hidden: number
+      }
+    | { readonly ok: false; readonly kind: string; readonly reason: string; readonly hint: string }
+
+/** `POST /v1/provision/verify`: whether one short turn with a tool worked. */
+export interface ModelCheckLike {
+    readonly ok: boolean
+    /** The model called the offered tool. */
+    readonly toolCall: boolean
+    readonly elapsedMs: number
+    readonly error?: { readonly message: string; readonly hint?: string }
+}
+
 /**
  * One provisioning question, as `GET /v1/provision` serves it.
  *
@@ -935,6 +990,13 @@ export interface ProvisionedAgentLike {
     /** Relative paths written, so a caller can report what it made without re-reading the disk. */
     readonly files: readonly string[]
     readonly adopted: readonly string[]
+    /**
+     * Secret answers left empty whose variable the server's environment already sets, by step (`apiKey`). Nothing to
+     * fill in for these. Never a value.
+     */
+    readonly secretsFromEnv?: readonly string[]
+    /** What will work badly though nothing failed: `model_window_small`, a local model server's small context. */
+    readonly warnings?: readonly WireError[]
     readonly error?: WireError
 }
 
@@ -1192,16 +1254,63 @@ export interface DispachClient {
      * cannot.
      */
     provision(): Promise<ProvisionOfferLike>
+    /**
+     * The questions again, walked from the answers given so far, so the endpoint, key prompt and model that
+     * follow a provider are that provider's. Re-ask when a choice changes.
+     */
+    provisionSteps(
+        answers: Readonly<Record<string, string>>,
+    ): Promise<{ readonly steps: readonly ProvisionStepLike[] }>
+    /** The models of the provider a form's answers name, listed with the key in them. Admin. */
+    provisionModels(
+        answers: Readonly<Record<string, string>>,
+        slot?: "main" | "fallback",
+    ): Promise<ModelListingLike>
+    /** One short turn with a tool through the model a form's answers name: `init`'s check. Admin. */
+    provisionVerify(
+        answers: Readonly<Record<string, string>>,
+        slot?: "main" | "fallback",
+    ): Promise<ModelCheckLike>
     /** Sign in with ChatGPT (decision 18.3): offered only by a loopback host the CLI started. */
-    chatgptPlan(): Promise<ChatGPTPlanLike>
+    openaiPlan(): Promise<ChatGPTPlanLike>
     /** Start a ChatGPT sign-in; open the returned URL. OpenAI returns the browser to this server. */
+    openaiSignIn(): Promise<{ readonly url: string }>
+    /** Revoke and forget the active ChatGPT account. A saved OpenAI API key stays. */
+    openaiSignOut(): Promise<{ readonly signedOut: boolean; readonly revoked: boolean }>
+    /** @deprecated `openaiPlan`, under its name before decision 21.7. Same route, same answer. */
+    chatgptPlan(): Promise<ChatGPTPlanLike>
+    /** @deprecated `openaiSignIn`. */
     chatgptSignIn(): Promise<{ readonly url: string }>
-    /** Revoke and forget the active ChatGPT account. */
+    /** @deprecated `openaiSignOut`. */
     chatgptSignOut(): Promise<{ readonly signedOut: boolean; readonly revoked: boolean }>
+    /** Whether this server offers the OpenRouter sign-in, and whether a key it made is saved. */
+    openrouterStatus(): Promise<{
+        readonly available: boolean
+        readonly saved: boolean
+        readonly keyEnding?: string
+    }>
+    /** Start an OpenRouter sign-in, which creates a key on the person's account; open the returned URL. */
+    openrouterSignIn(): Promise<{ readonly url: string }>
+    /** Forget the saved OpenRouter key. It still exists on OpenRouter until revoked there. */
+    openrouterSignOut(): Promise<{ readonly signedOut: boolean }>
+    /** Every provider an agent can use, for onboarding. */
+    providers(): Promise<{ readonly providers: readonly ProviderLike[] }>
+    /** List a provider's models live; `apiKey` is used for this request only and never stored. */
+    providerModels(
+        id: string,
+        request?: {
+            readonly baseUrl?: string
+            readonly apiKey?: string
+            readonly credential?: string
+            readonly region?: string
+            readonly profile?: string
+        },
+    ): Promise<ModelListingLike>
     /**
      * Create an agent and adopt it into this host.
      *
-     * Send a subset: anything left out takes its default, exactly as `init --yes` does with flags.
+     * Send a subset: anything left out takes its default, as `init --yes` does with flags,
+     * except `system`, which is `none` here: send `system: "full"` for what `init` writes.
      * A bad answer comes back as a `400` whose `field` names the step to fix.
      */
     createAgent(answers: Readonly<Record<string, string>>): Promise<ProvisionedAgentLike>
@@ -1541,6 +1650,7 @@ export function createClient(options: ClientOptions): DispachClient {
                             : { runtimeNote: opts.runtimeNote }),
                         ...(opts?.chunks === true ? { chunks: true } : {}),
                         ...(opts?.role === undefined ? {} : { role: opts.role }),
+                        ...(opts?.unattended === true ? { unattended: true } : {}),
                     },
                     ...(opts?.idempotencyKey === undefined
                         ? {}
@@ -1757,12 +1867,12 @@ export function createClient(options: ClientOptions): DispachClient {
                     body: options?.from === undefined ? {} : { from: options.from },
                 }),
 
-            approve: async (approvalId, granted) => {
+            approve: async (approvalId, granted, note) => {
                 await json<unknown>("POST", at(`/approvals/${encodeURIComponent(approvalId)}`), {
                     // Always sent, never defaulted. The server refuses a body without it for the
                     // reason the mechanism exists: one default denies a call over a typo and the
                     // other grants one, and neither is a decision anybody made.
-                    body: { granted },
+                    body: note === undefined ? { granted } : { granted, note },
                 })
             },
 
@@ -1833,6 +1943,36 @@ export function createClient(options: ClientOptions): DispachClient {
         },
 
         provision: () => json<ProvisionOfferLike>("GET", "/v1/provision"),
+        provisionSteps: (answers) =>
+            json<{ readonly steps: readonly ProvisionStepLike[] }>("POST", "/v1/provision/steps", {
+                body: { answers },
+            }),
+        provisionModels: (answers, slot = "main") =>
+            json<ModelListingLike>("POST", "/v1/provision/models", { body: { answers, slot } }),
+        provisionVerify: (answers, slot = "main") =>
+            json<ModelCheckLike>("POST", "/v1/provision/verify", { body: { answers, slot } }),
+        openaiPlan: () => json<ChatGPTPlanLike>("GET", "/v1/auth/openai"),
+        openaiSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/openai/login"),
+        openaiSignOut: () =>
+            json<{ readonly signedOut: boolean; readonly revoked: boolean }>(
+                "POST",
+                "/v1/auth/openai/logout",
+            ),
+        openrouterStatus: () =>
+            json<{
+                readonly available: boolean
+                readonly saved: boolean
+                readonly keyEnding?: string
+            }>("GET", "/v1/auth/openrouter"),
+        openrouterSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/openrouter/login"),
+        openrouterSignOut: () =>
+            json<{ readonly signedOut: boolean }>("POST", "/v1/auth/openrouter/logout"),
+        providers: () =>
+            json<{ readonly providers: readonly ProviderLike[] }>("GET", "/v1/providers"),
+        providerModels: (id, request = {}) =>
+            json<ModelListingLike>("POST", `/v1/providers/${encodeURIComponent(id)}/models`, {
+                body: request,
+            }),
         chatgptPlan: () => json<ChatGPTPlanLike>("GET", "/v1/auth/chatgpt"),
         chatgptSignIn: () => json<{ readonly url: string }>("POST", "/v1/auth/chatgpt/login"),
         chatgptSignOut: () =>

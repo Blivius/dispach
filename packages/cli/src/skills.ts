@@ -16,21 +16,14 @@
  * The command answers about the runtime, not about a subset of it.
  */
 
-import {
-    cpSync,
-    existsSync,
-    mkdirSync,
-    readdirSync,
-    readFileSync,
-    rmSync,
-    statSync,
-    writeFileSync,
-} from "node:fs"
+import { cpSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { basename, isAbsolute, join, relative, resolve } from "node:path"
 import {
+    type AgentFiles,
     checkSkillAuthoring,
     type ErrorDetail,
     editManifestSync,
+    type HarnessError,
     isHarnessError,
     isSkillName,
     loadManifest,
@@ -142,7 +135,7 @@ export function skillsCommand(options: SkillsOptions): number {
         // exactly what they are for, so they do it rather than reporting that it has not been done.
         const creating = options.action === "new" || options.action === "install"
         const configured = creating
-            ? enable(loaded.path, loaded.dir, loaded.manifest.skills)
+            ? enable(loaded.path, loaded.dir, loaded.manifest.skills, loaded.files)
             : loaded.manifest.skills
         if (configured === undefined) {
             return unconfigured(options)
@@ -160,8 +153,8 @@ export function skillsCommand(options: SkillsOptions): number {
         // dead end this command had: a skill over `skills.budget` fails the load, so with `remove` behind
         // `loadSkills` the one command that could undo it was the one that could not run. Neither needs a
         // catalogue — one writes a directory, the other deletes one — so neither waits for it.
-        if (options.action === "new") return create(resolvedDir, options)
-        if (options.action === "remove") return remove(resolvedDir, options)
+        if (options.action === "new") return create(resolvedDir, options, loaded.files)
+        if (options.action === "remove") return remove(resolvedDir, options, loaded.files)
 
         const catalogue = loadSkills({
             dir: resolvedDir,
@@ -169,16 +162,27 @@ export function skillsCommand(options: SkillsOptions): number {
             threshold: configured.threshold,
             style: capabilities.promptStyle,
             agentDir: loaded.dir,
+            files: loaded.files,
+            // Left out as `run` leaves it out, and said. `validate` is asked what is wrong, so it fails.
+            ...(options.action === "validate"
+                ? {}
+                : {
+                      onRefused: (refusal: HarnessError) => {
+                          process.stderr.write(
+                              `warning: ${refusal.message}\n  hint: ${refusal.hint}\n`,
+                          )
+                      },
+                  }),
             runner: scriptRunner(),
         })
 
         switch (options.action) {
             case "list":
-                return list(resolvedDir, catalogue.skills, catalogue, options)
+                return list(resolvedDir, catalogue.skills, catalogue, options, loaded.files)
             case "show":
                 return show(catalogue.skills, options)
             case "install":
-                return install(resolvedDir, options)
+                return install(resolvedDir, options, loaded.files)
             default:
                 // `validate` is the fallback rather than a named case because the parser has already
                 // rejected anything outside `SKILLS_ACTIONS`, and the safest thing to do with an action
@@ -235,10 +239,11 @@ function list(
         readonly cached: boolean
     },
     options: SkillsOptions,
+    files: AgentFiles,
 ): number {
     // Read here rather than inside the loop: one file for the whole directory, and a listing that opened
     // it per skill would be doing filesystem work proportional to a catalogue it already has in memory.
-    const origins = readOrigins(dir)
+    const origins = readOrigins(dir, files)
     if (options.json === true) {
         process.stdout.write(
             `${JSON.stringify(
@@ -474,14 +479,20 @@ function enable(
     manifestPath: string,
     agentDir: string,
     existing: SkillsConfig | undefined,
+    files: AgentFiles,
 ): SkillsConfig | undefined {
     const dir = existing?.dir ?? "./skills"
     const absolute = isAbsolute(dir) ? dir : resolve(agentDir, dir)
-    mkdirSync(absolute, { recursive: true })
+    files.mkdirSync(absolute)
 
     if (existing !== undefined) return existing
 
-    const written = editManifestSync({ file: manifestPath, path: ["skills"], value: block(dir) })
+    const written = editManifestSync({
+        file: manifestPath,
+        path: ["skills"],
+        value: block(dir),
+        files,
+    })
     process.stdout.write(`${keyValue([{ label: "enabled", value: `skills.dir = ${dir}` }])}\n`)
     if (written.reflowed) {
         // Said rather than swallowed. A manifest with no commented `# skills:` line to uncomment — a
@@ -502,7 +513,7 @@ function block(dir: string): Record<string, unknown> {
     return { dir, ...DEFAULTS }
 }
 
-function create(dir: string, options: SkillsOptions): number {
+function create(dir: string, options: SkillsOptions, files: AgentFiles): number {
     const name = options.name
     if (name === undefined) {
         process.stdout.write("skills new needs a name — `skills new <manifest> <name>`\n")
@@ -517,19 +528,18 @@ function create(dir: string, options: SkillsOptions): number {
     }
 
     const target = join(dir, name)
-    if (existsSync(target)) {
+    if (files.existsSync(target)) {
         process.stdout.write(`${target} already exists — nothing was written\n`)
         return EXIT_FAILURE
     }
 
-    mkdirSync(target, { recursive: true })
-    writeFileSync(
+    files.mkdirSync(target)
+    files.writeFileSync(
         join(target, "SKILL.md"),
         fillTemplate(SKILL_TEMPLATE, {
             SKILL_NAME: name,
             WHEN_NOT_TO_USE_KEY: whenNotToUseKey(),
         }),
-        "utf8",
     )
 
     process.stdout.write(
@@ -559,7 +569,7 @@ function create(dir: string, options: SkillsOptions): number {
  *
  * Modes are preserved, because an executable bit is what makes a script runnable at all.
  */
-function install(dir: string, options: SkillsOptions): number {
+function install(dir: string, options: SkillsOptions, files: AgentFiles): number {
     const from = options.name
     if (from === undefined) {
         process.stdout.write(
@@ -637,7 +647,7 @@ function install(dir: string, options: SkillsOptions): number {
             continue
         }
         const target = join(dir, name)
-        if (existsSync(target)) {
+        if (files.existsSync(target)) {
             skipped.push(`${name} — already installed at ${target}`)
             continue
         }
@@ -646,7 +656,19 @@ function install(dir: string, options: SkillsOptions): number {
         // 9,065 against a default of 5,000 they never chose. The budget is gone (decision 11.59): the
         // catalogue prints every body's size on the row where the choice is made, and a large skill that
         // somebody picked on purpose is not a configuration error.
-        cpSync(candidate, target, { recursive: true, preserveTimestamps: true })
+        if (files.reach === undefined) {
+            cpSync(candidate, target, { recursive: true, preserveTimestamps: true })
+        } else {
+            // A copied link would point back at where it came from, and the load would refuse it.
+            const link = linkIn(candidate)
+            if (link !== undefined) {
+                skipped.push(
+                    `${name} — ${link} is not a plain file, and an agent with confine follows no link out of its own folders; replace it with the file itself and install from that folder`,
+                )
+                continue
+            }
+            copySkill(candidate, target, files)
+        }
         installed.push(name)
         if (origin !== undefined) {
             origins[name] = {
@@ -660,10 +682,12 @@ function install(dir: string, options: SkillsOptions): number {
         }
         // Named, not counted. This is the only moment somebody can decide to go and read code they are
         // about to give an agent, and "3 runnable files" does not tell them which files.
-        runnable.push(...scriptFiles(target).map((file) => `${name}/${relative(target, file)}`))
+        runnable.push(
+            ...scriptFiles(target, files).map((file) => `${name}/${relative(target, file)}`),
+        )
     }
 
-    if (Object.keys(origins).length > 0) recordOrigins(dir, origins)
+    if (Object.keys(origins).length > 0) recordOrigins(dir, origins, files)
 
     if (options.collect !== undefined) {
         for (const name of installed) {
@@ -814,19 +838,44 @@ function locate(
     }
 }
 
+/** The first link, pipe or socket under a skill's folder. */
+function linkIn(dir: string): string | undefined {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name)
+        if (entry.isFile()) continue
+        const found = entry.isDirectory() ? linkIn(path) : path
+        if (found !== undefined) return found
+    }
+    return undefined
+}
+
+/** `cpSync` through the agent's files, modes kept: the executable bit is what makes a script run. */
+function copySkill(from: string, to: string, files: AgentFiles): void {
+    files.mkdirSync(to)
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+        const source = join(from, entry.name)
+        const target = join(to, entry.name)
+        if (entry.isDirectory()) copySkill(source, target, files)
+        else
+            files.writeFileSync(target, readFileSync(source), {
+                mode: statSync(source).mode & 0o777,
+            })
+    }
+}
+
 /** Files under an installed skill that would run. Same over-reporting rule as the catalogue's. */
-function scriptFiles(dir: string, depth = 0): string[] {
+function scriptFiles(dir: string, files: AgentFiles, depth = 0): string[] {
     if (depth > 3) return []
     const found: string[] = []
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of files.readdirSync(dir)) {
         const full = join(dir, entry.name)
         if (entry.isDirectory()) {
             if (entry.name.startsWith(".")) continue
-            found.push(...scriptFiles(full, depth + 1))
+            found.push(...scriptFiles(full, files, depth + 1))
             continue
         }
         if (!entry.isFile()) continue
-        const executable = (statSync(full).mode & 0o111) !== 0
+        const executable = (files.statSync(full).mode & 0o111) !== 0
         if (executable || SCRIPT_EXTENSIONS.some((extension) => entry.name.endsWith(extension))) {
             found.push(full)
         }
@@ -842,19 +891,21 @@ const SCRIPT_EXTENSIONS = [".py", ".sh", ".js", ".ts", ".mjs", ".rb", ".pl"]
  * Reads the directory rather than the catalogue on purpose — see the ordering note at the call site. A
  * skill that breaks the load is precisely the skill someone needs to remove.
  */
-function remove(dir: string, options: SkillsOptions): number {
+function remove(dir: string, options: SkillsOptions, files: AgentFiles): number {
     const name = options.name
     if (name === undefined) {
         process.stdout.write("skills remove needs a name — `skills list` names them\n")
         return EXIT_FAILURE
     }
     const target = join(dir, name)
-    if (!existsSync(join(target, SKILL_FILE))) {
-        const known = existsSync(dir)
-            ? readdirSync(dir, { withFileTypes: true })
+    if (!files.existsSync(join(target, SKILL_FILE))) {
+        const known = files.existsSync(dir)
+            ? files
+                  .readdirSync(dir)
                   .filter(
                       (entry) =>
-                          entry.isDirectory() && existsSync(join(dir, entry.name, SKILL_FILE)),
+                          entry.isDirectory() &&
+                          files.existsSync(join(dir, entry.name, SKILL_FILE)),
                   )
                   .map((entry) => entry.name)
                   .join(", ")
@@ -864,17 +915,17 @@ function remove(dir: string, options: SkillsOptions): number {
     }
 
     // Counted before the delete, so the report is about what was actually there rather than a guess.
-    const files = countFiles(target)
-    const origin = readOrigins(dir)[name]
-    rmSync(target, { recursive: true, force: true })
+    const count = countFiles(target, files)
+    const origin = readOrigins(dir, files)[name]
+    files.removeSync(target, { recursive: true })
     // The claim goes with the directory. A record saying `pdf` came from a commit, pointing at a folder
     // that is gone, is worse than no record: the next `install` of the same name would look like a
     // re-install of exactly that commit.
-    forgetOrigin(dir, name)
+    forgetOrigin(dir, name, files)
     process.stdout.write(
         `${keyValue([
             { label: "removed", value: target },
-            { label: "files", value: String(files) },
+            { label: "files", value: String(count) },
             ...(origin === undefined
                 ? []
                 : [
@@ -889,10 +940,10 @@ function remove(dir: string, options: SkillsOptions): number {
     return EXIT_OK
 }
 
-function countFiles(dir: string): number {
+function countFiles(dir: string, files: AgentFiles): number {
     let total = 0
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        total += entry.isDirectory() ? countFiles(join(dir, entry.name)) : 1
+    for (const entry of files.readdirSync(dir)) {
+        total += entry.isDirectory() ? countFiles(join(dir, entry.name), files) : 1
     }
     return total
 }

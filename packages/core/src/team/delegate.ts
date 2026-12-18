@@ -248,6 +248,7 @@ export function delegateTool(init: {
                     ...(context.actingParticipant
                         ? { participant: context.actingParticipant }
                         : {}),
+                    ...(context.unattended === true ? { unattended: true } : {}),
                 })
                 if (target.tainted()) tainted = true
                 return { task, outcome }

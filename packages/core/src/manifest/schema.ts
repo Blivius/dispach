@@ -92,6 +92,9 @@ export const ModelCapabilitiesSchema = z
     })
     .strict()
 
+/** A stored credential's name: a provider id, optionally `@label`. Also its file name (`auth add`). */
+export const CREDENTIAL_NAME = /^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$/
+
 /** The transport every manifest used before `api` existed, and the default when it is omitted. */
 export const DEFAULT_MODEL_API = "chat-completions"
 
@@ -134,6 +137,22 @@ const ModelRoleFields = z
             description:
                 "The NAME of the environment variable holding the API key, never the key itself. Omit it for an endpoint that needs no key; a named variable that is unset fails the load.",
         }),
+        /**
+         * A key saved on this machine with `auth add` (decision 21.5), named `<provider>` or
+         * `<provider>@<label>`. The name of a stored credential, never its value: hard rule 10 holds.
+         * Read from disk at load, so a missing one refuses the boot the way an unset `apiKeyEnv` does.
+         */
+        credential: z
+            .string()
+            .regex(
+                CREDENTIAL_NAME,
+                "a provider id, optionally @label: openrouter or openrouter@work",
+            )
+            .optional()
+            .meta({
+                description:
+                    "The name of a key saved on this machine with `auth add <provider>` (`openrouter`, or `openrouter@work` for a labelled one). Read from disk at load; never the key itself. Not with `apiKeyEnv`.",
+            }),
         temperature: z.number().min(0).max(2).optional().meta({
             description: "Sampling temperature, passed through to the endpoint.",
         }),
@@ -189,9 +208,22 @@ const ModelRoleFields = z
 
 /** `baseUrl` is optional in the shape and required for the transport that cannot work without one. */
 function requireBaseUrl(
-    role: { readonly api?: string | undefined; readonly baseUrl?: string | undefined },
+    role: {
+        readonly api?: string | undefined
+        readonly baseUrl?: string | undefined
+        readonly apiKeyEnv?: string | undefined
+        readonly credential?: string | undefined
+    },
     ctx: z.RefinementCtx,
 ): void {
+    // Two sources for one key would leave a reader guessing which one a call sent.
+    if (role.credential !== undefined && role.apiKeyEnv !== undefined) {
+        ctx.addIssue({
+            code: "custom",
+            path: ["credential"],
+            message: "credential and apiKeyEnv both name the key; keep one",
+        })
+    }
     if ((role.api ?? DEFAULT_MODEL_API) === DEFAULT_MODEL_API && role.baseUrl === undefined) {
         ctx.addIssue({
             code: "custom",
@@ -559,10 +591,14 @@ export const ToolsPolicySchema = z
             description:
                 "Rules refusing a call, in the same `Tool(pattern)` form. Checked before `allow`, so a deny has no exceptions.",
         }),
-        /** What `ask` means with nobody to ask — a schedule, a pipe, a channel with no approver. */
-        onNoApprover: z.enum(["deny", "allow"]).default("deny").meta({
+        /**
+         * What `ask` means with nobody to ask — a schedule, a pipe, a channel with no approver. `wait`
+         * keeps the approver on channel, schedule and stand-in turns, for an embedder that answers
+         * approvals from another client (decision 21.63); with no approver at all it is `deny`.
+         */
+        onNoApprover: z.enum(["deny", "allow", "wait"]).default("deny").meta({
             description:
-                "What `ask` means with nobody to ask: a schedule, a pipe, or a channel with no approver.",
+                "What `ask` means with nobody to ask: a schedule, a pipe, or a channel with no approver. `wait` holds a channel, schedule or stand-in turn until someone answers from another client (the console, the API), as before 0.5.0; with no approver at all it refuses, as `deny` does.",
         }),
     })
     .strict()

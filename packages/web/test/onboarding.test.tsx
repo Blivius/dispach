@@ -267,3 +267,110 @@ describe("what it says after creating one", () => {
         expect(html).toContain("protected path")
     })
 })
+
+test("a created agent's warning is shown with its hint", () => {
+    const html = form(initialAnswers(STEPS), {
+        result: {
+            id: "milo",
+            dir: "/agents/milo",
+            files: [],
+            adopted: ["milo"],
+            warnings: [{ code: "model_window_small", message: "4,096 tokens", hint: "raise it" }],
+        },
+    })
+    expect(html).toContain("4,096 tokens")
+    expect(html).toContain("raise it")
+})
+
+describe("a key the server already has", () => {
+    test("is not reported as needed; one it does not have still is", () => {
+        const created = (secretsFromEnv?: readonly string[]) =>
+            form(initialAnswers(STEPS), {
+                result: {
+                    id: "milo",
+                    dir: "/agents/milo",
+                    files: [],
+                    adopted: ["milo"],
+                    ...(secretsFromEnv === undefined ? {} : { secretsFromEnv }),
+                },
+            })
+        expect(created(["apiKey"])).not.toContain("needed before this works")
+        expect(created()).toContain("needed before this works: Model API key")
+    })
+})
+
+describe("the model fields (42b)", () => {
+    const withModel = offer({
+        steps: [
+            ...STEPS,
+            step({ step: "model", prompt: "Model id", fallback: "deepseek-v4-flash" }),
+        ],
+    })
+
+    test("a listing becomes the field's datalist, and any other id is still typed", () => {
+        const html = form(initialAnswers(withModel.steps), {
+            offer: withModel,
+            models: {
+                main: {
+                    key: "k",
+                    listing: {
+                        ok: true,
+                        models: [{ id: "deepseek-v4-flash", name: "DeepSeek Flash" }],
+                        hidden: 3,
+                    },
+                },
+            },
+        })
+        expect(html).toContain('list="provision-model-models"')
+        expect(html).toContain('<datalist id="provision-model-models">')
+        expect(html).toContain('value="deepseek-v4-flash">DeepSeek Flash</option>')
+        expect(html).toContain("1 models from the provider")
+        expect(html).toContain("3 hidden")
+    })
+
+    test("a failed listing says why and asks for the id", () => {
+        const html = form(initialAnswers(withModel.steps), {
+            offer: withModel,
+            models: {
+                main: {
+                    listing: {
+                        ok: false,
+                        kind: "unauthorized",
+                        reason: "401",
+                        hint: "Check the key.",
+                    },
+                },
+            },
+        })
+        expect(html).not.toContain("<datalist")
+        expect(html).toContain("could not list: 401 Check the key. Type the model id.")
+    })
+
+    test("the check's result is under its model, and a failure offers create anyway", () => {
+        const passed = form(initialAnswers(withModel.steps), {
+            offer: withModel,
+            models: { main: { check: { ok: true, toolCall: true, elapsedMs: 443 } } },
+        })
+        expect(passed).toContain("✓ answered in 443 ms and called the tool")
+        expect(passed).toContain("check and create")
+
+        const failed = form(initialAnswers(withModel.steps), {
+            offer: withModel,
+            unverified: true,
+            onCheck: () => {},
+            models: {
+                main: {
+                    check: {
+                        ok: false,
+                        toolCall: false,
+                        elapsedMs: 0,
+                        error: { message: "model not found", hint: "Pick a listed model." },
+                    },
+                },
+            },
+        })
+        expect(failed).toContain("✗ model not found Pick a listed model.")
+        expect(failed).toContain("create anyway")
+        expect(failed).toContain("check again")
+    })
+})

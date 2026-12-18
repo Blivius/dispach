@@ -12,13 +12,13 @@
  * why `TurnStreams` exists — a client that comes back has to be able to find out what it missed.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path"
 import type { Capability as Cap, KeyScope, ReloadOutcome, Setting } from "@dispach/core"
 import {
     type Agent,
+    type AgentFiles,
     AgentManifestSchema,
     type AgentStateRecord,
     type AnyEvent,
@@ -42,6 +42,7 @@ import {
     importBundle,
     isHarnessError,
     isHead,
+    isLinkRefusal,
     isPhased,
     jitterFor,
     keyFingerprint,
@@ -49,6 +50,7 @@ import {
     MAX_KEY_LABEL,
     type MountedRoute,
     manifestDocument,
+    manifestFiles,
     manifestValueAt,
     nearest,
     newKeyId,
@@ -64,6 +66,7 @@ import {
     parseSettingValue,
     personSetting,
     phasesFor,
+    plainFiles,
     planWorkspace,
     prepareScheduleWrite,
     type Runtime,
@@ -130,12 +133,15 @@ import {
     KeyBody,
     MembersBody,
     MessageBody,
+    ModelListingRequest,
     NoteBody,
     ParticipantBody,
     PhaseBody,
     PresenceBody,
     ProjectBody,
     ProvisionBody,
+    ProvisionRoleBody,
+    ProvisionStepsBody,
     parseBody,
     RecallBody,
     ResolveBody,
@@ -278,10 +284,23 @@ export interface HandlerOptions {
     readonly provision?: Provisioner
     /**
      * The sign-in file for Sign in with ChatGPT (decision 18.3), injected by the CLI. The routes under
-     * `/v1/auth/chatgpt` answer only on a loopback bind: OpenAI's direct flow is for locally hosted
-     * apps, and a plan belongs to the person at this machine. Absent answers `501`.
+     * `/v1/auth/openai` (and `/v1/auth/chatgpt`, its older name) answer only on a loopback bind:
+     * OpenAI's direct flow is for locally hosted apps, and a plan belongs to the person at this
+     * machine. Absent answers `501`.
      */
     readonly chatgptPlan?: PlanSignInOption
+    /**
+     * OpenRouter's sign-in, which creates an API key on the person's account and saves it on this
+     * machine (decision 21.3). Injected because saving a key is the CLI's (`auth`'s store), and the
+     * same loopback rule as the ChatGPT plan applies: the browser comes back to this server. Absent
+     * answers `501`.
+     */
+    readonly openrouterSignIn?: KeySignInOption
+    /**
+     * The provider catalogue and live model listing, for onboarding (decision 21.2). Injected
+     * because the catalogue is the CLI's. Absent answers `501`.
+     */
+    readonly providers?: ProvidersOption
     /**
      * What the CLI injects for the channel actions. Absent answers `501`.
      *
@@ -315,10 +334,16 @@ export interface HandlerOptions {
     readonly home?: string
 }
 
-/** What the CLI injects for the secrets routes. See `HandlerOptions.secrets`. */
+/**
+ * What the CLI injects for the secrets routes. See `HandlerOptions.secrets`. `files` is the running
+ * agent's (`Agent.files`); without it the implementation reads the rule from the manifest.
+ */
 export interface SecretAdmin {
     /** Every variable the manifest reads that a caller may set, and whether each is set. Never a value. */
-    status(manifestPath: string): readonly {
+    status(
+        manifestPath: string,
+        files?: AgentFiles,
+    ): readonly {
         readonly name: string
         readonly set: boolean
         readonly usedBy: readonly string[]
@@ -327,6 +352,7 @@ export interface SecretAdmin {
     write(
         manifestPath: string,
         values: Readonly<Record<string, string>>,
+        files?: AgentFiles,
     ): { readonly written: readonly string[]; readonly shadowed: readonly string[] }
 }
 
@@ -344,6 +370,7 @@ export interface ChannelAdmin {
         manifestPath: string,
         channelId: string,
         enabled: boolean,
+        files?: AgentFiles,
     ): Promise<{ readonly note: string; readonly changed: boolean }>
     /**
      * Write the channel's credential into the `.env` beside the manifest.
@@ -356,9 +383,10 @@ export interface ChannelAdmin {
         manifestPath: string,
         channelId: string,
         value: string,
+        files?: AgentFiles,
     ): { readonly note: string; readonly variable: string }
     /** Delete a stored pairing on disk, for an agent that is not running. */
-    unpair(manifestPath: string, channelId: string): { readonly note: string }
+    unpair(manifestPath: string, channelId: string, files?: AgentFiles): { readonly note: string }
 }
 
 /** What the CLI injects for `DELETE /v1/agents/:id`. See `HandlerOptions.remover`. */
@@ -379,10 +407,76 @@ export interface PlanSignInOption {
     readonly path: string
 }
 
+/** What the CLI injects for a sign-in that ends in a saved API key. See `HandlerOptions.openrouterSignIn`. */
+export interface KeySignInOption {
+    /** Start one. `callbackUrl` is this server's own `/auth/<provider>/callback`. */
+    begin(callbackUrl: string): {
+        readonly url: string
+        /** Finish from the callback's query: check it, exchange the code, save the key. */
+        complete(query: URLSearchParams): Promise<{ readonly saved: string }>
+    }
+    status(): { readonly saved: boolean; readonly keyEnding?: string }
+    /** Forget the saved key. `false` when none was saved. */
+    logout(): Promise<boolean>
+}
+
+/** One catalogue row, as `GET /v1/providers` serves it. */
+export interface ProviderWire {
+    readonly id: string
+    readonly name: string
+    readonly group: string
+    readonly transport: string
+    readonly baseUrl: string
+    readonly keyEnv?: string
+    readonly keyless: boolean
+    /** The sign-in this server offers for it, when there is one. */
+    readonly signIn?: "openai" | "openrouter"
+    readonly doc?: string
+}
+
+/** A live listing, or why it failed; `POST /v1/providers/:id/models`. */
+export type ModelListingWire =
+    | {
+          readonly ok: true
+          readonly models: readonly Record<string, unknown>[]
+          /** How many the provider listed that cannot be an agent's model (embeddings, speech…). */
+          readonly hidden: number
+      }
+    | {
+          readonly ok: false
+          readonly kind: string
+          readonly reason: string
+          readonly hint: string
+      }
+
+/** What the CLI injects for the provider routes. See `HandlerOptions.providers`. */
+export interface ProvidersOption {
+    list(): Promise<readonly ProviderWire[]>
+    /** `undefined` when no provider has that id. */
+    models(
+        id: string,
+        request: {
+            readonly baseUrl?: string | undefined
+            readonly apiKey?: string | undefined
+            readonly credential?: string | undefined
+            readonly region?: string | undefined
+            readonly profile?: string | undefined
+        },
+    ): Promise<ModelListingWire | undefined>
+}
+
 /** What the CLI injects for `POST /v1/agents`. See `HandlerOptions.provision`. */
 export interface Provisioner {
-    /** Every question, in asking order, with defaults and choices. Served as-is. */
-    steps(): readonly ProvisionStepWire[]
+    /**
+     * Every question, in asking order, with defaults and choices. Served as-is.
+     *
+     * `answers` are the ones a form has so far (`POST /v1/provision/steps`): the walk takes them where it would take a
+     * default, so what follows a provider (its endpoint, key prompt, model) is that provider's. Throws a
+     * `HarnessError` for a bad answer, as `create` does.
+     */
+    steps(
+        answers?: Readonly<Record<string, string>>,
+    ): readonly ProvisionStepWire[] | Promise<readonly ProvisionStepWire[]>
     /**
      * Create the agent and return where it landed.
      *
@@ -390,12 +484,17 @@ export interface Provisioner {
      * those to `400` and passes the hint through, because the implementation knows why far better
      * than the route does.
      */
-    create(answers: Readonly<Record<string, string>>): {
-        readonly agentId: string
-        readonly manifestPath: string
-        readonly dir: string
-        readonly files: readonly string[]
-    }
+    create(answers: Readonly<Record<string, string>>): ProvisionedWire | Promise<ProvisionedWire>
+    /**
+     * The models the provider in `answers` serves, listed with the key in `answers` (`POST /v1/provision/models`).
+     * Optional, so an embedder's provisioner without it still compiles; the route then answers 501.
+     */
+    models?(
+        answers: Readonly<Record<string, string>>,
+        slot: RoleSlotWire,
+    ): Promise<ModelListingWire>
+    /** One short turn with a tool, through the model `answers` names (`POST /v1/provision/verify`). Optional. */
+    verify?(answers: Readonly<Record<string, string>>, slot: RoleSlotWire): Promise<VerifyWire>
     /**
      * Make the sandbox's owner the owner of an agent `create` just wrote, before it is adopted
      * (decision 15.7): `create` writes `sessions.scope: owner`, which needs somebody to be the owner.
@@ -410,7 +509,7 @@ export interface Provisioner {
         readonly template: string
         readonly name: string
         readonly vars: Readonly<Record<string, string>>
-    }): ReturnType<Provisioner["create"]>
+    }): ProvisionedWire
     /**
      * Apply changed vars to an agent made from a template (pilot.5): only files nobody edited since
      * they were rendered are rewritten. Optional, so an embedder's provisioner without it still
@@ -419,6 +518,8 @@ export interface Provisioner {
     rerender?(input: {
         readonly agentDir: string
         readonly vars: Readonly<Record<string, string>>
+        /** The running agent's. Absent, read from its manifest. */
+        readonly files?: AgentFiles
     }): {
         readonly rendered: readonly string[]
         readonly skipped: readonly { readonly file: string; readonly reason: string }[]
@@ -430,7 +531,32 @@ export interface Provisioner {
      */
     templateOf?(
         agentDir: string,
+        files?: AgentFiles,
     ): { readonly template: string; readonly vars: Readonly<Record<string, string>> } | undefined
+}
+
+/** Where `Provisioner.create` wrote an agent. */
+export interface ProvisionedWire {
+    readonly agentId: string
+    readonly manifestPath: string
+    readonly dir: string
+    readonly files: readonly string[]
+    /** Secret answers left empty whose variable the server's environment already sets. Step names, never a value. */
+    readonly secretsFromEnv?: readonly string[]
+    /** What will work badly though nothing failed, such as a local model server's small context. */
+    readonly warnings?: readonly ErrorDetail[]
+}
+
+/** Which of a form's two models a listing or a check is for. */
+export type RoleSlotWire = "main" | "fallback"
+
+/** `POST /v1/provision/verify`: whether one short turn with a tool worked. */
+export interface VerifyWire {
+    readonly ok: boolean
+    /** The model called the offered tool, which `dialect: native` needs. */
+    readonly toolCall: boolean
+    readonly elapsedMs: number
+    readonly error?: { readonly message: string; readonly hint?: string }
 }
 
 /** One template as the wire carries it. Structural, so `packages/cli` needs no import from here. */
@@ -1049,11 +1175,11 @@ export function createHandler(options: HandlerOptions): ServerHandler {
             for (const agent of runtime.list()) {
                 // ponytail: every file is read into memory before the stream starts; stream from disk
                 // if a .git grows past what a backup request should hold.
-                const files = await agentFiles(agent.dir, skip)
+                const files = await regularFiles(agent.dir, skip, agent.files)
                 for (const file of files) {
                     entries.push({
                         name: `agents/${agent.id}/${file.name}`,
-                        source: { bytes: await readFile(file.path) },
+                        source: { bytes: await agent.files.readFile(file.path) },
                     })
                 }
                 // Where it lived, so a restore puts `agents/<id>/` back in the right directory.
@@ -1073,7 +1199,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     at("sources"),
                     ...["", "-wal", "-shm", "-journal"].map((suffix) => at(`store.db${suffix}`)),
                 ])
-                const files = await agentFiles(home, skip, prune)
+                const files = await regularFiles(home, skip, plainFiles, prune)
                 for (const file of files)
                     entries.push({ name: `home/${file.name}`, source: { path: file.path } })
                 homeFiles = files.length
@@ -1182,7 +1308,10 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         501,
                     )
                 }
-                const record = templateOf(target.agent?.dir ?? dirname(target.file ?? ""))
+                const record = templateOf(
+                    target.agent?.dir ?? dirname(target.file ?? ""),
+                    target.agent?.files,
+                )
                 if (record === undefined) {
                     return fail(
                         {
@@ -1234,6 +1363,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     result = rerender({
                         agentDir: target.agent?.dir ?? dirname(target.file ?? ""),
                         vars: parsed.value.vars,
+                        ...(target.agent === undefined ? {} : { files: target.agent.files }),
                     })
                 } catch (error) {
                     if (isHarnessError(error)) {
@@ -1289,7 +1419,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
             withTarget(runtime, options, context, async (target) => {
                 const manifest = target.file
                 if (manifest === undefined) return json({ id: target.id, files: [] })
-                const named = await declaredWorkspace(target.id, manifest)
+                const files = target.agent?.files ?? manifestFiles(manifest)
+                const named = declaredWorkspace(target.id, manifest, files)
                 if (named instanceof Response) return named
                 return json({
                     id: target.id,
@@ -1297,8 +1428,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         name: basename(ref.path),
                         tier: ref.tier,
                         field: ref.field,
-                        exists: existsSync(ref.path),
-                        bytes: existsSync(ref.path) ? statSync(ref.path).size : 0,
+                        exists: files.existsSync(ref.path),
+                        bytes: files.existsSync(ref.path) ? files.statSync(ref.path).size : 0,
                     })),
                 })
             }),
@@ -1313,7 +1444,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 const manifest = target.file
                 const name = context.params.file ?? ""
                 if (manifest === undefined) return unknownWorkspaceFile(target.id, name, [])
-                const named = await declaredWorkspace(target.id, manifest)
+                const files = target.agent?.files ?? manifestFiles(manifest)
+                const named = declaredWorkspace(target.id, manifest, files)
                 if (named instanceof Response) return named
                 const path = findDeclared(named.declared, named.workspaceDir, name)
                 if (path === undefined) return unknownWorkspaceFile(target.id, name, named.declared)
@@ -1322,8 +1454,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     id: target.id,
                     file: basename(path),
                     ...(ref === undefined ? {} : { tier: ref.tier, field: ref.field }),
-                    exists: existsSync(path),
-                    content: existsSync(path) ? readFileSync(path, "utf8") : "",
+                    exists: files.existsSync(path),
+                    content: files.existsSync(path) ? files.readFileSync(path, "utf8") : "",
                 })
             }),
         { capability: "admin" },
@@ -1349,15 +1481,16 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         409,
                     )
                 }
-                const named = await declaredWorkspace(target.id, manifest)
+                const files = target.agent?.files ?? manifestFiles(manifest)
+                const named = declaredWorkspace(target.id, manifest, files)
                 if (named instanceof Response) return named
                 const { workspaceDir, declared } = named
                 const name = context.params.file ?? ""
                 const path = findDeclared(declared, workspaceDir, name)
                 if (path === undefined) return unknownWorkspaceFile(target.id, name, declared)
-                const before = existsSync(path) ? readFileSync(path, "utf8") : undefined
-                mkdirSync(dirname(path), { recursive: true })
-                writeFileSync(path, parsed.value.content, "utf8")
+                const before = files.existsSync(path) ? files.readFileSync(path, "utf8") : undefined
+                files.mkdirSync(dirname(path))
+                files.writeFileSync(path, parsed.value.content)
                 const written = basename(path)
                 if (target.agent === undefined) {
                     const error = await runtime.diagnose(manifest)
@@ -1385,8 +1518,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 } catch (error) {
                     // Refused before the running agent was touched: put the old text back, so the
                     // file on disk is the one in force.
-                    if (before === undefined) rmSync(path, { force: true })
-                    else writeFileSync(path, before, "utf8")
+                    if (before === undefined) files.removeSync(path)
+                    else files.writeFileSync(path, before)
                     if (isHarnessError(error)) return fail(error.toDetail(), 400)
                     throw error
                 }
@@ -1562,10 +1695,30 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         { capability: "open" },
     )
 
+    const provisionUnsupported = (): Response =>
+        fail(
+            {
+                code: "provisioning_not_supported",
+                message: "This server cannot create agents.",
+                hint: "Creating one writes a directory of files from a question set this process was not given — an embedder mounting this handler over its own agent store is the case that lands here. Run `init` where the sandbox is, or mount an agent directory.",
+            },
+            501,
+        )
+    const provisionNotLocal = (): Response =>
+        fail(
+            {
+                code: "provisioning_not_local",
+                message:
+                    "Creating an agent needs either a loopback bind or a credential with the admin capability.",
+                hint: "This route writes files and starts an agent. A token-less loopback server is a supported configuration, so on a non-loopback bind it asks for a credential instead — set server.tokenEnv (the container's DISPACH_API_TOKEN does this) or present an operator key minted with `can: [admin]`. What is refused is provisioning on a server that required no credential at all and is reachable from the network.",
+            },
+            403,
+        )
+
     router.add(
         "GET",
         "/v1/provision",
-        (context) =>
+        async (context) =>
             json({
                 available: options.provision !== undefined,
                 // A fact about the bind, kept because it is one and because removing a field is a
@@ -1582,9 +1735,76 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                  * wrong one.
                  */
                 allowed: mayProvision(context.principal),
-                steps: options.provision?.steps() ?? [],
+                steps: (await options.provision?.steps()) ?? [],
             }),
         { capability: "read" },
+    )
+
+    /**
+     * The questions again, walked from the answers a form has so far (42b).
+     *
+     * `GET /v1/provision` is walked from the defaults, so every default that follows the provider was
+     * OpenAI's: a form that picked DeepSeek sent OpenAI's endpoint and model. A form re-asks here when a
+     * choice changes, and the walk is the terminal's, so the browser keeps no per-provider rules.
+     */
+    router.add(
+        "POST",
+        "/v1/provision/steps",
+        async (context) => {
+            if (options.provision === undefined) return provisionUnsupported()
+            const body = await readJson(context.request)
+            if (body.kind === "error") return fail(body.error, 400)
+            const parsed = parseBody(ProvisionStepsBody, body.value ?? {})
+            if (!parsed.ok) return fail(parsed.error, 400)
+            try {
+                return json({ steps: await options.provision.steps(parsed.value.answers ?? {}) })
+            } catch (error) {
+                if (isHarnessError(error)) return fail(error.toDetail(), 400)
+                throw error
+            }
+        },
+        { capability: "admin" },
+    )
+
+    /**
+     * A listing and a check for the model a form names, over the role `POST /v1/agents` would write.
+     * Gated like creating, because both send a key to a provider and may use one saved on this host.
+     */
+    const roleRoute =
+        (
+            run: (
+                provision: Provisioner,
+                answers: Readonly<Record<string, string>>,
+                slot: RoleSlotWire,
+            ) => Promise<unknown> | undefined,
+        ): Handler =>
+        async (context) => {
+            const provision = options.provision
+            if (provision === undefined) return provisionUnsupported()
+            if (!mayProvision(context.principal)) return provisionNotLocal()
+            const body = await readJson(context.request, 64 * 1024)
+            if (body.kind === "error") return fail(body.error, 400)
+            const parsed = parseBody(ProvisionRoleBody, body.value ?? {})
+            if (!parsed.ok) return fail(parsed.error, 400)
+            try {
+                const result = run(provision, parsed.value.answers, parsed.value.slot ?? "main")
+                return result === undefined ? provisionUnsupported() : json(await result)
+            } catch (error) {
+                if (isHarnessError(error)) return fail(error.toDetail(), 400)
+                throw error
+            }
+        }
+    router.add(
+        "POST",
+        "/v1/provision/models",
+        roleRoute((provision, answers, slot) => provision.models?.(answers, slot)),
+        { capability: "admin" },
+    )
+    router.add(
+        "POST",
+        "/v1/provision/verify",
+        roleRoute((provision, answers, slot) => provision.verify?.(answers, slot)),
+        { capability: "admin" },
     )
 
     /**
@@ -1614,7 +1834,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 {
                     code: "chatgpt_plan_not_supported",
                     message: "This server does not offer Sign in with ChatGPT.",
-                    hint: "It is offered by `serve` from the CLI, where the sign-in file lives. Sign in from a terminal with `auth chatgpt login`.",
+                    hint: "It is offered by `serve` from the CLI, where the sign-in file lives. Sign in from a terminal with `auth openai login`.",
                 },
                 501,
             )
@@ -1639,35 +1859,41 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         }))
     }
 
-    router.add(
-        "GET",
-        "/v1/auth/chatgpt",
-        () => {
-            const path = options.chatgptPlan?.path
-            const available = path !== undefined && provisioningIsLocal()
-            return json({
-                available,
-                accounts: available && path !== undefined ? planAccounts(path) : [],
-                manageUrl: CHATGPT_AUTH.usageUrl,
-            })
-        },
-        { capability: "admin" },
-    )
-
-    router.add(
-        "POST",
-        "/v1/auth/chatgpt/login",
-        (context) => {
-            const path = planPath()
-            if (typeof path !== "string") return path
-            // The port the browser reached this server on. On a loopback bind the origin policy has
-            // already refused any `Host` that is not this machine, so the header names this socket.
-            const redirect = `http://127.0.0.1:${context.url.port}${CHATGPT_AUTH.callbackPath}`
-            pendingPlan = beginPlanSignIn(path, redirect)
-            return json({ url: pendingPlan.url })
-        },
-        { capability: "admin" },
-    )
+    // The handlers are named once and registered under both spellings: `openai` since decision 21.7,
+    // `chatgpt` before it. The wire is append-only, so the old paths answer exactly as they did.
+    const planStatus: Handler = () => {
+        const path = options.chatgptPlan?.path
+        const available = path !== undefined && provisioningIsLocal()
+        return json({
+            available,
+            accounts: available && path !== undefined ? planAccounts(path) : [],
+            manageUrl: CHATGPT_AUTH.usageUrl,
+        })
+    }
+    const planLogin: Handler = (context) => {
+        const path = planPath()
+        if (typeof path !== "string") return path
+        // The port the browser reached this server on. On a loopback bind the origin policy has
+        // already refused any `Host` that is not this machine, so the header names this socket.
+        const redirect = `http://127.0.0.1:${context.url.port}${CHATGPT_AUTH.callbackPath}`
+        pendingPlan = beginPlanSignIn(path, redirect)
+        return json({ url: pendingPlan.url })
+    }
+    const planLogout: Handler = async () => {
+        const path = planPath()
+        if (typeof path !== "string") return path
+        const file = readPlanFile(path)
+        const sub = file?.active ?? Object.keys(file?.accounts ?? {})[0]
+        if (sub === undefined) return json({ signedOut: false, revoked: false })
+        const revoked = await signOutPlan(path, sub)
+        return json({ signedOut: true, revoked: revoked === true })
+    }
+    router.add("GET", "/v1/auth/openai", planStatus, { capability: "admin" })
+    router.add("GET", "/v1/auth/chatgpt", planStatus, { capability: "admin" })
+    router.add("POST", "/v1/auth/openai/login", planLogin, { capability: "admin" })
+    router.add("POST", "/v1/auth/chatgpt/login", planLogin, { capability: "admin" })
+    router.add("POST", "/v1/auth/openai/logout", planLogout, { capability: "admin" })
+    router.add("POST", "/v1/auth/chatgpt/logout", planLogout, { capability: "admin" })
 
     /**
      * Where OpenAI sends the browser back. Open, because a redirect carries no credential; safe,
@@ -1708,17 +1934,144 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         { capability: "open" },
     )
 
+    // ─── OpenRouter: a sign-in that creates a key (decision 21.3) ────────────────────────
+
+    let pendingOpenRouter: ReturnType<KeySignInOption["begin"]> | undefined
+    /** The injected sign-in, or the refusal that answers instead. Loopback only, like the plan. */
+    const openrouter = (): KeySignInOption | Response => {
+        if (options.openrouterSignIn === undefined)
+            return fail(
+                {
+                    code: "sign_in_not_supported",
+                    message: "This server does not offer the OpenRouter sign-in.",
+                    hint: "It is offered by `serve` from the CLI, where saved keys live. Sign in from a terminal with `auth openrouter login`.",
+                },
+                501,
+            )
+        if (!provisioningIsLocal())
+            return fail(
+                {
+                    code: "sign_in_not_local",
+                    message:
+                        "The OpenRouter sign-in is offered only on a server bound to loopback.",
+                    hint: "OpenRouter sends the browser back to localhost, which is this machine only when the server is bound there. On a shared server, save a key with `auth add openrouter` on the host.",
+                },
+                403,
+            )
+        return options.openrouterSignIn
+    }
+
+    router.add(
+        "GET",
+        "/v1/auth/openrouter",
+        () => {
+            const signIn = options.openrouterSignIn
+            const available = signIn !== undefined && provisioningIsLocal()
+            return json({ available, ...(available ? signIn.status() : { saved: false }) })
+        },
+        { capability: "admin" },
+    )
+
     router.add(
         "POST",
-        "/v1/auth/chatgpt/logout",
+        "/v1/auth/openrouter/login",
+        (context) => {
+            const signIn = openrouter()
+            if (signIn instanceof Response) return signIn
+            // OpenRouter accepts a localhost callback on any port; this server's own port.
+            pendingOpenRouter = signIn.begin(
+                `http://localhost:${context.url.port}/auth/openrouter/callback`,
+            )
+            return json({ url: pendingOpenRouter.url })
+        },
+        { capability: "admin" },
+    )
+
+    router.add(
+        "POST",
+        "/v1/auth/openrouter/logout",
         async () => {
-            const path = planPath()
-            if (typeof path !== "string") return path
-            const file = readPlanFile(path)
-            const sub = file?.active ?? Object.keys(file?.accounts ?? {})[0]
-            if (sub === undefined) return json({ signedOut: false, revoked: false })
-            const revoked = await signOutPlan(path, sub)
-            return json({ signedOut: true, revoked: revoked === true })
+            const signIn = openrouter()
+            if (signIn instanceof Response) return signIn
+            return json({ signedOut: await signIn.logout() })
+        },
+        { capability: "admin" },
+    )
+
+    /** OpenRouter's return. Open for the reason `/auth/callback` is: it completes only a sign-in started here. */
+    router.add(
+        "GET",
+        "/auth/openrouter/callback",
+        async (context) => {
+            const page = (title: string, body: string, status = 200) =>
+                new Response(
+                    `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font-family:system-ui;padding:3rem"><h1>${title}</h1><p>${body}</p><p><a href="/">Back to the console</a></p></body>`,
+                    { status, headers: { "content-type": "text/html; charset=utf-8" } },
+                )
+            const pending = pendingOpenRouter
+            if (pending === undefined)
+                return page("No sign-in in progress", "Start it again from the console.", 400)
+            pendingOpenRouter = undefined
+            try {
+                const { saved } = await pending.complete(context.url.searchParams)
+                return page(
+                    "OpenRouter key saved",
+                    `Saved as ${escapeHtml(saved)}. Its usage is billed to your own OpenRouter credits.`,
+                )
+            } catch (error) {
+                return page(
+                    "Sign-in not completed",
+                    escapeHtml(error instanceof Error ? error.message : String(error)),
+                    400,
+                )
+            }
+        },
+        { capability: "open" },
+    )
+
+    // ─── Providers and their models, for onboarding (decision 21.2) ──────────────────────
+
+    const providersRefusal = () =>
+        fail(
+            {
+                code: "providers_not_supported",
+                message: "This server does not serve the provider catalogue.",
+                hint: "It is served by `serve` from the CLI, which carries the catalogue. An embedder's handler lists its own models.",
+            },
+            501,
+        )
+
+    router.add(
+        "GET",
+        "/v1/providers",
+        async () => {
+            if (options.providers === undefined) return providersRefusal()
+            return json({ providers: await options.providers.list() })
+        },
+        { capability: "admin" },
+    )
+
+    router.add(
+        "POST",
+        "/v1/providers/:id/models",
+        async (context) => {
+            if (options.providers === undefined) return providersRefusal()
+            const body = await readJson(context.request, 16 * 1024)
+            if (body.kind === "error") return fail(body.error, 400)
+            const parsed = parseBody(ModelListingRequest, body.value ?? {})
+            if (!parsed.ok) return fail(parsed.error, 400)
+            const id = context.params.id ?? ""
+            const listing = await options.providers.models(id, parsed.value)
+            if (listing === undefined)
+                return fail(
+                    {
+                        code: "provider_not_found",
+                        message: `No provider called "${id}".`,
+                        hint: "GET /v1/providers lists every provider id.",
+                    },
+                    404,
+                )
+            return json(listing)
         },
         { capability: "admin" },
     )
@@ -1728,27 +2081,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         "/v1/agents",
         async (context) => {
             const provision = options.provision
-            if (provision === undefined) {
-                return fail(
-                    {
-                        code: "provisioning_not_supported",
-                        message: "This server cannot create agents.",
-                        hint: "Creating one writes a directory of files from a question set this process was not given — an embedder mounting this handler over its own agent store is the case that lands here. Run `init` where the sandbox is, or mount an agent directory.",
-                    },
-                    501,
-                )
-            }
-            if (!mayProvision(context.principal)) {
-                return fail(
-                    {
-                        code: "provisioning_not_local",
-                        message:
-                            "Creating an agent needs either a loopback bind or a credential with the admin capability.",
-                        hint: "This route writes files and starts an agent. A token-less loopback server is a supported configuration, so on a non-loopback bind it asks for a credential instead — set server.tokenEnv (the container's DISPACH_API_TOKEN does this) or present an operator key minted with `can: [admin]`. What is refused is provisioning on a server that required no credential at all and is reachable from the network.",
-                    },
-                    403,
-                )
-            }
+            if (provision === undefined) return provisionUnsupported()
+            if (!mayProvision(context.principal)) return provisionNotLocal()
 
             const body = await readJson(context.request)
             if (body.kind === "error") return fail(body.error, 400)
@@ -1792,11 +2126,11 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 )
             }
 
-            let created: ReturnType<Provisioner["create"]>
+            let created: ProvisionedWire
             try {
                 created =
                     template === undefined
-                        ? provision.create(answers ?? {})
+                        ? await provision.create(answers ?? {})
                         : provision.createFromTemplate({
                               template,
                               name: parsed.value.name ?? "",
@@ -1817,6 +2151,11 @@ export function createHandler(options: HandlerOptions): ServerHandler {
              * them to create a second one. `201` with `adopted: false` and the reason is the honest
              * answer — the thing they asked for exists, and it is not running yet.
              */
+            const secretsFromEnv =
+                created.secretsFromEnv === undefined
+                    ? {}
+                    : { secretsFromEnv: created.secretsFromEnv }
+            const warnings = created.warnings === undefined ? {} : { warnings: created.warnings }
             try {
                 if (template === undefined) await provision.claim?.(created.manifestPath)
                 const admitted = await runtime.adopt(created.manifestPath)
@@ -1825,6 +2164,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         id: created.agentId,
                         dir: created.dir,
                         files: created.files,
+                        ...secretsFromEnv,
+                        ...warnings,
                         adopted: admitted.map((agent) => agent.id),
                     },
                     201,
@@ -1835,6 +2176,8 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         id: created.agentId,
                         dir: created.dir,
                         files: created.files,
+                        ...secretsFromEnv,
+                        ...warnings,
                         adopted: [],
                         error: isHarnessError(error)
                             ? error.toDetail()
@@ -1879,7 +2222,10 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         async (context) => {
             const found = secretsTarget(runtime, options, context)
             if (found.kind === "response") return found.response
-            return json({ id: found.id, secrets: found.admin.status(found.manifestPath) })
+            return json({
+                id: found.id,
+                secrets: found.admin.status(found.manifestPath, found.files),
+            })
         },
         { capability: "admin" },
     )
@@ -1907,7 +2253,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
 
             let result: ReturnType<SecretAdmin["write"]>
             try {
-                result = found.admin.write(found.manifestPath, parsed.value.values)
+                result = found.admin.write(found.manifestPath, parsed.value.values, found.files)
             } catch (error) {
                 if (isHarnessError(error)) return fail(error.toDetail(), 400)
                 throw error
@@ -2265,7 +2611,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     const blind = agent.refusesImages(input.role)
                     if (blind !== undefined) return fail(blind.toDetail(), 400)
                     try {
-                        images = await readImages(agent.dir, input.images)
+                        images = await readImages(agent.dir, input.images, agent.files)
                     } catch (error) {
                         if (isHarnessError(error)) return fail(error.toDetail(), 400)
                         throw error
@@ -2357,6 +2703,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                         ...(input.runtimeNote === undefined ? {} : { turnNote: input.runtimeNote }),
                         ...(input.role === undefined ? {} : { role: input.role }),
                         ...(input.peerAsk === undefined ? {} : { peerAsk: input.peerAsk }),
+                        ...(input.unattended === true ? { unattended: true } : {}),
                         signal: controller.signal,
                     })
                     .then(async (result) => {
@@ -2545,7 +2892,12 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 const reachable = visibleSessions(context.principal, approvals.pending(agent.id))
                 if (
                     !reachable.some((pending) => pending.approvalId === approvalId) ||
-                    !approvals.resolve(approvalId, input.granted)
+                    !approvals.resolve(
+                        approvalId,
+                        input.note === undefined
+                            ? input.granted
+                            : { granted: input.granted, note: input.note },
+                    )
                 ) {
                     return fail(
                         {
@@ -4255,7 +4607,9 @@ export function createHandler(options: HandlerOptions): ServerHandler {
         (context) =>
             withTarget(runtime, options, context, async (target) => {
                 const file = target.file
-                const text = file === undefined ? undefined : await readFile(file, "utf8")
+                const files =
+                    target.agent?.files ?? (file === undefined ? undefined : manifestFiles(file))
+                const text = file === undefined ? undefined : files?.readFileSync(file, "utf8")
                 return json({
                     // False for an agent on disk that is not running (pilot.15): its file is still
                     // editable here, and `POST /start` brings it up on the result.
@@ -4429,6 +4783,7 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                             providers: runtime.toolProviderFactories,
                             mediaProviders: runtime.mediaProviderFactories,
                         })),
+                        target.agent?.files,
                     )
                 } catch (error) {
                     if (isHarnessError(error)) return fail(error.toDetail(), 400)
@@ -4559,10 +4914,14 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                     // in the same request should find it already there, and the reverse order would
                     // start a channel that reads a variable one statement from being written.
                     if (credential !== undefined) {
-                        notes.push(admin.setCredential(source, channelId, credential).note)
+                        notes.push(
+                            admin.setCredential(source, channelId, credential, agent.files).note,
+                        )
                     }
                     if (enabled !== undefined) {
-                        notes.push((await admin.setEnabled(source, channelId, enabled)).note)
+                        notes.push(
+                            (await admin.setEnabled(source, channelId, enabled, agent.files)).note,
+                        )
                     }
                 } catch (error) {
                     if (!isHarnessError(error)) throw error
@@ -4639,10 +4998,16 @@ export function createHandler(options: HandlerOptions): ServerHandler {
                 }
 
                 try {
-                    return json({ channelId, ...admin.unpair(source, channelId), restarted: false })
+                    return json({
+                        channelId,
+                        ...admin.unpair(source, channelId, agent.files),
+                        restarted: false,
+                    })
                 } catch (error) {
                     if (!isHarnessError(error)) throw error
-                    return fail(error.toDetail(), error.code === "channel_unknown" ? 404 : 409)
+                    // 400 for a refused link, as the live reset above answers one.
+                    const refused = isLinkRefusal(error) ? 400 : 409
+                    return fail(error.toDetail(), error.code === "channel_unknown" ? 404 : refused)
                 }
             }),
         { capability: "admin" },
@@ -5310,6 +5675,8 @@ function isOpenPath(pathname: string): boolean {
          * the server it lands on is loopback-only.
          */
         pathname === CHATGPT_AUTH.callbackPath ||
+        // OpenRouter's return (decision 21.3): open for the same reason, matched on that attempt's state.
+        pathname === "/auth/openrouter/callback" ||
         /**
          * The UI shell and its two assets.
          *
@@ -5435,6 +5802,8 @@ function secretsTarget(
           readonly id: string
           readonly manifestPath: string
           readonly admin: SecretAdmin
+          /** The running agent's. Absent, the writer reads the rule from the manifest. */
+          readonly files: AgentFiles | undefined
       }
     | { readonly kind: "response"; readonly response: Response } {
     const id = context.params.id ?? ""
@@ -5458,7 +5827,8 @@ function secretsTarget(
     const source = runtime.sourceOf(id)
     const manifestPath = typeof source === "string" ? source : options.resolveAgent?.(id)
     if (manifestPath === undefined) return { kind: "response", response: notFound("agent", id) }
-    return { kind: "found", id, manifestPath, admin }
+    const files = runtime.list().find((agent) => agent.id === id)?.files
+    return { kind: "found", id, manifestPath, admin, files }
 }
 
 /** A subscription as the wire carries it: never the secret, and `failing` spelled out. */
@@ -5697,13 +6067,14 @@ interface DeclaredFile {
  * routes so a listing, a read and a write agree about what exists; a manifest that does not parse
  * is the same `409` on all three.
  */
-async function declaredWorkspace(
+function declaredWorkspace(
     agentId: string,
     manifest: string,
-): Promise<
-    { readonly workspaceDir: string; readonly declared: readonly DeclaredFile[] } | Response
-> {
-    const read = AgentManifestSchema.safeParse(manifestDocument(await readFile(manifest, "utf8")))
+    files: AgentFiles,
+): { readonly workspaceDir: string; readonly declared: readonly DeclaredFile[] } | Response {
+    const read = AgentManifestSchema.safeParse(
+        manifestDocument(files.readFileSync(manifest, "utf8")),
+    )
     if (!read.success) {
         return fail(
             {
@@ -6248,14 +6619,15 @@ const BACKUP_INCLUDE: Readonly<Record<string, readonly string[]>> = {
 }
 
 /** Every regular file under an agent's directory, by its path relative to it, skips excluded. */
-async function agentFiles(
+async function regularFiles(
     root: string,
     skip: ReadonlySet<string>,
+    files: AgentFiles,
     prune: ReadonlySet<string> = new Set(),
 ): Promise<{ name: string; path: string }[]> {
     const found: { name: string; path: string }[] = []
     const walk = async (dir: string) => {
-        for (const entry of await readdir(dir, { withFileTypes: true })) {
+        for (const entry of await files.readdir(dir)) {
             if (skip.has(entry.name)) continue
             const path = join(dir, entry.name)
             if (prune.has(resolvePath(path))) continue

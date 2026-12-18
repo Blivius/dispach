@@ -28,9 +28,10 @@
  * stated rather than papered over.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { estimateTokens } from "../context/tokens.ts"
+import { type HarnessError, isLinkRefusal } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import {
     ceiling,
     counted,
@@ -397,12 +398,34 @@ export function enumerateFiles(input: {
     readonly dir: string
     /** Extra files with an explicit source name — the carried workspace file. */
     readonly extra?: readonly { readonly source: string; readonly path: string }[]
+    /** The agent's files. Absent is `node:fs`. */
+    readonly files?: AgentFiles
+    /** Told of each path the link rule refused, which is then left out. Without it the refusal throws. */
+    readonly onRefused?: (refusal: HarnessError) => void
 }): readonly IndexableFile[] {
+    const files = input.files ?? plainFiles
+    const refused = (error: unknown): void => {
+        if (!isLinkRefusal(error)) return
+        if (input.onRefused === undefined) throw error
+        input.onRefused(error)
+    }
+    const statOf = (path: string): { mtimeMs: number; size: number } | undefined => {
+        try {
+            const stats = files.statSync(path)
+            if (!stats.isFile()) return undefined
+            return { mtimeMs: Math.floor(stats.mtimeMs), size: stats.size }
+        } catch (error) {
+            refused(error)
+            return undefined
+        }
+    }
     const out: IndexableFile[] = []
 
     let names: string[] = []
     try {
-        names = readdirSync(input.dir)
+        names = files
+            .readdirSync(input.dir)
+            .map((entry) => entry.name)
             .filter((name) => name.endsWith(".md"))
             // A file called `session:notes.md` would be reconciled by whichever pass ran last and
             // dropped by the other, alternating forever. Refused here rather than disambiguated,
@@ -411,14 +434,15 @@ export function enumerateFiles(input: {
             // Same reason for a scope's prefix: slot 7 frames a `scope:` source as shared memory.
             .filter((name) => !isScopeSource(name))
             .sort()
-    } catch {
-        // No archive directory yet. Eviction creates it on first use, never speculatively.
+    } catch (error) {
+        refused(error)
+        // Otherwise no archive directory yet. Eviction creates it on first use, never speculatively.
     }
     for (const name of names) {
         const path = join(input.dir, name)
         const stats = statOf(path)
         if (stats === undefined) continue
-        out.push({ source: name, read: () => readFileSync(path, "utf8"), ...stats })
+        out.push({ source: name, read: () => files.readFileSync(path, "utf8"), ...stats })
     }
 
     for (const entry of input.extra ?? []) {
@@ -426,22 +450,12 @@ export function enumerateFiles(input: {
         if (stats === undefined) continue
         out.push({
             source: entry.source,
-            read: () => readFileSync(entry.path, "utf8"),
+            read: () => files.readFileSync(entry.path, "utf8"),
             ...stats,
         })
     }
 
     return out
-}
-
-function statOf(path: string): { mtimeMs: number; size: number } | undefined {
-    try {
-        const stats = statSync(path)
-        if (!stats.isFile()) return undefined
-        return { mtimeMs: Math.floor(stats.mtimeMs), size: stats.size }
-    } catch {
-        return undefined
-    }
 }
 
 /**

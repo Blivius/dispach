@@ -6,11 +6,15 @@
  * a keyless endpoint. An empty-string slip here would generate agents that refuse to load.
  */
 
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { countRules, LOCAL_TOOL_SLUGS, parseWorkspaceFile, rulesBlocksOnly } from "@dispach/core"
 import {
     COMPOSIO_KEY_ENV,
     dirFor,
+    INIT_DEFAULTS,
     INIT_LOCAL_TOOL_SLUGS,
     type InitAnswers,
     nextQuestion,
@@ -19,7 +23,9 @@ import {
     SECRET_STEPS,
     slugify,
     validateAnswer,
+    whatsappNumber,
 } from "#lib/init-flow"
+import { complete, fillDefaults } from "#lib/provision"
 
 /**
  * The sandbox base every caller must now supply. `agentDirBase` was optional and its absence fell
@@ -37,7 +43,9 @@ const ANSWERS: InitAnswers = {
     baseUrl: "https://api.deepseek.com/v1",
     apiKeyEnv: "MODEL_API_KEY",
     apiKey: "sk-test-value",
+    fallback: "none",
     system: "none",
+    approvals: "ask",
     web: "none",
     composio: "none",
     telegram: "none",
@@ -73,35 +81,24 @@ describe("nextQuestion", () => {
             partial[question.step] =
                 question.step === "preset" ? "deepseek" : question.fallback || "x"
         }
-        // No webBackend or webKey: the fallback answer to the web question is "1" — none — and a
-        // backend nobody will use is a question that lies. No composioKey, no telegramAllow, no
-        // telegramToken and no whatsappNumber, for the same reason.
-        //
-        // `whatsapp` is a top-level question beside `telegram` rather than a choice inside one:
-        // two independent single-selects is what makes "both at once" fall out, and it needs no
-        // change to a reducer that stores one value per question.
-        //
-        // No `server` either, as of 0.1.2: the question was withdrawn and `local` is defaulted at
-        // `complete()`, because an always-on server is the product and "Serve the HTTP API?"
-        // defaulted to *No*. `daemon` appears here as a direct consequence — it used to be gated on
-        // `telegram === "connected" || server === "local"`, and with `server` gone that gate would
-        // have refused the question to exactly the agent that has a server and no channel.
+        // Only the questions a default cannot answer (decision 21.34). `system`, `approvals`, `web`,
+        // `composio`, `telegram`, `whatsapp`, `skills`, `daemon` and the directory left `STEP_ORDER`
+        // and are defaulted in `complete()` from `INIT_DEFAULTS`; the approval card asks at the moment
+        // a risky command runs, which is a better place to agree than minute two of setup. Their
+        // follow-ups (webKey, composioKey, telegramToken, ...) stay, and are reached only when a flag
+        // sets the parent: `nextQuestion`'s gates read `partial.web` and friends, never a default.
         expect(seen).toEqual([
             "user",
             "name",
             "purpose",
+            // Provider, then how to reach it, then the models it serves (21.1): the endpoint and the key come
+            // before the model, because the model list is read with them. `auth` is skipped: deepseek offers only
+            // a key until one is saved.
             "preset",
-            "model",
             "baseUrl",
             "apiKey",
-            "system",
-            "web",
-            "composio",
-            "telegram",
-            "whatsapp",
-            "skills",
-            "daemon",
-            "dirChoice",
+            "model",
+            "fallback",
         ])
     })
 
@@ -122,55 +119,19 @@ describe("nextQuestion", () => {
         expect(steps.includes("apiKey")).toBe(false)
     })
 
-    test("model and base URL default from the chosen preset; custom offers nothing", () => {
+    test("the endpoint and the model default from the chosen provider; custom offers nothing", () => {
+        const deepseek = { user: "a", name: "b", purpose: "c", preset: "deepseek" }
+        expect(nextQuestion(deepseek, DEFAULTS)?.fallback).toBe("https://api.deepseek.com/v1")
         expect(
-            nextQuestion({ user: "a", name: "b", purpose: "c", preset: "deepseek" }, DEFAULTS)
-                ?.fallback,
-        ).toBe("deepseek-v4-flash")
+            nextQuestion(
+                { ...deepseek, baseUrl: "https://api.deepseek.com/v1", apiKey: "" },
+                DEFAULTS,
+            )?.fallback,
+        ).toBe("deepseek-flash")
         expect(
             nextQuestion({ user: "a", name: "b", purpose: "c", preset: "custom" }, DEFAULTS)
                 ?.fallback,
         ).toBe("")
-    })
-
-    /**
-     * The location question is a menu whose first option is the sandbox.
-     *
-     * This replaces a pair of tests that asserted *two* defaults — `./milo` with no base, the sandbox
-     * with one — which documented the cwd-relative fallback as supported behaviour rather than as the
-     * hazard it was. There is one default now and pressing enter takes it.
-     */
-    test("the location question defaults to the sandbox", () => {
-        const { dir: _dir, dirChoice: _choice, ...answered } = ANSWERS
-        const question = nextQuestion(answered, DEFAULTS)
-        expect(question?.step).toBe("dirChoice")
-        expect(question?.options?.[0]?.value).toBe("sandbox")
-        // The fallback is an index into the options; "1" has to *be* the sandbox row, or enter
-        // silently picks something else.
-        expect(question?.fallback).toBe("1")
-    })
-
-    test("every option names the path it resolves to, not just the concept", () => {
-        const { dir: _dir, dirChoice: _choice, ...answered } = ANSWERS
-        const options = nextQuestion(answered, DEFAULTS)?.options ?? []
-        expect(options[0]?.label).toContain("/home/x/.brand/agents/milo")
-        expect(options[1]?.label).toContain("./milo")
-    })
-
-    /**
-     * The follow-up exists only for `custom` — an answer the flow discards is a question that lies,
-     * which is the same rule `web: search` follows for its backend.
-     */
-    test("only `custom` asks for a path", () => {
-        const { dir: _dir, ...answered } = ANSWERS
-        for (const choice of ["sandbox", "here"]) {
-            expect(nextQuestion({ ...answered, dirChoice: choice }, DEFAULTS)).toBeUndefined()
-        }
-        const question = nextQuestion({ ...answered, dirChoice: "custom" }, DEFAULTS)
-        expect(question?.step).toBe("dir")
-        // No fallback: "somewhere else" with nothing typed would otherwise be a third directory
-        // default arriving by the back door.
-        expect(question?.fallback).toBe("")
     })
 
     test("dirFor derives the two non-custom answers and nothing else", () => {
@@ -602,10 +563,12 @@ describe("the web question", () => {
             model: "m",
             baseUrl: "https://x.example/v1",
             apiKey: "",
+            fallback: "none",
             system: "none",
         }
         // An answer the flow would discard is a question that lies.
-        expect(nextQuestion({ ...base, web: "fetch" }, DEFAULTS)?.step).toBe("composio")
+        // `fetch` opens nothing, and nothing after it is a question any more (21.34).
+        expect(nextQuestion({ ...base, web: "fetch" }, DEFAULTS)).toBeUndefined()
         expect(nextQuestion({ ...base, web: "search" }, DEFAULTS)?.step).toBe("webBackend")
         expect(nextQuestion({ ...base, web: "search", webBackend: "exa" }, DEFAULTS)?.step).toBe(
             "webKey",
@@ -708,10 +671,11 @@ describe("the Composio question", () => {
             model: "m",
             baseUrl: "https://x.example/v1",
             apiKey: "",
+            fallback: "none",
             system: "none",
             web: "none",
         }
-        expect(nextQuestion({ ...base, composio: "none" }, DEFAULTS)?.step).toBe("telegram")
+        expect(nextQuestion({ ...base, composio: "none" }, DEFAULTS)).toBeUndefined()
         expect(nextQuestion({ ...base, composio: "connected" }, DEFAULTS)?.step).toBe("composioKey")
     })
 
@@ -770,6 +734,20 @@ describe("schedules, which is a flag and not a question", () => {
     })
 })
 
+/**
+ * `complete()` mints the sandbox's shared host token beside `agentDirBase`, so a run through it needs a
+ * base that exists and is thrown away, not the fictional `/home/x` the pure tests use.
+ */
+const scratch: string[] = []
+afterEach(() => {
+    for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+function scratchDefaults(): { agentDirBase: string } {
+    const root = mkdtempSync(join(tmpdir(), "init-flow-"))
+    scratch.push(root)
+    return { agentDirBase: join(root, "agents") }
+}
+
 describe("the background service is the default answer", () => {
     /**
      * Enter-through and `--yes` used to mean *no service*: the wizard's fallback was `"1"`, an
@@ -777,25 +755,79 @@ describe("the background service is the default answer", () => {
      * around was the one answer a person had to choose deliberately, and a paired channel on an
      * agent nothing was serving was the first thing every new user hit.
      *
-     * Asserted at the far end — the answer `fillDefaults` would write — not on the constant, because
-     * a fallback and a choice order are two decisions and this is about what a scripted run gets.
+     * The question is gone since 21.34, so its default lives in `complete()`, the funnel `--yes` and the
+     * wizard both pass through. Asserted on what that funnel returns, never on the constant.
      */
     test("a scripted run answers `service`", () => {
-        const partial: Record<string, string> = {}
-        for (;;) {
-            const question = nextQuestion(partial, DEFAULTS)
-            if (question === undefined) break
-            if (question.step === "daemon") {
-                // By name, never an index: the order of the choices and the default are separate.
-                expect(question.fallback).toBe("service")
-                const checked = validateAnswer("daemon", question.fallback)
-                expect(checked).toEqual({ ok: true, value: "service" })
-                return
-            }
-            partial[question.step] =
-                question.step === "preset" ? "deepseek" : question.fallback || "x"
+        const partial: Record<string, string> = { user: "Moeen", name: "Milo", preset: "deepseek" }
+        const defaults = scratchDefaults()
+        fillDefaults(partial, "test", defaults)
+        expect(partial.daemon).toBeUndefined()
+        expect(complete(partial, defaults).daemon).toBe("service")
+    })
+})
+
+describe("what init no longer asks (21.34)", () => {
+    /**
+     * Every withdrawn question takes its answer in `complete()`. Left out of that literal, a field is
+     * silently `undefined` and the generator falls back to the first row of its table, which is `none`
+     * for `system` and `web`: an agent with no shell and no web, and no error anywhere. The run with no
+     * capability flags is the path that hits it, so that is the run asserted.
+     */
+    test("a run with no capability flags gets exactly INIT_DEFAULTS and a sandbox directory", () => {
+        const partial: Record<string, string> = {
+            user: "Moeen",
+            name: "Milo",
+            preset: "deepseek",
+            model: "deepseek-v4-pro",
         }
-        throw new Error("the daemon question was never asked")
+        const defaults = scratchDefaults()
+        fillDefaults(partial, "test", defaults)
+        const answers = complete(partial, defaults)
+        expect({
+            system: answers.system,
+            approvals: answers.approvals,
+            web: answers.web,
+            composio: answers.composio,
+            telegram: answers.telegram,
+            whatsapp: answers.whatsapp,
+            skills: answers.skills,
+            daemon: answers.daemon,
+        }).toEqual({
+            system: INIT_DEFAULTS.system,
+            approvals: INIT_DEFAULTS.approvals,
+            web: INIT_DEFAULTS.web,
+            composio: INIT_DEFAULTS.composio,
+            telegram: INIT_DEFAULTS.telegram,
+            whatsapp: INIT_DEFAULTS.whatsapp,
+            skills: INIT_DEFAULTS.skills,
+            daemon: INIT_DEFAULTS.daemon,
+        })
+        // The values themselves, so a change to the table is a decision somebody makes here too.
+        expect(answers.system).toBe("full")
+        expect(answers.approvals).toBe("ask")
+        expect(answers.web).toBe("none")
+        expect(answers.dir).toBe(join(defaults.agentDirBase, "milo"))
+    })
+})
+
+describe("whatsappNumber", () => {
+    /**
+     * Shared by the `whatsappNumber` step and `channels pair`, which asks it of an agent `init` never
+     * asked. `requestPairingCode` fails opaquely on a malformed number, so the typing moment is the
+     * cheap one to refuse at.
+     */
+    test("normalises pasted punctuation to digits and refuses what is not a number", () => {
+        expect(whatsappNumber("+880 171 122 3344")).toEqual({ ok: true, value: "8801711223344" })
+        expect(whatsappNumber("12ab").ok).toBe(false)
+        // Empty pairs by QR instead of by code, so it is a real answer.
+        expect(whatsappNumber("")).toEqual({ ok: true, value: "" })
+        // The wizard's step validates through the same function.
+        expect(validateAnswer("whatsappNumber", "+880 171 122 3344")).toEqual({
+            ok: true,
+            value: "8801711223344",
+        })
+        expect(validateAnswer("whatsappNumber", "12ab").ok).toBe(false)
     })
 })
 

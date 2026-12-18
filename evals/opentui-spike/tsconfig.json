@@ -1,0 +1,14 @@
+{
+    "extends": "../../tsconfig.base.json",
+    "compilerOptions": {
+        "jsx": "react-jsx",
+        "jsxImportSource": "@opentui/react",
+        "noEmit": true,
+        "allowImportingTsExtensions": true,
+        "paths": {
+            "@dispach/core": ["../../packages/core/src/index.ts"]
+        },
+        "types": ["bun"]
+    },
+    "include": ["src"]
+}

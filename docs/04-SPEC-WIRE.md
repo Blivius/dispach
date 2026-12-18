@@ -50,6 +50,7 @@ and WebSocket surfaces can return:
 | `turn_not_found` | 404 | No turn with that id has ever run for this agent. |
 | `schedule_not_found` | 404 | No schedule with that id for this agent. |
 | `approval_not_found` | 404 | No approval with that id is waiting: answered, abandoned with its turn, or never real. |
+| `approval_note_invalid` | 400 | An approval's `note` was empty or longer than 2,000 characters. Leave it out, or send the reason as text. |
 | `mcp_method_unknown` | 200 (JSON-RPC `-32601`) | The MCP endpoint does not answer that method. |
 | `mcp_version_unsupported` | 400 (JSON-RPC `-32022`) | The request named a protocol version this server does not speak; `data.supported` lists the ones it does. |
 | `mcp_tool_unknown` | 200 (tool result, `isError`) | No tool by that name for this key: it does not exist, its capability is missing, or it needs `delivery.targets.owner`. |
@@ -104,12 +105,23 @@ and WebSocket surfaces can return:
 | `provisioning_not_supported` | 501 | This server was built with no provisioner: an embedder over its own agent store. The container has one. |
 | `chatgpt_plan_not_local` | 403 | A `/v1/auth/chatgpt` route on a server not bound to loopback. A ChatGPT plan pays for one person's own turns on their own machine (decision 18.3). |
 | `chatgpt_plan_not_supported` | 501 | A `/v1/auth/chatgpt` route on a server whose host offered no sign-in file: an embedder's handler. |
+| `sign_in_not_local` | 403 | A `/v1/auth/openrouter` route on a server not bound to loopback. OpenRouter returns the browser to localhost, which is this machine only on a loopback bind. |
+| `sign_in_not_supported` | 501 | A `/v1/auth/openrouter` route on a server whose host offered no OpenRouter sign-in: an embedder's handler. |
+| `providers_not_supported` | 501 | `/v1/providers` on a server whose host serves no provider catalogue: an embedder's handler. |
+| `provider_not_found` | 404 | `POST /v1/providers/:id/models` named no provider in the catalogue. |
+| `provider_base_url_invalid` | 400 | `baseUrl` in a model-listing body is not a URL. |
+| `provider_api_key_invalid` | 400 | `apiKey` in a model-listing body is empty or not a string. |
+| `provider_credential_invalid` | 400 | `credential` in a model-listing body is empty or not a string. |
+| `provider_region_invalid` | 400 | `region` in a model-listing body is empty or not a string. |
+| `provider_profile_invalid` | 400 | `profile` in a model-listing body is empty or not a string. |
 | `provisioning_not_local` | 403 | `POST /v1/agents` with neither a loopback bind nor a credential carrying `admin`. What is refused is a filesystem write on a server that required **no** credential and is reachable from the network. The bind-only version of this refused the safer case, since a token-less loopback server was allowed while an authenticated public one was not. |
 | `request_body_invalid` | 400 | A body failed its schema and the failing field declared no code of its own. Carries the field. |
 | `agent_stop_invalid` | 400 | `stop` was sent a `reason` that is not a string. |
 | `provision_answers_required` | 400 | The body has neither `answers` nor `template`. |
 | `provision_body_ambiguous` | 400 | The body has both `answers` and `template`. Refused rather than letting one win, because a caller who sent both believes both applied. |
 | `provision_template_invalid` | 400 | `template` is not a string. |
+| `provision_answers_invalid` | 400 | `answers` in a re-walk body (`POST /v1/provision/steps`) is not an object of strings. |
+| `provision_slot_invalid` | 400 | `slot` in a listing or check body is neither `main` nor `fallback`. |
 | `provision_name_required` | 400 | A `template` body with no `name`, or `name` is not a string. The id is derived from it. |
 | `provision_agent_exists` | 400 | An agent directory with the id derived from `name` already exists. Nothing is overwritten. |
 | `template_not_found` | 400 | No template by that name in this server's sandbox. The hint lists the ones there are. |
@@ -151,6 +163,8 @@ and WebSocket surfaces can return:
 | `provision_unknown_answer` | 400 | A key that is not a question this runtime asks. |
 | `provision_directory_refused` | 400 | `dir` or `dirChoice` over the wire. The sandbox decides; see above. |
 | `provision_daemon_refused` | 400 | `daemon` over the wire. The host answering the request is already the daemon. |
+| `provision_sign_in_refused` | 400 | `auth: "signin"`, which opens a browser on the host for its operator. Send `apiKey`, or sign in at a terminal. |
+| `provision_credential_refused` | 400 | `auth: "saved"` or `credential`: a key saved on the host is its operator's, never another person's agent's (decision 21.20). Send `apiKey`, which goes to that agent's `.env`. |
 | `provision_skills_search_refused` | 400 | `skills: "find"`, which needs an interactive picker. Points at `skills install`. |
 | `schedule_manifest_owned` | 409 | `PATCH` or `DELETE` on a schedule the manifest declares. Reconciliation restores every field from the file at the next boot, so the write would be undone and reported as success. Change the manifest entry instead. |
 | `config_path_unknown` | 400 | `PATCH /config` named a field this surface does not set. Carries the nearest real path or, for `channels[].allowFrom`, the action that does set it. In a `changes[]` batch, every unknown path is named with its index and `field` is `changes.<i>.path` of the first. |
@@ -160,6 +174,8 @@ and WebSocket surfaces can return:
 | `workspace_file_unknown` | 404 | `PUT /workspace/:file` named a file the manifest does not declare. Nothing was written. |
 | `workspace_manifest_invalid` | 409 | The agent's manifest does not parse, so its workspace files cannot be named. Fix it with `PATCH /config` first. |
 | `workspace_content_required` | 400 | `PUT /workspace/:file` had no `content` string. |
+| `link_leads_outside` | 400 | Under `confine`, a file the route would read or write is a link one of the agent's commands could have made, leading outside the places they can write (decision 21.55). Nothing was read or changed. Answered by the workspace, config, vars, secrets, channels, unpair, export, import and backup routes. The hint names the folder to add to `writeRoots` if a person made the link. |
+| `file_link_unresolved` | 400 | Under `confine`, a folder, pipe or socket where the route expects a file, or a path that keeps changing while it is opened. |
 | `assignee_channel_ids_invalid` | 400 | `channelIds` on `PUT /assignee` is not a list of channel sender ids. Nothing was assigned. |
 | `config_changes_invalid` | 400 | A `PATCH /config` body named both a top-level `path` and `changes`. Nothing was written. |
 | `config_confirm_required` | 409 | One of the two edits whose only purpose is to stop a check running, without `confirm: true`. The message is the reason. Nothing was written. |
@@ -369,9 +385,12 @@ GET  /v1/backup?include=env,git,home
 GET  /v1/openapi.json    → the generated OpenAPI 3.1 document
 GET  /docs               → a browser reference over it
 
-GET  /v1/auth/chatgpt          → { available, accounts[{ account, active, plan, signedInAt }], manageUrl }
-POST /v1/auth/chatgpt/login    → { url }   open it; OpenAI returns the browser to GET /auth/callback
-POST /v1/auth/chatgpt/logout   → { signedOut, revoked }
+GET  /v1/auth/openai           → { available, accounts[{ account, active, plan, signedInAt }], manageUrl }
+POST /v1/auth/openai/login     → { url }   open it; OpenAI returns the browser to GET /auth/callback
+POST /v1/auth/openai/logout    → { signedOut, revoked }   a saved OpenAI API key stays
+GET  /v1/auth/chatgpt          → the same as /v1/auth/openai: its name before decision 21.7, kept
+POST /v1/auth/chatgpt/login    → the same as /v1/auth/openai/login
+POST /v1/auth/chatgpt/logout   → the same as /v1/auth/openai/logout
 GET  /auth/callback            → an HTML page: OpenAI returns the browser here. Open (a redirect
                                  carries no header); completes only the sign-in this server started,
                                  matched on that attempt's state
@@ -379,10 +398,41 @@ GET  /auth/callback            → an HTML page: OpenAI returns the browser here
                                  chatgpt_plan_not_local), and only where the host offered the sign-in
                                  file (501 chatgpt_plan_not_supported)
 
+GET  /v1/auth/openrouter          → { available, saved, keyEnding? }
+POST /v1/auth/openrouter/login    → { url }   OpenRouter creates a key on the person's account and
+                                    returns the browser to GET /auth/openrouter/callback
+POST /v1/auth/openrouter/logout   → { signedOut }   forgets the saved key; it still exists on OpenRouter
+GET  /auth/openrouter/callback    → an HTML page; saves the key as the credential `openrouter`.
+                                    Open, and completes only the sign-in this server started
+                                    Loopback binds only (403 sign_in_not_local), and only where the host
+                                    offered it (501 sign_in_not_supported), decision 21.3
+
+GET  /v1/providers                → { providers: [{ id, name, group, transport, baseUrl, keyEnv?,
+                                     keyless, signIn?, doc? }] }   (admin) models.dev's
+                                    catalogue plus local servers (decision 21.2). 501
+                                    providers_not_supported where the host serves none
+POST /v1/providers/:id/models       { baseUrl?, apiKey?, credential?, region?, profile? }
+                                  → { ok: true, models: [{ id, … }], hidden }
+                                  | { ok: false, kind, reason, hint }   a refused key or an unreachable
+                                    endpoint is an answer, not an error. 404 provider_not_found
+                                    A saved or ambient key is sent only to the catalogue's own
+                                    endpoint: with another baseUrl, only `apiKey` is used, and a
+                                    `credential` is refused
+
 GET  /v1/provision       → { available, local, allowed, steps[] }
+POST /v1/provision/steps   { answers?: {step: value, …} }   → { steps[] }   (admin; 42b) the same walk,
+                           taking each given answer where it would take a default, so the endpoint, key
+                           prompt and model that follow a provider are that provider's. A form re-asks
+                           when a choice changes; an answer a question does not offer is passed over
+POST /v1/provision/models  { answers, slot?: "main" | "fallback" }   (admin, gated like POST /v1/agents)
+                         → the listing shape of POST /v1/providers/:id/models, for the role the answers
+                           describe: `roleFor`, the derivation POST /v1/agents writes from
+POST /v1/provision/verify  { answers, slot? }   (admin, gated like POST /v1/agents)
+                         → { ok, toolCall, elapsedMs, error?: { message, hint? } }   one short turn with
+                           a tool, init's check (21.8). A failed model is a 200 with ok: false
 POST /v1/agents            { answers: {step: value, …} }
                            | { template, name, vars?: {var: value, …} }
-                         → 201 { id, dir, files[], adopted[] }
+                         → 201 { id, dir, files[], adopted[], secretsFromEnv?[], warnings?[], error? }
 GET  /v1/templates       → { templates: [{ name, description?, vars[], problem? }] }
 GET   /v1/agents/:id/vars  → { id, template, vars: {var: value, …} }   (admin; 0.2.2) the plain values the
                            agent was last rendered with; a secret var has none here. 409 agent_not_from_template
@@ -481,7 +531,10 @@ agent's in-flight turn to add one, which is the same reason `reload` replaces a 
 than restarting the process.
 
 `answers` is a subset: every step left out takes its default, exactly as `init --yes` does with
-flags. `GET /v1/provision` lists each step with its prompt, default, choices, a `secret` flag and a
+flags, with one difference. `system` left out is `none` here, where `init` and the web console
+default to a shell that asks before anything risky: an embedder provisions somebody else's agent,
+and a shell its owner never agreed to is not a default to hand it. Send `system: full` for what
+`init` writes. `web` is `none` either way (decision 21.36). `GET /v1/provision` lists each step with its prompt, default, choices, a `secret` flag and a
 `requires`, and it is generated from the same walk the terminal wizard performs, so a browser form
 cannot go stale against the questions.
 
@@ -489,8 +542,11 @@ cannot go stale against the questions.
 `server` stopped being a step in 0.1.2 ("Serve the HTTP API?" defaulted to *No*, which is asking
 whether somebody wants the product), so it is defaulted to on at the funnel and no longer served. A
 client that rendered a control for it will stop; there is nothing to render, and the answer is still
-accepted if one is sent. The same is true of `schedules` and `daemon`, which have never been steps
-for their own reasons.
+accepted if one is sent. The same is true of `schedules`. Since 0.5 (decision 21.34) it is also true
+of `system`, `approvals`, `web`, `composio`, `telegram`, `whatsapp` and `skills`: the approval card
+asks before anything risky, so `init` stopped asking up front. Their follow-ups (`webBackend`,
+`webKey`, `composioKey`, `telegramAllow`, `telegramToken`, `whatsappNumber`) are no longer served
+either, because nothing served opens them. Every one is still accepted in `answers`.
 
 ```
 { step, prompt, fallback, optional, secret, requires?: {step, value}, choices?: [{value, label, hint?}] }
@@ -510,13 +566,35 @@ Three things are **refused** rather than accepted. `dir` and `dirChoice`, becaus
 lands in the host's sandbox and where an agent lives on disk is the operator's decision. `daemon`,
 because this host is already hosting what you are creating (`adopted` in the response *is* that
 answer), and a route that wrote a service unit would be a web page installing a background process.
-And `skills: "find"`, which is an interactive catalogue picker rather than an answer: over the wire it
-would install nothing and report success. None of the three appears in the served list, because a
-field that cannot be submitted is worse than a missing one.
+And `skills: "find"`, which searches the catalogues from a terminal rather than being an answer: over
+the wire it would install nothing and report success. None of the three appears in the served list,
+because a field that cannot be submitted is worse than a missing one.
 
 **`201` with `adopted: []` and an `error` is a success, not a failure.** The agent is on disk either
 way, so a failed adoption is not a failed creation: reporting the request as failed would send
 somebody to create a second copy of an agent that already exists.
+
+**`secretsFromEnv` names the secret answers that were left empty and need nothing filled in**, because
+the server's own environment already sets the variable the manifest names (`["apiKey"]`). Step names
+only, never a variable's value. Absent when there are none, so a page warns about every other secret it
+left empty.
+
+**The created manifest fits the model's window.** `context.reserveOutput` is 8,192, or a quarter of the
+window when that is smaller. When the main model's provider is a local server, the route asks it once
+what it loaded the model with, which can add up to 3 seconds, and writes `context.window` if it says
+(llama.cpp, LM Studio and vLLM do; Ollama does while the model is loaded). No hosted provider is contacted.
+
+`POST /v1/provision/verify` asks the same question right after a passing check of the main model, up to
+3 seconds more, and the server process keeps the answer for a create that can no longer get one. **Check
+the main model first and wait for it before checking the fallback:** a local server with room for one model
+unloads the first to load the second. A `custom` endpoint is asked only there, and only an answer from a
+local server's own route (Ollama, llama.cpp, LM Studio) counts.
+
+**`warnings` says what will work badly though nothing failed**, each with a `code`, `message` and `hint`.
+One exists: `model_window_small`, when that local server loaded the main model with under 16,384 tokens.
+Ollama then cuts a longer prompt with no error, and the hint names how to raise it on that server, and
+`context.window` after it. Absent
+when there is none. The fallback is not asked about.
 
 **A template is the same agent, many times, with different values.** `answers` replays the terminal
 wizard, which is the right front door for a person and the wrong one for a product creating the
@@ -755,6 +833,10 @@ POST /v1/agents/:id/messages
 Returns `202` with `{ turnId, sessionKey }` immediately, then streams SSE if `stream` is
 true. **The turn is not bound to this connection.** Disconnecting does not cancel it.
 
+`unattended: true` (optional) says nobody is there to answer an approval, so an `ask`
+in this turn is settled by `tools.policy.onNoApprover` at once (see Approvals). Under
+`onNoApprover: wait` it is ignored.
+
 **`sessionKey` in the body is a request; the one in the `202` is the key the turn runs in.** Under
 `sessions.scope: owner` or `peer` (`23-SPEC-SESSIONS.md`) a person's turn lands in their
 conversation (`owner:<participantId>`, `peer:<participantId>`, or its current rotation) whatever key
@@ -890,8 +972,13 @@ content is saved on explicit stop only, never on disconnect.
 
 ```
 GET  /v1/agents/:id/approvals              → { approvals: [...] }, oldest first
-POST /v1/agents/:id/approvals/:approvalId  { granted: true | false } → { approvalId, granted }
+POST /v1/agents/:id/approvals/:approvalId  { granted: true | false, note? } → { approvalId, granted }
 ```
+
+**`note`** (optional, decision 21.27) is a person's reason, sent with a refusal: "No, and
+tell it why". It reaches the model as the call's result (`<slug> was not approved. The person said:
+"…"`), so the next step can act on it instead of guessing. Control characters are stripped. A note on
+a grant is accepted and unused.
 
 A call the policy says to `ask` about, or a mutating call under `tools.untrusted.onMutate:
 "confirm"` in a tainted turn, suspends the turn and emits **`approval.requested`**. Answering with
@@ -907,6 +994,21 @@ the registry is per process and `:id` was discarded, so one operator read every 
 questions, slug, matched command and reason included. Harmless while a served process hosted one
 agent, which is precisely how it stayed unnoticed. `POST …/:approvalId` stays keyed by the approval
 id alone, because that id is minted per question and is already unique across agents.
+
+**`workdir`** (optional, since 0.5.0) is the absolute directory the call would run in, when that is not the
+tool's usual one: for `exec`, when it is not the agent's workspace root. It covers a command with no
+directory of its own that starts where the conversation's last one ended. Show it beside `match`, because
+`touch notes.md` is a different act somewhere else. Absent means the usual directory. One line, control
+characters stripped, at most 512 characters with the middle cut. No rule matches it. It is in each listed
+entry and in the `approval.requested` event.
+
+**`turnId`** is in each listed entry too (since 0.5.0), beside `sessionKey`: a client that finds a question
+in the listing follows that turn (`GET …/turns/:turnId/stream`) to show the conversation it came from, live.
+
+**`parentTurnId` and `parentSessionKey`** (optional, since 0.5.0) are on an entry a subagent is asking, and
+name the turn that ran it, as they do on its events. Show the question there: the parent's stream carries it
+with `children=true`, and the subagent's own session is a throwaway no person writes in. Absent for every
+other turn, a team member's handoff included.
 
 **The event comes from the runtime, not from whichever front end asks.** So the question is visible
 to the firehose, to a second observer of the same session, and to an audit log, not only to the
@@ -935,6 +1037,15 @@ a restart would describe a question nobody is still waiting on. A restart abando
 
 A deployment that attached no approver still answers both routes: the listing is empty and every
 POST is a `404`. The agent's own `confirm_without_approver` warning is where that is reported.
+
+**Some turns are unattended, and never ask** (decision 21.23). A turn from a channel, a schedule or a
+stand-in has nobody at the other end who could answer, so it runs without the approver whatever the
+host attached: an `ask` settles at once through `tools.policy.onNoApprover`, instead of holding the
+turn until `limits.turnTimeoutMs`. A schedule run by hand (`POST …/schedules/:sid/run`) is unattended
+too, so it tests what the timed run will do. A subagent, a delegated task and a handoff inherit their
+parent's answer. A client marks its own turn the same way with `unattended: true` on `POST …/messages`;
+the CLI does for `run --plain` on a pipe. An agent with `tools.policy.onNoApprover: wait` keeps the
+approver on all of these, so the turn waits for an answer from any client (decision 21.63).
 
 ### MCP
 
@@ -1164,6 +1275,18 @@ here that the server does not register, or a registered route missing from here,
 | `GET /v1/auth/chatgpt` | `admin` |
 | `POST /v1/auth/chatgpt/login` | `admin` |
 | `POST /v1/auth/chatgpt/logout` | `admin` |
+| `GET /v1/auth/openai` | `admin` |
+| `POST /v1/auth/openai/login` | `admin` |
+| `POST /v1/auth/openai/logout` | `admin` |
+| `GET /v1/auth/openrouter` | `admin` |
+| `POST /v1/auth/openrouter/login` | `admin` |
+| `POST /v1/auth/openrouter/logout` | `admin` |
+| `GET /auth/openrouter/callback` | `open` |
+| `GET /v1/providers` | `admin` |
+| `POST /v1/providers/:id/models` | `admin` |
+| `POST /v1/provision/steps` | `admin` |
+| `POST /v1/provision/models` | `admin` |
+| `POST /v1/provision/verify` | `admin` |
 | `POST /v1/agents/:id/reload` | `admin` |
 | `POST /v1/agents/:id/tools/refresh` | `admin` |
 | `GET /v1/agents/:id/vars` | `admin` |
@@ -1613,7 +1736,7 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `handoff.result` | how it ended | `member`, `sessionKey`, `kind`, `name?`, `callId?`, `index?`, `label?`, `outcome`, `steps`, `tokens`, `errorCode?` |
 | `peer.ask` | an `ask_agent` call began (`24-SPEC-PEER-ASK.md`) | `askId`, `peer`, `remote`, `sessionKey`, `callId?` |
 | `peer.answer` | how it ended | `askId`, `peer`, `sessionKey`, `outcome` (`ok`, `budget`, `error`), `steps`, `tokens`, `errorCode?` |
-| `approval.requested` | a call is waiting on a person | `approvalId`, `slug`, `callId`, `match?`, `mutating`, `reason` |
+| `approval.requested` | a call is waiting on a person | `approvalId`, `slug`, `callId`, `match?`, `workdir?`, `mutating`, `reason` |
 | `approval.resolved` | how it ended | `approvalId`, `slug`, `granted`, `by` |
 | `question.asked` | a question was put to the owner (`ask_owner`) | `questionId`, `channelId`, `queued` |
 | `question.answered` | the owner's next message in that chat answered it | `questionId`, `channelId` |
@@ -1791,6 +1914,14 @@ event carries `withdrawn: true` and the step's `stepId`. A surface that streamed
 everything since the `model.call` with that `stepId`, so the answer written after is the only one the person
 reads. A model that then ends the turn without writing another answer ends it as `error`, code
 `reply_withdrawn`, because a withdrawn draft with nothing after it leaves the person with no reply.
+
+None of these four is sent once a person has refused a call: `approval.resolved` with `granted: false` and
+`by: "approver"`, or a refusal given to `approvalMiddleware`. A turn and the runs it delegates (`handoff.start`)
+count as one request here, so a refusal in any of them holds for all of them. The model's reply stands as
+written. If it writes nothing at all after the refusal, the turn ends as `error`, code `no_reply_after_refusal`,
+and its history is kept, so the next turn knows the person said no; a delegated run is the exception, since its
+answer is the artifact it submitted. A policy deny, or an approver that failed or was abandoned, is nobody's
+refusal and changes nothing here.
 
 `turn.end.reason`: `final` \| `max_steps` \| `no_progress` \| `truncated` \| `stopped` \| `timeout` \|
 `error`. Everything that is not `final` is reported honestly rather than dressed up as a normal

@@ -16,9 +16,8 @@
  * precisely the thing that decides whose Gmail a call reaches.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
-import { BRAND } from "@dispach/core"
+import { type AgentFiles, BRAND, isLinkRefusal, plainFiles } from "@dispach/core"
 
 const SESSION_FILE = "composio.session.json"
 
@@ -35,15 +34,20 @@ export function sessionPath(dir: string): string {
 /**
  * The stored session id for this user, or undefined.
  *
- * Never throws, for the same reason `readCache` never does: every way this can fail — absent,
- * truncated, hand-edited — has one correct response, which is to open a new session. A parse error
- * naming a file nobody wrote would be the worst available outcome.
+ * Every way this can fail — absent, truncated, hand-edited — has one correct response, which is to
+ * open a new session. A parse error naming a file nobody wrote would be the worst available outcome.
+ * A link a command planted throws, as in `readCache`: the session behind it is another agent's.
  */
-export function readSession(dir: string, userId: string): string | undefined {
+export function readSession(
+    dir: string,
+    userId: string,
+    files: AgentFiles = plainFiles,
+): string | undefined {
     let raw: string
     try {
-        raw = readFileSync(sessionPath(dir), "utf8")
-    } catch {
+        raw = files.readFileSync(sessionPath(dir), "utf8")
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return undefined
     }
     try {
@@ -58,28 +62,32 @@ export function readSession(dir: string, userId: string): string | undefined {
 }
 
 /** Record this user's session id, leaving any other user's untouched. */
-export function writeSession(dir: string, userId: string, sessionId: string): string {
+export function writeSession(
+    dir: string,
+    userId: string,
+    sessionId: string,
+    files: AgentFiles = plainFiles,
+): string {
     const path = sessionPath(dir)
-    mkdirSync(dirname(path), { recursive: true })
+    files.mkdirSync(dirname(path))
 
     let existing: Record<string, string> = {}
     try {
-        const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
+        const parsed: unknown = JSON.parse(files.readFileSync(path, "utf8"))
         const sessions = (parsed as Partial<SessionFile> | null)?.sessions
         if (typeof sessions === "object" && sessions !== null) {
             for (const [key, value] of Object.entries(sessions)) {
                 if (typeof value === "string") existing[key] = value
             }
         }
-    } catch {
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         existing = {}
     }
 
     const file: SessionFile = { sessions: { ...existing, [userId]: sessionId } }
     // Temp-then-rename, as the schema cache does: a reader sees one complete file or the other,
     // never half of either.
-    const temp = `${path}.${process.pid}.tmp`
-    writeFileSync(temp, `${JSON.stringify(file, null, 2)}\n`, "utf8")
-    renameSync(temp, path)
+    files.replaceSync(path, `${JSON.stringify(file, null, 2)}\n`)
     return path
 }

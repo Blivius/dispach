@@ -97,9 +97,14 @@ import {
     MessageAccepted,
     MessageBody,
     MessagePage,
+    ModelCheck,
+    ModelListing,
+    ModelListingRequest,
     NoteBody,
     NoteList,
     OpenApiDocument,
+    OpenRouterLogout,
+    OpenRouterStatus,
     Participant,
     ParticipantBody,
     ParticipantList,
@@ -109,9 +114,13 @@ import {
     Project,
     ProjectBody,
     ProjectList,
+    ProviderList,
     ProvisionBody,
     ProvisionResult,
+    ProvisionRoleBody,
+    ProvisionStepList,
     ProvisionSteps,
+    ProvisionStepsBody,
     Ready,
     RecallBody,
     RecallSet,
@@ -240,6 +249,12 @@ const CAPABILITY_LINE: Readonly<Record<string, string>> = {
     peer: "Requires the `peer` capability.",
 }
 
+/** On every route that opens a file in an agent's directory, under `tools.providers.system.confine`. */
+const LINK = {
+    code: 400,
+    when: "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+} as const
+
 /**
  * Keyed `METHOD path`, matching `Router.routes()` exactly.
  *
@@ -287,6 +302,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
             },
         ],
         statuses: [
+            LINK,
             {
                 code: 400,
                 when: "include names something other than env, git or home, or home on a server with no state directory",
@@ -304,7 +320,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
                 about: "Narrow the bundle to these sections, comma-separated: MEMORY.md, memory/, knowledge/.",
             },
         ],
-        statuses: [{ code: 400, when: "`paths` names something a bundle cannot carry" }],
+        statuses: [LINK, { code: 400, when: "`paths` names something a bundle cannot carry" }],
     },
     "POST /v1/agents/:id/import": {
         responses: { 200: ImportResult },
@@ -321,6 +337,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
             mode: "skip",
         },
         statuses: [
+            LINK,
             {
                 code: 400,
                 when: "a path a bundle cannot carry, or a bundle the agent would not load",
@@ -332,6 +349,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "The files the agent's prompt is built from: name, tier, field, whether it exists, size.",
         statuses: [
+            LINK,
             { code: 409, when: "the manifest does not parse, so its files cannot be named" },
         ],
     },
@@ -339,6 +357,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: WorkspaceFile },
         summary: "One declared workspace file's text, for an editor to show before it replaces it.",
         statuses: [
+            LINK,
             { code: 404, when: "not a file the manifest declares" },
             { code: 409, when: "the manifest does not parse" },
         ],
@@ -352,6 +371,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
             content: "# Soul\n\nYou answer support questions for Acme, briefly and kindly.\n",
         },
         statuses: [
+            LINK,
             {
                 code: 400,
                 when: "a running agent would not load with the new text (the old text is put back)",
@@ -368,6 +388,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         summary:
             "The template an agent was made from and the plain variable values it was last rendered with. Secrets never appear.",
         statuses: [
+            LINK,
             { code: 409, when: "an agent with no template record" },
             { code: 501, when: "a server with no templates directory (an embedded handler)" },
         ],
@@ -379,6 +400,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         body: VarsBody,
         example: { vars: { userName: "Alice" } },
         statuses: [
+            LINK,
             { code: 200, when: "applied: `reload` says whether the agent was reloaded" },
             {
                 code: 202,
@@ -445,9 +467,107 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
             { code: 501, when: "the host did not offer the sign-in file" },
         ],
     },
+    "GET /v1/auth/openai": {
+        responses: { 200: ChatGPTPlanStatus },
+        summary:
+            "Whether Sign in with ChatGPT is offered here, and which accounts are signed in. The same as GET /v1/auth/chatgpt, its older name.",
+    },
+    "POST /v1/auth/openai/login": {
+        summary:
+            "Start a ChatGPT sign-in: the URL to open. OpenAI sends the browser back to /auth/callback. The same as POST /v1/auth/chatgpt/login.",
+        responses: { 200: ChatGPTPlanLogin },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host did not offer the sign-in file" },
+        ],
+    },
+    "POST /v1/auth/openai/logout": {
+        summary:
+            "Revoke and forget the active ChatGPT account; a saved OpenAI API key stays. The same as POST /v1/auth/chatgpt/logout.",
+        responses: { 200: ChatGPTPlanLogout },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host did not offer the sign-in file" },
+        ],
+    },
+    "GET /v1/auth/openrouter": {
+        responses: { 200: OpenRouterStatus },
+        summary:
+            "Whether the OpenRouter sign-in is offered here, and whether a key it made is saved.",
+    },
+    "POST /v1/auth/openrouter/login": {
+        summary:
+            "Start an OpenRouter sign-in: the URL to open. OpenRouter creates a key on the person's account and sends the browser back to /auth/openrouter/callback, which saves it.",
+        responses: { 200: ChatGPTPlanLogin },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host offered no OpenRouter sign-in" },
+        ],
+    },
+    "POST /v1/auth/openrouter/logout": {
+        summary:
+            "Forget the saved OpenRouter key. It still exists on OpenRouter until revoked there.",
+        responses: { 200: OpenRouterLogout },
+        statuses: [
+            { code: 403, when: "the server is not bound to loopback" },
+            { code: 501, when: "the host offered no OpenRouter sign-in" },
+        ],
+    },
+    "GET /v1/providers": {
+        responses: { 200: ProviderList },
+        summary:
+            "Every model provider an agent can use: models.dev's catalogue plus local servers, with the endpoint, the key variable and any sign-in.",
+        statuses: [{ code: 501, when: "the host serves no catalogue" }],
+    },
+    "POST /v1/providers/:id/models": {
+        responses: { 200: ModelListing },
+        summary:
+            "List a provider's models live, with a key from the body, a saved credential or the environment. A refused key or an unreachable endpoint is a 200 with ok: false and a hint.",
+        body: ModelListingRequest,
+        example: { credential: "openrouter" },
+        statuses: [
+            { code: 404, when: "no provider has this id" },
+            { code: 501, when: "the host serves no catalogue" },
+        ],
+    },
     "GET /v1/provision": {
         responses: { 200: ProvisionSteps },
         summary: "The questions creating an agent asks, and whether this server can answer them.",
+    },
+    "POST /v1/provision/steps": {
+        responses: { 200: ProvisionStepList },
+        summary:
+            "The questions again, walked from the answers given so far, so the endpoint, key prompt and model that follow a provider are that provider's. A form re-asks when a choice changes.",
+        body: ProvisionStepsBody,
+        example: { answers: { preset: "deepseek" } },
+        statuses: [
+            { code: 400, when: "an answer is invalid or cannot be given over the API" },
+            { code: 501, when: "the server has no provisioner" },
+        ],
+    },
+    "POST /v1/provision/models": {
+        responses: { 200: ModelListing },
+        summary:
+            "List the models of the provider a form's answers name, with the key in them. A refused key or an unreachable endpoint is a 200 with ok: false and a hint.",
+        body: ProvisionRoleBody,
+        example: { answers: { preset: "deepseek", apiKey: "sk-…" }, slot: "main" },
+        statuses: [
+            { code: 400, when: "an answer is invalid, or names no provider" },
+            { code: 403, when: "provisioning is refused to this caller" },
+            { code: 501, when: "the server has no provisioner" },
+        ],
+    },
+    "POST /v1/provision/verify": {
+        responses: { 200: ModelCheck },
+        summary:
+            "One short turn with a tool through the model a form's answers name, the check init makes before writing. A model that fails is a 200 with ok: false and the reason.",
+        body: ProvisionRoleBody,
+        example: { answers: { preset: "deepseek", model: "deepseek-chat" }, slot: "main" },
+        statuses: [
+            { code: 400, when: "an answer is invalid, or there is no model id" },
+            { code: 403, when: "provisioning is refused to this caller" },
+            { code: 501, when: "the server has no provisioner" },
+        ],
     },
     "POST /v1/agents": {
         summary:
@@ -725,7 +845,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: SecretStatus },
         summary:
             "Which variables the agent's manifest reads, and whether each is set. Never a value.",
-        statuses: [{ code: 501, when: "this server has no credential writer" }],
+        statuses: [LINK, { code: 501, when: "this server has no credential writer" }],
     },
     "PUT /v1/agents/:id/secrets": {
         responses: { 200: SecretsWritten },
@@ -733,6 +853,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         body: SecretsBody,
         example: { values: { OPENAI_API_KEY: "sk-your-key" } },
         statuses: [
+            LINK,
             { code: 200, when: "written; `applied` says whether the agent is running on them" },
             { code: 400, when: "a variable the manifest does not read, or an empty value" },
             { code: 501, when: "this server has no credential writer" },
@@ -1028,6 +1149,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
     "GET /v1/agents/:id/config": {
         responses: { 200: ConfigListing },
         summary: "Every manifest field this surface may set, what it does, and its current value.",
+        statuses: [LINK],
     },
     "PATCH /v1/agents/:id/config": {
         responses: { 200: ConfigApplied },
@@ -1035,6 +1157,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         body: ConfigBody,
         example: { path: "model.main.id", value: "gpt-4.1-mini" },
         statuses: [
+            LINK,
             { code: 409, when: "the field carries a confirm sentence and `confirm` was not true" },
             { code: 409, when: "the agent came from an object, so there is no manifest to edit" },
             { code: 400, when: "the path is not settable here, or the result would not validate" },
@@ -1046,6 +1169,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         body: ChannelPatchBody,
         example: { enabled: true },
         statuses: [
+            LINK,
             {
                 code: 400,
                 when: "neither `enabled` nor `credential` was sent, or the channel is unknown",
@@ -1058,6 +1182,7 @@ export const DOCS: Readonly<Record<string, RouteDoc>> = {
         responses: { 200: ChannelUnpaired },
         summary: "Forget a channel's stored pairing, so the next start offers a new code.",
         statuses: [
+            LINK,
             { code: 404, when: "this agent has no such channel" },
             { code: 409, when: "the channel stores no pairing — a typed credential is a PATCH" },
         ],

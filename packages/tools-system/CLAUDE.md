@@ -44,7 +44,9 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   `root.ts` is an allow root — it anticipates nothing, because everything outside is refused and the
   exceptions are `tools.providerConfig.writeRoots`, which only a manifest edit can add. Deny lists
   fail open on the unknown case; roots fail closed. `protect` still wins *inside* the root. And
-  **resolve the path before comparing it to a root**, or `<root>/../../etc/passwd` passes.
+  **open through `agentFiles(reach, { check })` and put the root rule in `check`**, never compare with
+  `leadsTo` and then open by path: a command running in the background beat check-then-open thousands
+  of times in three seconds (21.55). Without `confine` that is still check-then-open, on purpose.
 - **The write root does not bind `exec`, and "confined" is only true without a shell.** Verified live:
   a `--system full` agent had `file_write` refused outside the root and then did it with `echo … >`.
   All the root can decide is where a shell *starts*. That is why `init` has a `write` level between
@@ -62,3 +64,19 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   runtime leak was the same bug: `unref()` is not reaping. There is now a registry, a cap of 8, and
   `ToolProvider.stop()`, which `Runtime.stop` calls. Kill by process *group* — `sh -c "a | b | c"`
   killed by pid orphans two of three.
+- **sandhold's settings file must live where a confined command cannot write.** It decides the next
+  command's reach, so one written into the agent's `.tmp` (a write root) could be rewritten by the
+  command it confines and widen every later one. It goes in the runtime's spill directory, named by its
+  content. The same goes for anything the runtime opens by path: command output lived in `.tmp/spill`, and a
+  command replaced the folder with a link to another agent's (21.52). And read `HOME` before `homedir()`: Bun's keeps the value it started with, so a test that
+  moves `HOME` saw macOS's deny list built from the real one.
+- **`/bin/sh` is bash on macOS and dash in the image, so test a change to `WRAPPER` under both.** dash has no
+  two-digit descriptors and bash keeps saved ones at 10: a command's own `exec 10>file` landed on the status
+  under bash only. Use `bash --posix`, which is what `sh` is there. The sandhold half of the suite runs only
+  with `DISPACH_SANDHOLD` set or the platform package built; without either it tests the Python launcher.
+- **Under `confine` on Linux a command's places go to the sandbox as held descriptors** (`heldPlaces`,
+  `/proc/self/fd/N` from fd 3), because another agent's write root can contain this one's and swap it
+  for a link between the check and the sandbox reading it (21.56). Anything that adds a place goes
+  through `heldPlaces`, and the launcher closes fds 3 and up before it runs the command. A race test
+  under sandhold must keep the swapping shell in the foreground (`wait`): sandhold ends background
+  children when the shell exits, so the test passes without racing.

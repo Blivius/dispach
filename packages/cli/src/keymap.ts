@@ -8,7 +8,6 @@
  */
 
 import { lineInfo } from "#editor"
-import { isTerminalReply } from "#lib/csi"
 import { mouseInput } from "#lib/mouse"
 import type { EditorState, Intent, KeyState, MotionKind } from "#lib/types"
 
@@ -137,42 +136,37 @@ function ctrlIntent(letter: string, context: KeyContext): Intent {
     }
 }
 
-export function keyToIntent(input: string, key: KeyState, context: KeyContext): Intent {
-    // The mouse, before anything else, and unconditionally.
-    //
-    // Ink has no idea what a mouse report is and hands it over as text: with tracking on, one wheel notch
-    // reached the insert branch and typed the report into the message. So every report is claimed here —
-    // the wheel becomes a scroll and everything else becomes nothing at all, because a click that falls
-    // through is the same bug with a different button.
-    const mouse = mouseInput(input)
-    if (mouse !== undefined) {
-        if (mouse.rows !== 0) {
-            return {
-                kind: "scroll",
-                move: mouse.rows < 0 ? "up" : "down",
-                times: Math.abs(mouse.rows),
-            }
-        }
-        // A press, drag or release. Reported rather than resolved: which row of the conversation a cell
-        // sits on is a question about the frame, and this function has no frame. Still claimed either way —
-        // a report that fell through would be typed into the message, which is the bug this branch exists
-        // for and does not stop being one because the gesture is now useful.
-        if (mouse.at !== undefined && mouse.kind !== undefined && mouse.kind !== "wheel") {
-            return {
-                kind: "pointer",
-                gesture: mouse.kind,
-                column: mouse.at.column,
-                row: mouse.at.row,
-                shift: mouse.shift === true,
-            }
-        }
-        return { kind: "none" }
+/**
+ * What a raw chunk of stdin means to the chat's mouse, or `undefined` when it holds no report.
+ *
+ * Not a branch of `keyToIntent` any more: Ink 8 drops mouse reports before `useInput`, so they never reach
+ * a key handler, and the chat reads them off stdin's `data` itself (decision 21.33). The wheel becomes a
+ * scroll; a press, drag or release becomes a pointer, resolved against the frame by the caller, because
+ * which row of the conversation a cell sits on is a question this function cannot answer.
+ */
+export function mouseIntent(chunk: string): Intent | undefined {
+    const mouse = mouseInput(chunk)
+    if (mouse === undefined) return undefined
+    if (mouse.rows !== 0) {
+        return { kind: "scroll", move: mouse.rows < 0 ? "up" : "down", times: Math.abs(mouse.rows) }
     }
+    if (mouse.at !== undefined && mouse.kind !== undefined && mouse.kind !== "wheel") {
+        return {
+            kind: "pointer",
+            gesture: mouse.kind,
+            column: mouse.at.column,
+            row: mouse.at.row,
+            shift: mouse.shift === true,
+        }
+    }
+    return undefined
+}
 
-    // A key *release* is not a keystroke. `reportEventTypes` is on so that `super` survives on an arrow
-    // key (Ink's kitty branch requires the `:eventType` field), and the cost is that Ink hands the type
-    // through without filtering — so every enhanced key arrives twice, down and up, and every chord would
-    // fire twice. Repeats are kept: holding a key down is a real thing to do.
+export function keyToIntent(input: string, key: KeyState, context: KeyContext): Intent {
+    // A key *release* is not a keystroke. We no longer ask for releases (`lib/keyboard.ts`), and
+    // `hooks/useKeys.ts` drops one before any surface's handler runs; this stays for the `keys` probe, which
+    // reads Ink directly so it can show a release, and must still resolve one to nothing. Repeats are kept:
+    // holding a key down is a real thing to do.
     if (key.eventType === "release") return { kind: "none" }
 
     // ─── shift extends a selection ───────────────────────────────────────────────────────
@@ -221,10 +215,6 @@ export function keyToIntent(input: string, key: KeyState, context: KeyContext): 
     // convention, and the reference honours `ctrl || meta || fn` for exactly one action because a
     // physical chord reaches a terminal in more than one encoding. Before `ctrlIntent`, which dispatches
     // on a *letter* and would see an empty string here.
-    // A terminal's answer to a question this process asked is not a keystroke. Claimed next to the mouse
-    // for the same reason: Ink hands it over as text, and text reaches the insert branch.
-    if (isTerminalReply(input)) return { kind: "none" }
-
     if (key.ctrl && key.leftArrow) return { kind: "wordLeft" }
     if (key.ctrl && key.rightArrow) return { kind: "wordRight" }
     if (key.ctrl && key.backspace) return { kind: "killWord" }

@@ -5,7 +5,7 @@
 Every number Dispach states in public has a row in [`CLAIMS.md`](CLAIMS.md) naming the file it
 comes from. Negative results are listed with the positive ones.
 
-**36 claims:** 24 verified, 2 cited from external research, 9 waiting on a run, 0 to fix, 1 removed.
+**39 claims:** 27 verified, 2 cited from external research, 9 waiting on a run, 0 to fix, 1 removed.
 
 | Eval | What it measures | Committed results | Last measured |
 | --- | --- | --- | --- |
@@ -18,9 +18,11 @@ comes from. Negative results are listed with the positive ones.
 | [`history-cache`](history-cache/) | History cache marks: does the next turn read the conversation from the cache? | [`results.json`](history-cache/results.json) | not recorded |
 | [`memory`](memory/) | Memory retrieval | [`results.json`](memory/results.json) | 2026-10-20 |
 | [`nlt-heredoc`](nlt-heredoc/) | evals/nlt-heredoc — multi-line values through the NLT parser | [`results.json`](nlt-heredoc/results.json) | 2026-09-13 |
+| [`opentui-spike`](opentui-spike/) | OpenTUI spike (decision 21.31) | [`results.json`](opentui-spike/results.json) | not recorded |
 | [`phases`](phases/) | Phase-scoped tool visibility, measured — and the number is negative | [`results.json`](phases/results.json) | not recorded |
 | [`prompt-style`](prompt-style/) | promptStyle — the two open questions, measured | [`results.json`](prompt-style/results.json) | 2026-08-14 |
 | [`rules`](rules/) | `perRuleSuccess`, measured | [`results.json`](rules/results.json) | not recorded |
+| [`sandhold`](sandhold/) | sandhold: what confinement costs per command | [`results.json`](sandhold/results.json) | 2026-12-13 |
 | [`scenarios`](scenarios/) | Scenario evals — layer 2 | [`example/results.json`](scenarios/example/results.json) | 2026-11-25 |
 | [`skills`](skills/) | Skill indexing | [`results.json`](skills/results.json) | 2026-10-20 |
 | [`subagents`](subagents/) | evals/subagents — is routing bulk tool work to a subagent worth it? | [`results.json`](subagents/results.json) | 2026-10-03 |

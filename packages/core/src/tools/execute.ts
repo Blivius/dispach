@@ -29,7 +29,9 @@
  * accumulates inside the loop, seeded by what earlier steps saw.
  */
 
-import { posix } from "node:path"
+import { realpathSync } from "node:fs"
+import { homedir } from "node:os"
+import { join, posix } from "node:path"
 import { artifactId, type Displaced } from "../context/compaction/stages.ts"
 import { estimateTokens } from "../context/tokens.ts"
 import { type ErrorDetail, toolFailed, toolTimedOut } from "../errors.ts"
@@ -39,11 +41,11 @@ import { newApprovalId } from "../loop/ids.ts"
 import { compose, type Middleware } from "../plugins/middleware.ts"
 import { coerceArgs } from "./coerce.ts"
 import type { EventDetail } from "./event-detail.ts"
-import { authorize, type PolicyConfig } from "./policy.ts"
+import { authorize, type PolicyConfig, type PolicyQuery } from "./policy.ts"
 import type { ToolRegistry } from "./registry.ts"
 import { stripControl } from "./sanitise.ts"
 import { gatedResult, type OnMutate, refusedResult, type Trust } from "./trust.ts"
-import type { FieldError, Tool, ToolContext, ToolIntent, ToolResult } from "./types.ts"
+import type { FieldError, Tool, ToolContext, ToolIntent, ToolResult, ToolSpec } from "./types.ts"
 
 export interface ExecuteInput {
     readonly registry: ToolRegistry
@@ -95,9 +97,10 @@ export interface ExecuteInput {
      * `tools.policy.onNoApprover` settles what `ask` means there.
      *
      * Returning false denies; throwing is treated as a denial too, because a broken approver must
-     * not read as consent.
+     * not read as consent. `{ granted: false, note }` denies with the person's reason, which the
+     * model reads in the refusal ("No, and tell it why", decision 21.27).
      */
-    readonly approve?: (request: ApprovalRequest) => Promise<boolean>
+    readonly approve?: Approver
     /**
      * A subagent's one handed call, already cleared on the delegating turn (a person approved it, or
      * it needed nobody): true, once, for that exact slug and arguments. Without it the person was
@@ -127,6 +130,15 @@ export interface ExecuteInput {
         readonly args: Readonly<Record<string, unknown>>
     }) => Promise<string>
 }
+
+/**
+ * A person's answer. `true`/`false`, or the object form when there is more to say: a refusal's
+ * `note` is the reason the person gave, and it reaches the model in place of a bare "not approved".
+ */
+export type ApprovalAnswer = boolean | { readonly granted: boolean; readonly note?: string }
+
+/** Ask a person about one call. See `ExecuteInput.approve`. */
+export type Approver = (request: ApprovalRequest) => Promise<ApprovalAnswer>
 
 /** What a person is being asked to allow. */
 export interface ApprovalRequest {
@@ -161,6 +173,17 @@ export interface ApprovalRequest {
      * `team_42:` listed and answered the questions of every session on the agent.
      */
     readonly sessionKey: string
+    /**
+     * The turn that is waiting. An approver that lists its questions (`GET …/approvals`) hands them to
+     * readers who never saw the event's envelope, and following the turn is how they see the rest.
+     */
+    readonly turnId: string
+    /**
+     * The turn and conversation that delegated this one, when a subagent is asking; the event's envelope
+     * names them the same way. The question is then theirs to show: a subagent's session is a throwaway.
+     */
+    readonly parentTurnId?: string
+    readonly parentSessionKey?: string
     readonly slug: string
     readonly callId: string
     /**
@@ -176,6 +199,12 @@ export interface ApprovalRequest {
      * up not handling it — and the one that doesn't is the one being read at the moment it matters.
      */
     readonly match?: string
+    /**
+     * The directory the call would act in, when it is not the tool's usual one (`Tool.workdirOf`).
+     * `touch ./notes` is a different act in another directory, and the command alone cannot say so.
+     * One line, escapes stripped as `match` is, and cut in the middle past `WORKDIR_MAX_CHARS`.
+     */
+    readonly workdir?: string
     readonly mutating: boolean
     /** Why it is being asked rather than allowed outright. */
     readonly reason: string
@@ -235,23 +264,71 @@ export function abandonedWhen(signal: AbortSignal): Promise<{ granted: false; by
  * an `error` is the approver being broken. Reporting either as "not approved" would put a decision
  * in somebody's mouth, and on the `error` path it would hide a fault behind a plausible outcome.
  */
-function reasonFor(slug: string, by: "approver" | "error" | "abandoned"): string {
+function reasonFor(
+    slug: string,
+    by: "approver" | "error" | "abandoned",
+    note: string | undefined,
+): string {
     if (by === "abandoned") {
         return `${slug} was waiting on an approval when the turn ended, so it did not run. Nobody declined it.`
     }
     if (by === "error") {
         return `${slug} was not run: the approver failed before anyone could answer. A broken prompt is not consent.`
     }
-    return `${slug} was not approved.`
+    // The person's words, quoted and stripped of terminal escapes: what they typed is an instruction
+    // from the one party this layer serves, and the model needs it to do the right thing next.
+    const said = note === undefined ? "" : stripControl(note).trim()
+    return said === ""
+        ? `${slug} was not approved.`
+        : `${slug} was not approved. The person said: "${said}"`
 }
 
-/** The match argument as text. A non-string argument cannot be pattern-matched, so it is not. */
+/**
+ * The arguments that are never a command, whichever tool declares them. A short list on purpose: for these
+ * an allow rule covers the whole value, separators included, and `query` may be SQL, where a `;` begins a
+ * second statement. Anything else is read as a command, which is what a plugin's own shell needs.
+ */
+const TEXT_ARGS = new Set(["url", "pattern"])
+
+/** What the policy is asked about one call, and how it should read it. */
+function policyQuery(spec: ToolSpec, raw: string | undefined, dir: string): PolicyQuery {
+    const { slug } = spec
+    if (raw === undefined) return { slug }
+    if (spec.policyArgIsPath === true) {
+        const folders = [dir, join(dir, "workspace")]
+        const dirs = [...new Set([...folders, ...folders.map(realFolder)])]
+        return { slug, match: policyPath(raw), path: { given: raw, home: homedir(), dirs } }
+    }
+    return { slug, match: raw, ...(TEXT_ARGS.has(spec.policyArg ?? "") ? { text: true } : {}) }
+}
+
+/** Where a folder really is: `pwd` tells the model that name. One that is not there has only the one. */
+function realFolder(dir: string): string {
+    try {
+        return realpathSync(dir)
+    } catch {
+        return dir
+    }
+}
+
 /** A path as a rule should see it: `..` and `.` resolved lexically, no leading `./`. */
 function policyPath(value: string): string {
     const normalised = posix.normalize(value.replaceAll("\\", "/"))
     return normalised.startsWith("./") ? normalised.slice(2) : normalised
 }
 
+/** Long enough for any path a person reads; a prompt is not the place for a 4 KB one. */
+const WORKDIR_MAX_CHARS = 512
+
+/** A directory as a prompt may show it. A name can hold a newline, which would draw a second line. */
+function shownDir(value: string): string {
+    const line = [...stripControl(value).replace(/\s/g, " ")]
+    if (line.length <= WORKDIR_MAX_CHARS) return line.join("")
+    const half = Math.floor((WORKDIR_MAX_CHARS - 1) / 2)
+    return `${line.slice(0, half).join("")}…${line.slice(-half).join("")}`
+}
+
+/** The match argument as text. A non-string argument cannot be pattern-matched, so it is not. */
 function stringArg(value: unknown): string | undefined {
     return typeof value === "string" ? value : undefined
 }
@@ -330,7 +407,7 @@ export function planIntents(
         }
 
         const tool = registry.resolve(intent.slug)
-        const coerced = coerceArgs(tool.spec, intent.args)
+        const coerced = coerceArgs(tool.spec, intent.args, intent.quotedEmpty)
         if (coerced.ok) {
             planned.push({ intent, tool, args: coerced.args })
             continue
@@ -394,7 +471,8 @@ async function decideAndRun(
     const { spec } = entry.tool
     const call = { callId: entry.intent.callId, slug: spec.slug }
     const raw = spec.policyArg === undefined ? undefined : stringArg(entry.args[spec.policyArg])
-    const match = raw !== undefined && spec.policyArgIsPath === true ? policyPath(raw) : raw
+    const query = policyQuery(spec, raw, input.context.dir)
+    const { match } = query
 
     if (spec.mutating && input.defer !== undefined) {
         // The rules alone, with the taint set aside: a stand-in's input is room text and would be
@@ -402,7 +480,7 @@ async function decideAndRun(
         // deny stays denied; everything else waits for the owner.
         const ruled = authorize({
             policy: input.policy,
-            query: { slug: spec.slug, ...(match === undefined ? {} : { match }) },
+            query,
             mutating: true,
             tainted: false,
             onMutate: input.onMutate,
@@ -427,13 +505,16 @@ async function decideAndRun(
         }
     }
 
+    /** How an approval that was asked for and not granted ended. Unset when a rule decided. */
+    let asked: "approver" | "error" | "abandoned" | undefined
     let decision = authorize({
         policy: input.policy,
-        query: { slug: spec.slug, ...(match === undefined ? {} : { match }) },
+        query,
         mutating: spec.mutating,
         tainted,
         onMutate: input.onMutate,
         approver: input.approve !== undefined,
+        escalates: spec.escalates === true,
     })
 
     if (decision.effect === "ask" && input.claimDelegated?.(spec.slug, entry.args) === true) {
@@ -442,12 +523,18 @@ async function decideAndRun(
 
     if (decision.effect === "ask" && input.approve !== undefined) {
         const approvalId = newApprovalId()
+        const workdir = entry.tool.workdirOf?.(entry.args, input.context)
+        const { parentTurnId, parentSessionKey } = input.eventContext
         const request: ApprovalRequest = {
             approvalId,
             agentId: input.context.agentId,
             sessionKey: input.context.sessionKey,
+            turnId: input.context.turnId,
+            ...(parentTurnId === undefined ? {} : { parentTurnId }),
+            ...(parentSessionKey === undefined ? {} : { parentSessionKey }),
             ...call,
             ...(match === undefined ? {} : { match: stripControl(match) }),
+            ...(workdir === undefined ? {} : { workdir: shownDir(workdir) }),
             mutating: spec.mutating,
             reason: decision.reason,
             signal: input.context.signal,
@@ -457,9 +544,8 @@ async function decideAndRun(
         // emitted its own would make the question visible only to itself — so a second observer of
         // the session, the firehose, or an audit log would see the turn simply stop.
         //
-        // The event carries the full `eventContext` — agent, session and turn. The request carries
-        // the agent and the session, the two an approver cannot work without once a process hosts
-        // several agents and a key can be narrowed to some of their sessions. The turn stays off it.
+        // The event's envelope carries agent, session and turn, so its payload repeats none of them.
+        // The request has no envelope and carries all three.
         input.bus.emit(
             "approval.requested",
             {
@@ -467,6 +553,7 @@ async function decideAndRun(
                 slug: request.slug,
                 callId: request.callId,
                 ...(request.match === undefined ? {} : { match: request.match }),
+                ...(request.workdir === undefined ? {} : { workdir: request.workdir }),
                 mutating: request.mutating,
                 reason: request.reason,
             },
@@ -483,7 +570,15 @@ async function decideAndRun(
         const outcome = await Promise.race([
             input
                 .approve(request)
-                .then((granted) => ({ granted, by: "approver" as const }))
+                .then((answer) =>
+                    typeof answer === "boolean"
+                        ? { granted: answer, by: "approver" as const }
+                        : {
+                              granted: answer.granted,
+                              by: "approver" as const,
+                              ...(answer.note === undefined ? {} : { note: answer.note }),
+                          },
+                )
                 .catch(() => ({ granted: false, by: "error" as const })),
             abandonedWhen(input.context.signal),
         ])
@@ -494,9 +589,17 @@ async function decideAndRun(
             input.eventContext,
         )
 
+        if (!outcome.granted) asked = outcome.by
         decision = outcome.granted
             ? { effect: "allow", reason: "A person approved this call." }
-            : { effect: "deny", reason: reasonFor(spec.slug, outcome.by) }
+            : {
+                  effect: "deny",
+                  reason: reasonFor(
+                      spec.slug,
+                      outcome.by,
+                      "note" in outcome ? outcome.note : undefined,
+                  ),
+              }
     }
 
     if (decision.effect === "allow") return runOne(entry, input, tainted)
@@ -517,7 +620,7 @@ async function decideAndRun(
     )
     return decision.gated === true
         ? gatedResult(call, source, input.onMutate)
-        : refusedResult(call, decision.reason)
+        : refusedResult(call, decision.reason, asked)
 }
 
 export async function executeIntents(input: ExecuteInput): Promise<ExecuteOutcome> {

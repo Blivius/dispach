@@ -6,10 +6,11 @@
  * debugging a manifest wants to reach it, not to be protected from it.
  */
 
-import { Box, useApp, useInput } from "ink"
+import { Box, useApp } from "ink"
 import { useCallback, useState } from "react"
 import { Banner } from "#components/Banner"
 import { SelectList } from "#components/SelectList"
+import { useKeys } from "#hooks/useKeys"
 import { keyToListIntent } from "#keymap"
 import type { SandboxAgent } from "#lib/sandbox"
 import { moveSelect, type SelectState } from "#lib/select"
@@ -39,7 +40,7 @@ export function Picker({ title, agents, onDone }: PickerProps) {
         [onDone, exit],
     )
 
-    useInput((input, key) => {
+    useKeys((input, key) => {
         const intent = keyToListIntent(input, key)
         switch (intent.kind) {
             case "move":

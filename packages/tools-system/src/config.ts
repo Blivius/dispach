@@ -30,8 +30,9 @@
  * `config_set` can add to `tools.policy.allow` and pin new tools. That is privilege escalation, it
  * persists across restarts, and it is exactly what makes the tool useful. Three things bound it:
  *
- * - It is `mutating`, so the write gate applies: a turn that has read untrusted content cannot call it
- *   without a rule or an approval.
+ * - It is `mutating` and `escalates`, so the write gate applies and a rule does not satisfy it: a turn
+ *   that has read untrusted content cannot call it without a person's approval, even with
+ *   `config_set` in `policy.allow`, which `init` writes (decision 21.36).
  * - A `deny` rule can put the security fields out of reach entirely.
  * - **The floor below.** Some edits are refused whatever the policy says (`floorRefusal`): the ones that
  *   disable a guard (replacing `tools.policy.deny`, setting `tools.untrusted.onMutate` to `allow`) and the
@@ -45,7 +46,6 @@
  * arXiv 2610.06274) measure it: with the floor, 0 of 167 protected writes were saved.
  */
 
-import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
     AGENT_SETTABLE_PATHS,
@@ -53,7 +53,9 @@ import {
     decidePolicy,
     editManifest,
     isHarnessError,
+    isLinkRefusal,
     type MediaProviderFactory,
+    manifestFiles,
     parseSettingValue,
     SETTINGS,
     type Tool,
@@ -198,6 +200,16 @@ function floorRefusal(path: string, value?: unknown): string | undefined {
     if (key.startsWith("tools.providers") && key.split(".").includes("confine"))
         return COMMAND_REACH
     if (key.startsWith("tools.providers") && containsKey(value, "confine")) return COMMAND_REACH
+    // The sandbox's network and limits (21.41): an agent that could edit them could open the network
+    // its commands were kept off, or lift the limit a runaway command is stopped at.
+    const SANDBOX =
+        "what your commands may connect to and use is not yours to widen. A person sets tools.providers.system.network and limits"
+    const segments = key.split(".")
+    const touchesSystem = segments.includes("system") || containsKey(value, "system")
+    const touchesSandbox = ["network", "limits"].some(
+        (name) => segments.includes(name) || containsKey(value, name),
+    )
+    if (key.startsWith("tools.providers") && touchesSystem && touchesSandbox) return SANDBOX
     // Whose turns may use the owner's accounts: an agent in a room that could set a provider's
     // `personal` to false would hand the owner's connected accounts to everyone in it.
     const OWNER_REACH =
@@ -284,6 +296,7 @@ export const CONFIG_SET_SPEC: Tool["spec"] = {
     whenNotToUse:
         "on your own initiative. Say what you would change and why, and let them ask — and never to remove a restriction someone set, which is refused anyway. The change takes effect when the agent next starts, not in this conversation",
     mutating: true,
+    escalates: true,
     trust: "trusted",
     trustReason:
         "It reports the old and new value of one setting the runtime just validated, and nothing else.",
@@ -323,12 +336,16 @@ export function parseValue(raw: string): unknown {
 }
 
 export function configReadHandler(options: ConfigOptions): ToolHandler {
-    return async (args) => {
+    return async (args, context) => {
         const file = manifestPath(options)
+        // The running agent's files. Worked out from the path they would be another agent's, where a
+        // command has replaced this file with a link to that agent's.
+        const files = context.files ?? manifestFiles(file)
         let source: string
         try {
-            source = await readFile(file, "utf8")
+            source = await files.readFile(file, "utf8")
         } catch (cause) {
+            if (isLinkRefusal(cause)) throw cause
             throw configReadFailed(file, String(cause))
         }
 
@@ -407,7 +424,7 @@ export function configReadHandler(options: ConfigOptions): ToolHandler {
             ...contextFiles(doc),
             "Anything not on this list is not settable from a conversation. A change takes effect when the agent next starts, not in the current conversation.",
             "",
-            "Some edits are refused whatever the rules say. Removing a check: replacing tools.policy.deny, or setting tools.untrusted.onMutate to allow. Deciding reach: a writeRoots list anywhere, the system provider's env, confineReads or confine, any provider's baseUrl or personal flag, a channel's allowFrom or claim, and server.host or server.tokenEnv. Enabling a capability is what a person asks you for; where you may write, who may talk to you, and what address you listen on are theirs — name what you need and why, and let them add it.",
+            "Some edits are refused whatever the rules say. Removing a check: replacing tools.policy.deny, or setting tools.untrusted.onMutate to allow. Deciding reach: a writeRoots list anywhere, the system provider's env, confineReads, confine, network or limits, any provider's baseUrl or personal flag, a channel's allowFrom or claim, and server.host or server.tokenEnv. Enabling a capability is what a person asks you for; where you may write, who may talk to you, and what address you listen on are theirs — name what you need and why, and let them add it.",
             "",
             // Hidden (pilot.15): pointing at the raw file would point past the redaction above.
             ...(hidden(doc)
@@ -482,12 +499,14 @@ export function configSetHandler(options: ConfigOptions): ToolHandler {
                 file,
                 path: path.split("."),
                 value,
+                ...(context.files === undefined ? {} : { files: context.files }),
                 ...(options.providers === undefined ? {} : { providers: options.providers }),
                 ...(options.mediaProviders === undefined
                     ? {}
                     : { mediaProviders: options.mediaProviders }),
             })
         } catch (cause) {
+            if (isLinkRefusal(cause)) throw cause
             // `isHarnessError`, not `instanceof`: this package and core are separate copies in a
             // bundle, and a class check across them fails silently (CLAUDE.md).
             if (isHarnessError(cause) && cause.code === "manifest_edit_unreadable") {

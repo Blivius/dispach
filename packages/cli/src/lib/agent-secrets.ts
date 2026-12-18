@@ -10,11 +10,12 @@
  * **Minus the server's own token.** `server.tokenEnv` authenticates callers of the agent's API, and a
  * caller able to set it could replace the credential it is checked against.
  *
+ * `files` is how the agent's directory is opened: `Agent.files` for a running agent.
+ *
  * Values are write-only. `secretStatus` says whether each is set, never what it is.
  */
 
-import { readFileSync } from "node:fs"
-import { HarnessError, manifestEnvReferences } from "@dispach/core"
+import { type AgentFiles, HarnessError, manifestEnvReferences, manifestFiles } from "@dispach/core"
 import { ambientEnv } from "#lib/ambient"
 import { applySecret } from "#lib/config-apply"
 import { agentEnv, isSet } from "#lib/config-env"
@@ -31,9 +32,12 @@ export interface SecretStatus {
 }
 
 /** Every variable this agent's manifest reads that a caller may set, in first-use order. */
-export function secretStatus(manifestPath: string): readonly SecretStatus[] {
-    const text = readFileSync(manifestPath, "utf8")
-    const env = agentEnv(manifestPath)
+export function secretStatus(
+    manifestPath: string,
+    files: AgentFiles = manifestFiles(manifestPath),
+): readonly SecretStatus[] {
+    const text = files.readFileSync(manifestPath, "utf8")
+    const env = agentEnv(manifestPath, files)
     const byName = new Map<string, string[]>()
     const serverToken = new Set(
         manifestEnvReferences(text)
@@ -66,8 +70,9 @@ export interface SecretsWritten {
 export function writeSecrets(
     manifestPath: string,
     values: Readonly<Record<string, string>>,
+    files: AgentFiles = manifestFiles(manifestPath),
 ): SecretsWritten {
-    const allowed = secretStatus(manifestPath).map((entry) => entry.name)
+    const allowed = secretStatus(manifestPath, files).map((entry) => entry.name)
     for (const [name, value] of Object.entries(values)) {
         if (!allowed.includes(name)) {
             throw new HarnessError({
@@ -93,7 +98,7 @@ export function writeSecrets(
     const written: string[] = []
     const shadowed: string[] = []
     for (const [name, value] of Object.entries(values)) {
-        applySecret(manifestPath, name, value)
+        applySecret(manifestPath, name, value, files)
         written.push(name)
         if (isSet(ambient, name)) shadowed.push(name)
     }

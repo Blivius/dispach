@@ -83,8 +83,22 @@ interface PluginContext {
   readonly env: EnvSource            // the agent's .env under the real environment (the real one wins)
   readonly logger: Logger            // warn and error become agent.warning (16.5); debug and info go nowhere
   readonly events: Pick<EventBus, "on">   // subscribe only; emit is core's
+  readonly files?: AgentFiles        // open the agent's own files through this; always set by the runtime
 }
 ```
+
+**`files` is how a plugin opens anything in the agent's directory** (21.55). It is also on
+`ToolContext`, `ToolProviderContext` and `ChannelFactoryContext`; optional in the type, set by the
+runtime every time, so write `context.files ?? plainFiles`. Without `confine` it is `node:fs`. With
+`tools.providers.system.confine` it refuses a link one of the agent's commands could have planted
+that leads outside the places they can write, and opens the file it checked, so nothing swapped in
+between is followed. A refusal is a `HarnessError` with code `link_leads_outside` (`isLinkRefusal`);
+a loader that treats an unreadable file as missing must let it through or report it, never swallow
+it. Opening the path `files.real()` returns with `node:fs` brings the race back. It differs from
+`node:fs` in a few ways: `mkdirSync` always makes parents, `readdir` always returns typed entries,
+`removeSync` ignores a missing path and removes a link rather than its target, `existsSync` throws a
+refusal, and `replaceSync` writes beside the file and renames it over. An embedder's
+`LoadedManifest` may leave `files` out; `Agent.create` derives it from the manifest.
 
 **`logger` is how a plugin reports a failure that happens after `setup`.** `warn` and `error` are
 emitted as `agent.warning` on the plugin's agent, with the message prefixed by the plugin's name;
@@ -295,6 +309,7 @@ interface ChannelFactoryContext {
   readonly env: EnvSource                           // the agent's .env under the real one (real wins)
   readonly config: Readonly<Record<string, unknown>> // the entry minus id/type/enabled/allowFrom
   readonly id: string                               // the entry's id; report it back verbatim
+  readonly files?: AgentFiles                       // the agent's files, see PluginContext.files
 }
 
 interface ChannelTransport {
@@ -388,7 +403,7 @@ Registered with `defineToolProvider(id, factory)` and selected by a `tools.provi
 
 ```ts
 type ToolProviderFactory = (context: ToolProviderContext) => ToolProvider
-// context: { dir, env, config, agentId, providers?, mediaProviders? }; see "Local tools" below
+// context: { dir, env, config, agentId, providers?, mediaProviders?, files? }; see "Local tools" below
 
 interface ToolProvider {
   readonly id: string
@@ -405,6 +420,7 @@ interface Tool {
   readonly spec: ToolSpec
   readonly handler: (args, context: ToolContext) => Promise<string> | string  // the observation; throw = failed call
   readonly trustOf?: (args) => Trust                           // per-call trust; can only lower it
+  readonly workdirOf?: (args, context: ToolContext) => string | undefined  // where this call would act, for an approval
 }
 
 interface ToolSpec {
@@ -418,8 +434,10 @@ interface ToolSpec {
   mutating: boolean             // serialises, holds reserved write slots, never retried
   trust?: Trust                 // the registry defaults a provider tool to "untrusted"
   trustReason?: string          // why "trusted" was declared; silences the warning
-  policyArg?: string            // which argument a tools.policy pattern matches
+  escalates?: true              // widens what the agent may do: once tainted, a rule does not authorise it (21.36)
+  policyArg?: string            // which argument a tools.policy pattern matches; `url` and `pattern` are matched whole
   policyArgIsPath?: true        // ...matched normalised, so ../ cannot walk past a path rule
+  mayBeEmpty?: readonly string[] // text arguments where "" is a value; elsewhere blank is "not given"
   alone?: true                  // must be the only call in its step (since 0.2.0)
   personal?: boolean            // acts as the agent's owner (since 0.2.0)
 }
@@ -428,6 +446,14 @@ interface ToolSpec {
 There is no `execute` on the provider and no `search`: a resolved `Tool` carries its own `handler`,
 and the executor calls that. Discovery inside a catalogue is a tool the provider offers
 (`composio_search`), never a provider method the loop calls.
+
+**`workdirOf` is for a tool whose call can act somewhere other than its usual directory.** It returns the
+absolute path, or `undefined` when the call acts at home (for `exec`, the agent's workspace root). The
+runtime asks it only when a person is about to be asked, before the call runs, and shows the answer beside
+the matched argument as `workdir` ([wire spec](04-SPEC-WIRE.md#approvals)). It must be quick, change nothing
+and not throw. It is a function where `policyArg` is an argument's name, because the answer is often not an
+argument: `exec` starts where the conversation's last command ended. No rule matches it, so a
+`tools.policy` pattern means the same thing in every directory.
 
 **`personal` is for a tool that acts as the person the agent belongs to**: their mailbox, their
 connected accounts. A turn that does not act for the agent's assigned owner is not offered one, and a

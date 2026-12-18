@@ -24,7 +24,7 @@ tools:
       - "exec(rm *)"
       - "exec(curl *)"
     allow:
-      - "exec(git status:*)"
+      - "exec(ls:*)"
       - "exec(npm test:*)"
 ```
 

@@ -25,9 +25,18 @@
  */
 
 import { readFile } from "node:fs/promises"
-import { stripControl, type Tool, type ToolHandler } from "@dispach/core"
+import { join } from "node:path"
+import {
+    type AgentFiles,
+    agentFiles,
+    type HarnessError,
+    isHarnessError,
+    stripControl,
+    type Tool,
+    type ToolHandler,
+} from "@dispach/core"
 import { grepPatternInvalid } from "./errors.ts"
-import { resolvePath } from "./files.ts"
+import { reader, resolvePath } from "./files.ts"
 import { SYSTEM_PROVIDER_ID } from "./paths.ts"
 import { secretReason } from "./protect.ts"
 import { assertReadable, locate, type Roots } from "./root.ts"
@@ -41,7 +50,7 @@ const MAX_GREP_FILE_BYTES = 1_000_000
 
 export interface SearchOptions {
     readonly sessions: ShellSessions
-    /** Where a relative `path` resolves. Searching is not confined to it — reading never is. */
+    /** Where a relative `path` resolves, and with `confineReads` where a search may go. */
     readonly roots: Roots
 }
 
@@ -117,46 +126,60 @@ export const GREP_SPEC: Tool["spec"] = {
     },
 }
 
-function rootFor(
+/** The starting directory, and how it and every folder below it are listed. */
+function startOf(
     args: Readonly<Record<string, unknown>>,
     options: SearchOptions,
     key: string,
-): string {
+): { readonly root: string; readonly files: AgentFiles } {
     const given = typeof args.path === "string" && args.path.trim() !== "" ? args.path : "."
     const root = resolvePath(given, options.sessions, key, options.roots.primary)
-    // ponytail: the starting directory is checked, not each file a walk reaches through a symlink
-    // inside it; check per file if a workspace is ever expected to hold links out.
-    assertReadable(root, options.roots)
-    return root
+    const { roots } = options
+    if (!roots.confineReads) return { root, files: agentFiles(roots.reach) }
+    // The walk skips every link it meets, to a file or a directory. Each folder is still checked as it is
+    // opened, because it may have become a link since it was listed.
+    const files = agentFiles(roots.reach, {
+        check: (target) => assertReadable(root, target, roots),
+    })
+    files.real(root)
+    return { root, files }
+}
+
+/** What was refused under `confine`: a command swapped it for a link meanwhile. Usually nothing. */
+function leftOut(refused: readonly HarnessError[]): string {
+    const [first] = refused
+    if (first === undefined) return ""
+    return `\n\nNot everything was searched: ${first.message}${refused.length === 1 ? "" : ` And ${refused.length - 1} more like it.`}`
 }
 
 export function globHandler(options: SearchOptions): ToolHandler {
     return async (args, context) => {
         const pattern = typeof args.pattern === "string" ? args.pattern.trim() : ""
-        const root = rootFor(args, options, context.sessionKey)
+        const { root, files } = startOf(args, options, context.sessionKey)
         const matcher = globToRegExp(pattern)
 
         const result = await walk(root, {
+            files,
             limit: MAX_GLOB_RESULTS,
             ...(args.hidden === true ? { hidden: true } : {}),
             accept: (relative) => matcher.test(relative),
         })
 
         if (result.files.length === 0) {
-            return `No file under ${root} matches ${pattern}. Directories like node_modules, .git and dist are never searched${args.hidden === true ? "" : ", and dot-files are skipped unless hidden is true"}.`
+            return `No file under ${root} matches ${pattern}. Directories like node_modules, .git and dist are never searched${args.hidden === true ? "" : ", and dot-files are skipped unless hidden is true"}.${leftOut(result.refused)}`
         }
 
         const header = result.truncated
             ? `The first ${result.files.length} of more than ${MAX_GLOB_RESULTS} matches for ${pattern} under ${root} — narrow the pattern to see the rest:`
             : `${result.files.length} match${result.files.length === 1 ? "" : "es"} for ${pattern} under ${root}:`
-        return `${header}\n${result.files.join("\n")}`
+        return `${header}\n${result.files.join("\n")}${leftOut(result.refused)}`
     }
 }
 
 export function grepHandler(options: SearchOptions): ToolHandler {
     return async (args, context) => {
         const source = typeof args.pattern === "string" ? args.pattern : ""
-        const root = rootFor(args, options, context.sessionKey)
+        const { root, files } = startOf(args, options, context.sessionKey)
 
         let expression: RegExp
         try {
@@ -176,10 +199,14 @@ export function grepHandler(options: SearchOptions): ToolHandler {
         // Walked with a generous limit and filtered per file: the cap that matters to the reader is
         // on *matches*, and stopping the walk at 100 files would hide a match in the 101st.
         const found = await walk(root, {
+            files,
             limit: 5_000,
             ...(fileGlob === undefined ? {} : { accept: (rel) => fileGlob.test(rel) }),
         })
 
+        // A start that cannot be followed fails here: below, each file would only be passed over.
+        const start = files.real(root)
+        const refused = [...found.refused]
         const hits: string[] = []
         let scanned = 0
         let capped = false
@@ -189,17 +216,32 @@ export function grepHandler(options: SearchOptions): ToolHandler {
                 capped = true
                 break
             }
-            // Never searched, so a match cannot quote a secret line (`grep KEY` over a workspace with
-            // a `.env` in it).
-            if (secretReason(`${root}/${relative}`) !== undefined) continue
             let text: string
             try {
-                const bytes = await readFile(`${root}/${relative}`)
+                // As `file_read` opens it. A secret is never searched, so a match cannot quote one of its
+                // lines (`grep KEY` over a workspace with a `.env` in it).
+                const path = join(root, relative)
+                let bytes: Buffer
+                if (options.roots.reach === undefined) {
+                    // Without confine, as before: the walk skips every link, so one look at the start is enough.
+                    if ((secretReason(join(start, relative)) ?? secretReason(path)) !== undefined)
+                        continue
+                    bytes = await readFile(path)
+                } else {
+                    bytes = await reader(path, options.roots).readFile(path)
+                }
                 if (bytes.length > MAX_GREP_FILE_BYTES || bytes.subarray(0, 8_000).includes(0)) {
                     continue
                 }
                 text = bytes.toString("utf8")
-            } catch {
+            } catch (error) {
+                if (
+                    options.roots.reach !== undefined &&
+                    isHarnessError(error) &&
+                    error.code !== "file_secret"
+                ) {
+                    refused.push(error)
+                }
                 continue
             }
             scanned += 1
@@ -220,13 +262,13 @@ export function grepHandler(options: SearchOptions): ToolHandler {
         }
 
         if (hits.length === 0) {
-            return `Nothing under ${root} matches ${source}${fileGlob === undefined ? "" : ` in files matching ${String(args.glob)}`}. ${scanned} file${scanned === 1 ? "" : "s"} were searched; node_modules, .git, dist and dot-files are skipped.`
+            return `Nothing under ${root} matches ${source}${fileGlob === undefined ? "" : ` in files matching ${String(args.glob)}`}. ${scanned} file${scanned === 1 ? "" : "s"} were searched; node_modules, .git, dist and dot-files are skipped.${leftOut(refused)}`
         }
 
         const header = capped
             ? `The first ${hits.length} matches for ${source} under ${root} — there are more, so narrow the pattern or pass a glob:`
             : `${hits.length} match${hits.length === 1 ? "" : "es"} for ${source} under ${root}, across ${scanned} file${scanned === 1 ? "" : "s"} searched:`
-        return `${header}\n${hits.join("\n")}`
+        return `${header}\n${hits.join("\n")}${leftOut(refused)}`
     }
 }
 

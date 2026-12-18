@@ -22,12 +22,13 @@ import { WizardApp } from "#components/WizardApp"
 import type { BrowseRow, InstallReport } from "#lib/browse"
 import type { EditorRow } from "#lib/config-editor"
 import { MAX_TRANSCRIPT_ITEMS } from "#lib/const"
+import { listingKey, type PartialAnswers, type QuestionDefaults, roleFor } from "#lib/init-flow"
 import type { SandboxAgent } from "#lib/sandbox"
 import type { AppProps } from "#lib/schema"
 import type { CatalogueEntry } from "#lib/source-cache"
 import { GLYPH, SPINNER_FRAMES } from "#lib/theme"
 import { wordmark } from "#lib/wordmark"
-import { KEY, mount, overflowing, renderFrame, stripAnsi } from "../helpers/frame.tsx"
+import { type Frame, KEY, mount, overflowing, renderFrame, stripAnsi } from "../helpers/frame.tsx"
 
 const AGENTS: readonly SandboxAgent[] = [
     {
@@ -400,111 +401,245 @@ describe("SkillBrowser", () => {
 
 describe("WizardApp", () => {
     /**
-     * The location menu, at the widths a terminal actually is.
+     * A provider's listing is the long list (21.1): 325 providers, a few hundred models on a gateway. Typed into
+     * rather than scrolled, and windowed, so the frame is still no taller than an 80×24 terminal.
+     */
+    test("a long model listing is filtered by typing and fits 80×24", async () => {
+        const given = {
+            user: "Moeen",
+            name: "milo",
+            purpose: "x",
+            preset: "ollama",
+            baseUrl: "http://localhost:11434/v1",
+        }
+        const base: QuestionDefaults = { agentDirBase: "/home/x/.brand/agents" }
+        const role = roleFor(given, base, "main")
+        if (role === undefined) throw new Error("no role for ollama")
+        const models = [
+            ...Array.from({ length: 40 }, (_, at) => ({
+                id: `model-${String(at).padStart(2, "0")}`,
+            })),
+            { id: "qwen3.5:9b" },
+        ]
+        const harness = mount(
+            h(WizardApp, {
+                title: "Setup",
+                given,
+                defaults: {
+                    ...base,
+                    listings: { [listingKey(role)]: { ok: true, models, hidden: 3 } },
+                },
+                onDone: () => {},
+            }),
+            { columns: 80, rows: 24 },
+        )
+        const opened = harness.frame()
+        expect(opened.text).toContain("41 listed (3 that are not chat models hidden)")
+        expect(opened.lines.length).toBeLessThanOrEqual(24)
+        expect(overflowing(opened, 80)).toEqual([])
+
+        await harness.press(..."qwen".split(""))
+        const filtered = harness.frame()
+        harness.unmount()
+        expect(filtered.text).toContain("qwen3.5:9b")
+        expect(filtered.text).toContain("1 of 41")
+        expect(filtered.text).not.toContain("model-00")
+        expect(filtered.lines.length).toBeLessThanOrEqual(24)
+    })
+
+    test("text that names no listed model is offered as the id, typed", async () => {
+        const given = {
+            user: "Moeen",
+            name: "milo",
+            purpose: "x",
+            preset: "ollama",
+            baseUrl: "http://localhost:11434/v1",
+        }
+        const base: QuestionDefaults = { agentDirBase: "/home/x/.brand/agents" }
+        const role = roleFor(given, base, "main")
+        if (role === undefined) throw new Error("no role for ollama")
+        const harness = mount(
+            h(WizardApp, {
+                title: "Setup",
+                given,
+                defaults: {
+                    ...base,
+                    listings: {
+                        [listingKey(role)]: { ok: true, models: [{ id: "llama3" }], hidden: 0 },
+                    },
+                },
+                onDone: () => {},
+            }),
+            { columns: 80, rows: 24 },
+        )
+        await harness.press(..."my-finetune".split(""))
+        const frame = harness.frame()
+        harness.unmount()
+        expect(frame.text).toContain("use this id as typed")
+        expect(frame.text).toContain("0 of 1")
+    })
+
+    /**
+     * The questions `init` still asks (decision 21.34), walked through the keyboard up to the fallback picker.
      *
-     * Its first row carries an absolute path *and* a reason, and the first version folded both into one
-     * label — 79 columns, which fitted the 100-column terminal it was checked at and **wrapped at 80**
-     * onto a continuation line with no pointer and no number. That is a broken list, and it is exactly
-     * the "a height check at one width is a height check that passes at one width" failure this repo
-     * already records for the status line. So this loops.
+     * `model` is given because answering it here fires the one-turn check (21.8), a real model call; with it
+     * given, nothing on this path touches the network. Ollama is the eighth provider: local, no key, no sign-in.
+     * Each frame after an enter is kept, so a caller can ask what was ever on screen.
+     */
+    async function walkToFallback(
+        size: { readonly columns: number; readonly rows?: number },
+        onDone: (answers: PartialAnswers | undefined) => void = () => {},
+    ) {
+        const harness = mount(
+            h(WizardApp, {
+                title: "Setup",
+                given: { user: "Moeen", model: "qwen3.5:9b" },
+                defaults: { agentDirBase: "/home/moeen/.brand/agents" },
+                onDone,
+            }),
+            size,
+        )
+        const frames = [harness.frame().text]
+        const press = async (...keys: string[]) => {
+            await harness.press(...keys)
+            frames.push(harness.frame().text)
+        }
+        await press(..."milo".split(""), KEY.enter)
+        await press("x", KEY.enter)
+        await press(...Array.from({ length: 7 }, () => KEY.down), KEY.enter)
+        // The base URL's default; the fallback picker is next.
+        await press(KEY.enter)
+        return { harness, frames, press }
+    }
+
+    /** The trimmed, non-blank lines inside the frame's first bordered box. */
+    function boxed(frame: Frame): string[] {
+        const border = frame.lines
+            .map((line, at) => ({ line, at }))
+            .filter(({ line }) => /^[╭╰]/.test(line.trim()))
+        const [top, bottom] = [border[0]?.at ?? 0, border[1]?.at ?? 0]
+        return frame.lines
+            .slice(top + 1, bottom)
+            .map((line) => line.replace(/[│]/g, "").trim())
+            .filter((line) => line !== "")
+    }
+
+    /**
+     * Answered lines above a question push the question box off a short terminal, and an overflowing frame
+     * scrolls the buffer rather than showing a scrollbar. The earlier answers are counted on one line.
+     */
+    test("answers that do not fit above the question are counted, not drawn", async () => {
+        const { harness } = await walkToFallback({ columns: 80, rows: 20 })
+        const frame = harness.frame()
+        harness.unmount()
+        expect(frame.text).toContain("A fallback, for when the main model is down")
+        expect(frame.lines.length).toBeLessThanOrEqual(20)
+        expect(frame.text).toMatch(/… \d+ earlier answers?/)
+    })
+
+    /**
+     * What `init` stopped asking (decision 21.34) is never on screen: a full run through the questions that
+     * remain ends on the confirm screen, and confirming hands back only what was asked or given. The card
+     * and `complete()` supply the rest.
+     */
+    test("a full run never shows a withdrawn question", async () => {
+        let done: PartialAnswers | undefined
+        const { harness, frames, press } = await walkToFallback({ columns: 80 }, (answers) => {
+            done = answers
+        })
+        await press(KEY.enter)
+        const confirm = harness.frame().text
+        await press(KEY.enter)
+        harness.unmount()
+        expect(confirm).toContain("Write the files?")
+        for (const prompt of [
+            "Can it act on this computer?",
+            "How careful?",
+            "Can it reach the internet?",
+            "Can it use your other apps?",
+            "Can people message it on Telegram?",
+            "Can people message it on WhatsApp?",
+            "Give it a skills directory?",
+            "Keep it running in the background?",
+            "Where should it live?",
+        ]) {
+            expect(frames.filter((frame) => frame.includes(prompt))).toEqual([])
+        }
+        expect(Object.keys(done ?? {}).sort()).toEqual(
+            ["baseUrl", "fallback", "model", "name", "preset", "purpose", "user"].sort(),
+        )
+    })
+
+    /**
+     * The confirm card, at the widths a terminal actually is. It now carries what used to be asked, so it is
+     * where the defaults are read: the sandbox as a resolved path (a word is not a directory) and the access
+     * it gets, in words.
+     *
+     * `overflowing` alone is NOT the guard: Ink *wraps* rather than overflowing, so every continuation line
+     * is within the width and the check is green on a visibly broken card. The invariant is one line per
+     * row, so what is inside the border is counted and each line must start with its label.
+     * At 60 the first wording of the "computer" row wrapped, leaving "risky" on a line of its own.
      */
     for (const columns of [60, 80, 100]) {
-        test(`the location menu fits ${columns} columns`, async () => {
+        test(`the confirm card fits ${columns} columns, one line per row`, async () => {
+            const { harness, press } = await walkToFallback({ columns })
+            await press(KEY.enter)
+            const frame = harness.frame()
+            harness.unmount()
+            expect(frame.text).toContain("Write the files?")
+            expect(overflowing(frame, columns)).toEqual([])
+            const rows = boxed(frame)
+            expect(rows.map((row) => /^(\S+)\s{2,}/.exec(row)?.[1])).toEqual([
+                "agent",
+                "for",
+                "model",
+                "fallback",
+                "directory",
+                "computer",
+                "internet",
+                "skills",
+                "running",
+            ])
+            expect(rows.find((row) => row.startsWith("directory"))).toContain(
+                "/home/moeen/.brand/agents/milo",
+            )
+            expect(rows.find((row) => row.startsWith("computer"))).toContain(
+                "files and commands, asks if risky",
+            )
+        })
+    }
+
+    /**
+     * The same one-line-per-row invariant on a numbered select that is still asked. The location menu once
+     * folded a path and a reason into one label that fitted at 100 and **wrapped at 80** onto a continuation
+     * line with no pointer and no number; the provider list's longest row is the one that would do it now.
+     */
+    for (const columns of [60, 80, 100]) {
+        test(`the provider list fits ${columns} columns, one line per option`, async () => {
             const harness = mount(
                 h(WizardApp, {
                     title: "Setup",
-                    given: {
-                        user: "Moeen",
-                        name: "milo",
-                        purpose: "x",
-                        preset: "ollama",
-                        model: "qwen3.5:9b",
-                        baseUrl: "http://localhost:11434/v1",
-                        system: "none",
-                        web: "none",
-                        composio: "none",
-                        telegram: "none",
-                        // Both channels answered, or the wizard opens on the WhatsApp question and
-                        // this test is about the *location* menu.
-                        whatsapp: "none",
-                        server: "none",
-                        skills: "none",
-                        daemon: "none",
-                    },
+                    given: { user: "Moeen", name: "milo", purpose: "x" },
                     defaults: { agentDirBase: "/home/moeen/.brand/agents" },
                     onDone: () => {},
                 }),
                 { columns },
             )
+            // To the bottom of the list, so the longest row is in the window.
+            await harness.press(...Array.from({ length: 9 }, () => KEY.down))
             const frame = harness.frame()
             harness.unmount()
-            expect(frame.text).toContain("Where should it live?")
+            const [prompt, ...options] = boxed(frame)
+            expect(prompt).toBe("Model provider")
+            expect(frame.text).toContain("Another OpenAI-compatible endpoint")
+            // Every line is a numbered option (the pointer read past) or the "… N above" marker; a
+            // continuation line is neither.
+            for (const line of options) {
+                expect(line).toMatch(/^(?:❯\s*)?\d+\. |^… \d+ (?:above|below)$/)
+            }
             expect(overflowing(frame, columns)).toEqual([])
-
-            // `overflowing` alone is NOT the guard, and believing it was cost a round: Ink *wraps*
-            // rather than overflowing, so every continuation line is within the width and the check
-            // is green on a visibly broken list. The invariant is that each option is one line — so
-            // count what is inside the border. Four: the prompt and three rows.
-            const border = frame.lines
-                .map((line, at) => ({ line, at }))
-                .filter(({ line }) => /^[╭╰]/.test(line.trim()))
-            const [top, bottom] = [border[0]?.at ?? 0, border[1]?.at ?? 0]
-            const content = frame.lines
-                .slice(top + 1, bottom)
-                .map((line) => line.replace(/[│]/g, "").trim())
-                .filter((line) => line !== "")
-            expect(content).toHaveLength(4)
-            expect(content[0]).toBe("Where should it live?")
-            // Numbered in order, one per line, none of them an orphaned continuation. The pointer
-            // sits on the selected row, so the number is read past it rather than by position.
-            const numbers = content.slice(1).map((line) => /^(?:\u276f\s*)?(\d)\./.exec(line)?.[1])
-            expect(numbers).toEqual(["1", "2", "3"])
         })
     }
-
-    /**
-     * The row carries the path *and* its reason at 80 columns.
-     *
-     * `wrap="truncate"` is what stops a long row wrapping; it is not what makes the row readable. With
-     * the reason folded back into the label the row is 75 columns before the pointer and number, so at
-     * 80 truncate simply eats "run it by name from anywhere" — one line, and the half that explains the
-     * choice gone. Splitting label from `hint` is what buys the room, and this is the assertion that
-     * notices if they are folded together again.
-     */
-    test("the sandbox row is first and names its resolved path", async () => {
-        const harness = mount(
-            h(WizardApp, {
-                title: "Setup",
-                given: {
-                    user: "Moeen",
-                    name: "milo",
-                    purpose: "x",
-                    preset: "ollama",
-                    model: "qwen3.5:9b",
-                    baseUrl: "http://localhost:11434/v1",
-                    system: "none",
-                    web: "none",
-                    composio: "none",
-                    telegram: "none",
-                    whatsapp: "none",
-                    server: "none",
-                    skills: "none",
-                    daemon: "none",
-                },
-                defaults: { agentDirBase: "/home/moeen/.brand/agents" },
-                onDone: () => {},
-            }),
-            { columns: 80 },
-        )
-        const frame = harness.frame()
-        harness.unmount()
-        // Not "the sandbox": a word is not a directory, and this is the screen where the choice is made.
-        const row = frame.lines.find((line) => line.includes("1.")) ?? ""
-        expect(row).toContain("/home/moeen/.brand/agents/milo")
-        // Both halves on the one row, uncut, at the width a terminal usually is.
-        expect(row).toContain("run it by name from anywhere")
-        expect(frame.text).toContain("2. ./milo")
-    })
 
     test("a long answer wraps inside the box instead of running off it", async () => {
         // Not a regression guard for the truncation bug — this passes with that fix reverted, because the
@@ -645,6 +780,8 @@ function stubSource(): AppProps["source"] {
         sessions: async () => [],
         clearSession: async () => {},
         ownConversation: async () => undefined,
+        answerApproval: async () => true,
+        allowAlways: async () => "",
         resolveSessionKey: async (key: string) => key,
         rotateSession: async () => undefined,
         tools: async () => ({ dialect: "nlt", catalogueTokens: 120, tools: [] }),
@@ -1049,6 +1186,48 @@ describe("App, scrolling the conversation", () => {
         harness.unmount()
         expect(frame.text).not.toContain("half a thought")
         expect(frame.text).toContain("message number 59")
+    })
+})
+
+describe("App, the mouse", () => {
+    // The end of the pipeline for decision 21.33: Ink 8 drops every mouse report before `useInput`, so the
+    // chat reads them off stdin's `data` itself. Fed as the raw bytes a terminal writes, through the same
+    // fake stdin the keys go through, so a listener that is never attached fails here and nowhere else.
+    const WHEEL_UP = "\u001B[<64;10;5M"
+    const WHEEL_DOWN = "\u001B[<65;10;5M"
+
+    test("the wheel scrolls the conversation, and back down re-follows it", async () => {
+        const harness = mount(h(App, { ...stubAppProps(), initial: longHistory(60) }), {
+            columns: 100,
+            rows: 20,
+        })
+        await harness.press(WHEEL_UP, WHEEL_UP)
+        const parked = harness.frame()
+        await harness.press(WHEEL_DOWN, WHEEL_DOWN)
+        const back = harness.frame()
+        harness.unmount()
+        expect(parked.text).not.toContain("message number 59")
+        expect(parked.text).toContain("rows below")
+        expect(back.text).toContain("message number 59")
+    })
+
+    test("a click, a drag and the wheel never type into the message", async () => {
+        const harness = mount(h(App, { ...stubAppProps(), initial: longHistory(60) }), {
+            columns: 100,
+            rows: 20,
+        })
+        await harness.press(
+            "ab",
+            "\u001B[<0;10;5M",
+            "\u001B[<32;12;5M",
+            "\u001B[<0;12;5m",
+            WHEEL_UP,
+            "c",
+        )
+        const frame = harness.frame()
+        harness.unmount()
+        expect(frame.text).toContain("abc")
+        expect(frame.text).not.toContain("[<")
     })
 })
 

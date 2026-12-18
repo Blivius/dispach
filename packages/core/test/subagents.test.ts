@@ -10,11 +10,15 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BRAND } from "../src/brand.ts"
+import { EventBus } from "../src/events/bus.ts"
 import type { AnyEvent } from "../src/events/types.ts"
 import type { ActingParticipant } from "../src/loop/sender.ts"
+import { SubagentSchema } from "../src/manifest/schema.ts"
 import type { FetchLike } from "../src/model/provider.ts"
 import { Runtime } from "../src/runtime/runtime.ts"
 import { isChildSession } from "../src/team/child-session.ts"
+import { routedTool } from "../src/team/subagents.ts"
+import { toolContext } from "../src/tools/local.ts"
 import type { Tool, ToolProviderFactory } from "../src/tools/types.ts"
 import { describe, expect, test } from "./_harness.ts"
 
@@ -202,6 +206,38 @@ describe("a routed call", () => {
             ?.store.usage.report({ by: ["agent"], agentIds: ["test"], sessionPrefix: "subagent:" })
         expect(usage?.buckets[0]?.calls).toBeGreaterThan(0)
         await runtime.stop()
+    })
+})
+
+describe("a routed call's approval", () => {
+    test("names where the child will run it, not where this conversation last was", () => {
+        const sessions: string[] = []
+        const tool: Tool = {
+            spec: {
+                slug: "run",
+                provider: "shell",
+                summary: "Runs.",
+                whenToUse: "When asked.",
+                mutating: true,
+                tags: [],
+                parameters: { type: "object", properties: {} },
+            },
+            handler: () => "ran",
+            workdirOf: (_args, context) => {
+                sessions.push(context.sessionKey)
+                return "/srv/other"
+            },
+        }
+        const routed = routedTool({
+            tool,
+            child: SubagentSchema.parse({ name: "shell", task: "t", tools: ["run"] }),
+            runner: () => {
+                throw new Error("unused")
+            },
+            bus: new EventBus({ runtimeId: "t" }),
+        })
+        expect(routed.workdirOf?.({}, toolContext({ sessionKey: "api:p" }))).toBe("/srv/other")
+        expect(sessions[0] === "api:p").toBe(false)
     })
 })
 

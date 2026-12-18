@@ -174,10 +174,11 @@ sub-agent names it with `role:`, as it would any custom role.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `id` | string | Sent verbatim as the `model` parameter. |
-| `api` | string | Which transport speaks to the model. **Omitted, `chat-completions`**, so every manifest written before this field existed is unchanged. `bedrock-converse` is AWS Bedrock. `anthropic-messages` is Anthropic's native Messages API with prompt caching (decision 17.1): `baseUrl` is optional and defaults to `https://api.anthropic.com/v1`, and an omitted `apiKeyEnv` means `ANTHROPIC_API_KEY`. `openai-responses` is OpenAI's Responses API (decision 18.3): `options: { auth: chatgpt }` spends the signed-in person's ChatGPT plan (`auth chatgpt login`; optional `options.account` picks one by email), otherwise the key in `apiKeyEnv`, default `OPENAI_API_KEY`. On the plan, `temperature` and `topP` are not sent and warn at load. An unknown value refuses the load, naming the registered transports. |
-| `options` | map | Transport settings, checked by that transport at load. `bedrock-converse` takes `region` and an optional `profile`. Never a credential. |
-| `baseUrl` | string | **Required for `chat-completions`** and ignored by a transport that addresses its endpoint another way. Must end at the version segment, e.g. `.../v1`. Requests go to `{baseUrl}/chat/completions`, so a URL pasted from a provider's docs **with** that path is refused: by the wizard, by the loader, and by a comment in the generated file. Any OpenAI-compatible endpoint works and there is no provider branch in the transport; `init --preset` carries the ones worth not typing from memory (OpenAI, Anthropic, DeepSeek, OpenRouter, Groq, NVIDIA NIM, Ollama local and hosted), and `custom` is a first-class answer rather than a fight with the nearest preset. `--preset bedrock --region <aws-region>` is the one preset that writes `api` and `options` instead of a URL. |
+| `api` | string | Which transport speaks to the model. **Omitted, `chat-completions`**, so every manifest written before this field existed is unchanged. `bedrock-converse` is AWS Bedrock. `anthropic-messages` is Anthropic's native Messages API with prompt caching (decision 17.1): `baseUrl` is optional and defaults to `https://api.anthropic.com/v1`, and an omitted `apiKeyEnv` means `ANTHROPIC_API_KEY`. `openai-responses` is OpenAI's Responses API (decision 18.3): `options: { auth: openai }` spends the signed-in person's ChatGPT plan (`auth openai login`; optional `options.account` picks one by email; `auth: chatgpt` is the same value under its older name, decision 21.7), otherwise the key in `apiKeyEnv`, default `OPENAI_API_KEY`. On the plan, `temperature` and `topP` are not sent and warn at load. An unknown value refuses the load, naming the registered transports. |
+| `options` | map | Transport settings, checked by that transport at load. `bedrock-converse` takes `region` and an optional `profile`; with `apiKeyEnv` or `credential` it authenticates with that Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) instead of the AWS credential chain (decision 21.4). Never a credential. |
+| `baseUrl` | string | **Required for `chat-completions`** and ignored by a transport that addresses its endpoint another way. Must end at the version segment, e.g. `.../v1`. Requests go to `{baseUrl}/chat/completions`, so a URL pasted from a provider's docs **with** that path is refused: by the wizard, by the loader, and by a comment in the generated file. Any OpenAI-compatible endpoint works and there is no provider branch in the transport; `init --provider` offers every provider in the models.dev catalogue with its URL filled in (`--preset` is the old name), and `custom` is a first-class answer rather than a fight with the nearest one. `--provider anthropic` writes `api: anthropic-messages` and `--provider amazon-bedrock --region <aws-region>` writes `api` and `options` instead of a URL. |
 | `apiKeyEnv` | string | **Name of the env var**, never the key itself. A literal key in the manifest fails validation. **Omit it entirely for an endpoint that needs no key** (a local Ollama), and the provider then sends no `authorization` header at all. Absent and empty are different things: absent is a keyless endpoint, and a named variable that is unset fails the load. |
+| `credential` | string | A key saved on this machine with `auth add <provider>` or an `auth … login`, by name: `openrouter`, or `openrouter@work` for a second one (decision 21.5). The name is all the manifest holds. The key is read from `<stateDir>/credentials/<name>.json` at load, which is a disk read and not network. `openai` is the file the ChatGPT sign-in shares. A missing one refuses the load, naming `auth list`, and so does a role that sets both this and `apiKeyEnv`. A fallback takes its own. Only hosts the CLI started read saved credentials: an embedder's runtime is given no store and refuses it with a hint to use `apiKeyEnv`. |
 | `temperature`, `topP` | number | Optional passthrough. |
 | `maxTokens` | number | The cap on what the endpoint may generate. **Omitted from the request entirely when unset**, and not derived from `reserveOutput`, which answers a different question. Bounded by `capabilities.maxOutput` and by the window. |
 | `reasoningEffort` | `none \| minimal \| low \| medium \| high \| xhigh \| max` | Sent as OpenAI's `reasoning_effort` over chat-completions; omitted entirely when unset. Under `bedrock-converse` it is mapped per model (since 0.2.0): Claude 4.7 and later take adaptive thinking with that effort (`minimal` is `low`), and `none` is the model's own off switch (`disabled`, Sonnet 5.5's `between_tools`), or low effort on Opus 5.5, Fable and Mythos, which cannot turn thinking off (a load warning says so); Claude 4.6 and older take a thinking budget (`xhigh` and `max` are `high`); `openai.*` models take `reasoning: {effort}` (a top-level `reasoning_effort` is refused there). Claude 4.7 and later are sent no `temperature` or `topP`, which they refuse, and the load warns when either is set. Worth setting to `none` on a reasoning model doing short, well-specified work. Measured on `qwen3.5:9b`, six simultaneous rules with reasoning on burned 2,000 output tokens in 104 s and returned **empty content**, while `none` answered correctly in 2.1 s. It is the other half of the `reserveOutput` lever. Not universally honoured, and an endpoint that ignores it is silent about it. |
@@ -336,10 +337,10 @@ case-insensitive and whole-word against the current input. See `07-SPEC-WORKSPAC
 | `pinned` | `[]` | Slugs resolved at load. **An unknown slug is a warning and the tool is absent** (0.1.3), with the slug and provider named, unless a provider claims it with `explainUnresolved()`, which is consulted only once a slug is missing after *every* provider has answered. Warned rather than refused because the commonest cause is a missing *credential*, not a typo; `available()` is what tells the model it was not given a tool its manifest asks for. A cold Composio cache reports itself and names the warm command; the generic nearest-match message would blame correct slugs. |
 | `search.enabled` | false | Reserved. `true` is refused at load (`not_implemented_yet`): runtime tool search stays off by design, because search-then-execute is two-hop reasoning and small models fail it. Pin the tools instead. |
 | `local` | `[]` | Built-in tools: `artifact_read`, `memory_write`, `memory_forget`, `now`. `phase_set` is not listed here: the runtime registers it when more than one phase is declared. `handoff` is registered by `team`. `artifact_read` follows the pointer compaction leaves behind, so an agent with compaction enabled and this tool unpinned can see that detail was removed and cannot retrieve it. |
-| `policy.mode` | `allow` | What happens to a call no rule mentions. `allow` because **pinning is the primary authorization**: an agent has only the tools its manifest pinned. `ask` on an unattended run means `onNoApprover` answers it, so a schedule would do nothing. |
-| `policy.allow` / `policy.deny` | `[]` | `Tool` or `Tool(pattern)`. Evaluated **deny → allow, first match, specificity never reorders**, so a deny carries no exceptions. A rule naming a primary content field (`exec(command:…)`) is refused: a compound command defeats it. |
-| `policy.onNoApprover` | `deny` | What `ask` means with nobody to ask: a schedule, a pipe, a channel with no approver. |
-| `untrusted.onMutate` | `refuse` | What to do when untrusted content is in the turn and a mutating tool is requested: `refuse \| confirm \| allow`. A tainted mutating call needs **explicit** authorization (a matching `policy.allow` rule or a live approval); `mode: allow` is the absence of a rule, not one. `confirm` asks when an approver is reachable and refuses when none is. |
+| `policy.mode` | `allow` | What happens to a call no rule mentions, read-only tools included. `allow` because **pinning is the primary authorization**: an agent has only the tools its manifest pinned. `ask` on an unattended turn (a channel, a schedule, a stand-in, a piped `run`; decision 21.23) means `onNoApprover` answers it at once, so a schedule would do nothing. `init --system full` writes `ask` unless `--approvals allow` (decision 21.26), with an allow list naming every pinned tool except `exec` and `memory_forget`, the runtime's `tools_load` and `submit_artifact`, and `exec(<cmd>:*)` for read-only commands (`ls`, `cat`, `grep`, …; no git command, decision 21.61). |
+| `policy.allow` / `policy.deny` | `[]` | `Tool` or `Tool(pattern)`. Evaluated **deny → allow, first match, specificity never reorders**, so a deny carries no exceptions. A rule naming a primary content field (`exec(command:…)`) is refused: a compound command defeats it. A compound command (`&&`, `\|\|`, `;`, `\|`, `&`) is allowed when every part is covered, by one rule or each by some rule (21.28). **A pattern never covers a part that redirects output or substitutes a command** (`>`, `>>`, `$(…)`, backticks, `<(…)`; a redirect to `/dev/null` and `2>&1` excepted), because the first words no longer say what it does (21.25); a bare `exec` still covers it, and a deny pattern still matches it. "Yes, don't ask again" in `run` appends `Tool(<prefix>:*)` here (21.24). |
+| `policy.onNoApprover` | `deny` | What `ask` means with nobody to ask: a schedule, a pipe, a channel. `deny` or `allow` settle it at once. `wait` keeps the approver on channel, schedule and stand-in turns, so they wait for an answer from another client (the console, the API) as they did before 0.5.0; with no approver at all it refuses as `deny` does (decision 21.63). |
+| `untrusted.onMutate` | `refuse` | What to do when untrusted content is in the turn and a mutating tool is requested: `refuse \| confirm \| allow`. A tainted mutating call needs **explicit** authorization (a matching `policy.allow` rule or a live approval); `mode: allow` is the absence of a rule, not one. `confirm` asks when an approver is reachable and refuses when none is. `init` writes `confirm` for an agent that asks (21.26): its own `exec` output taints the turn, and `refuse` would refuse the second command rather than ask about it. |
 | `eventDetail` | `none` | Since 0.2.0. `redacted` adds the call's arguments to `tool.call` and the first 2 KB of its output to `tool.result`. Values under credential-named keys (`token`, `password`, `apiKey`, …) and the values of secret-named environment variables (`*_KEY`, `*_TOKEN`, …) are replaced with `[redacted]` wherever they appear. That is a floor, not a guarantee: a secret the agent was told in conversation is in neither list. Settable by a person over `PATCH /config`, not by the agent. |
 
 **Configuring a remote provider and pinning nothing from it is a valid, startable agent.** A remote
@@ -387,6 +388,57 @@ tools:
     deny:  ["exec(rm *)", "exec(curl *)"]
 ```
 
+**A `deny` rule sees through the common ways to write a command** (21.57). Each command in a line is
+also read with quotes and backslashes, `VAR=value`, its folder (`/bin/rm`), shell keywords and launchers
+with their options (`sudo`, `doas`, `env`, `xargs`, `timeout`, `nice`, `time`, `nohup`, `exec`,
+`command`, `stdbuf` and similar) taken off one layer at a time, and the inside of `sh -c`, `eval`,
+`env -S`, `$(...)`, backticks, `<(...)`, `find -exec` and `fd -x` is read as a command of its own. So
+`exec(rm *)` refuses `sudo env A=1 /bin/rm x`, and `exec(sudo *)` refuses it too. Quotes decide where a
+command ends: a `|` or `;` inside single quotes starts nothing, so `grep 'a|rm' notes` is not refused,
+while `$(...)` and backticks inside double quotes still run. `\` at the end of a line joins the next. An
+`allow` rule gets none of this: `exec(ls:*)` does not cover `sudo ls`.
+
+Still best effort for a shell. Not seen through: `su -c`, `ssh`, `docker exec`, `npx`, `python -c`,
+`echo 'rm x' | sh`, a program name held in a variable or produced by `$(which rm)`, options before a
+`git`, `kubectl`, `docker` or `terraform` subcommand (write `exec(git *push *)`), and other ways to
+delete such as `find -delete` or `unlink`. `confine` is the boundary; a rule is not.
+
+A deny rule on a path tool matches the same file however it is written: `./`, `..`, `//`, a closing
+slash, `~`, relative to the agent's directory or its `workspace/`, or absolute. A pattern that matches
+the folder in front of every file (`/*`, `/srv/*`, `*work*`) is compared only with the path as written,
+and a name beginning `../` counts only for a rule that itself begins with `..`. A path, a URL or a
+search pattern is matched whole as well as in pieces, so `file_write(R&D/*)` works. `\*` in a deny
+rule is a real star. Rules do not follow links; under `confine` the runtime does that (below).
+
+**A `deny` rule that no call can match refuses the load too** (21.53), with the same code. A separator
+inside an `exec` deny rule is the case left: the command is cut there first, so `exec(curl * | sh)`
+matches nothing; write one rule per command, `exec(curl *)`. `2>&1` holds an `&`, so
+`exec(make test 2>&1)` is written `exec(make test *)`. In `allow` such a rule only makes the call ask,
+and it loads.
+
+**A rule that cannot be read refuses the load** (`policy_rule_unreadable`), in `allow` and in `deny`
+alike, with the list, the rule, the reason and the form to write instead. Such a rule used to be skipped
+in silence, so `deny: ["exec(command:rm *)"]` denied nothing. Three things make a rule unreadable: it is
+not `Tool` or `Tool(pattern)`; its pattern is empty (`exec()`); or it names, in any case, the argument
+the pattern matches already (`command`, `path`, `file_path`, `url`, `content`, and outside `exec` also
+`pattern`, `query`, `peer`, `member`, `toolkit`): write `exec(rm *)`. A tool name holds letters, digits,
+`_`, `-` and dots, so a skill's script is named in full and without a pattern: `skill.pdf-tools.extract`.
+`run`, `serve`, `validate`, creating an agent, `config set`, `config_set`, `PATCH /config` and "don't ask
+again" all make the same check, and an edit that fails it writes nothing. When `allow` and `deny` both
+hold a bad rule, fix the file by hand: an edit of one is refused for the other. A bare `serve` skips the
+one agent and names it, and serves the others.
+
+**An allow pattern does not cover a command that does more than its first words say**, so the call gets
+what `mode` says instead. That is an output redirect, a substituted command, and an option that writes a
+file or starts a program, quoted or not: `sort -o`, `tree -o`, `git diff --output`, `git grep -O`, `rg
+--pre` and `--hostname-bin`, `find -exec`, `fd -x`, `sed -i` and any script not known to only read, awk's
+`system()`, `@include` and `-f`, `tar -I` and `--to-command`, `curl -o` and `-w '%output{x}'`, a second
+file to `uniq`, a `date` that sets the clock. A rule for `env` or `xargs` covers the program they start
+only when it names that program: `exec(xargs:*)` and `exec(xargs -n1:*)` do not cover `xargs -n1 rm`, and
+`exec(xargs grep:*)` covers `xargs grep -l x`. What `xargs` reads from its input is never checked. The
+list is in `packages/core/src/tools/policy.ts` and is a list, not a model of every program. Deny rules
+are not affected, and the bare `exec` covers everything.
+
 Eight tools: `exec`, `file_read`, `file_write`, `file_edit`, `glob`, `grep`, `config_read`,
 `config_set`. `dispach init --system none|read|write|full` generates a working set and its
 permission rules; `write` is files **without** a shell, which is the only configuration in which
@@ -412,6 +464,68 @@ path and nested in a `tools.providers` value. It cannot stop a command reading t
 reads into `X` at start without putting the value in the process's environment block) or mount `/proc`
 with `hidepid=2`.
 
+`tools.providers.system.confine` (since 0.2.6) runs every `exec` and skill script inside a sandbox:
+`agent` gives a command the agent's directory and its `writeRoots`, `workspace` (since 0.2.7) only the
+workspace, the agent's private `.tmp` and its writeRoots, with `skills/` readable, so the agent's
+`.env` and `agent.yaml` are out of reach. `agent` keeps a command away from the rest of the machine, not from other
+agents in one runtime: a command can edit the agent's own `agent.yaml`, `.env` and plugins, and the
+next load acts on them, so it can drop `confine` or add a write root (21.58). Where agents that must
+not reach each other share a runtime, use `workspace`. Either one also confines reads as `confineReads` does and scrubs the
+environment unless `env` lists names. On Linux a command reads nothing else but the system's folders
+(`/usr`, `/etc`, `/proc` and the like); on macOS the home folder and the folder holding the agents are
+closed, the agent's own roots excepted. `.git/config` stays writable; `.git/hooks` and the shell's
+startup files do not where sandhold runs. Output too long to show is kept in the runtime's state folder
+(`~/.dispach/output`, or under `DISPACH_HOME`), in a folder the agent can read and not write, and no
+other agent can read (21.52, 21.64). So keep that folder out of `writeRoots`: where sandhold cannot keep that folder closed, as in a default Docker
+container, it refuses every command, and without sandhold the folder is open to a command, with no
+warning. Where nothing can confine, a confined command is refused
+(`exec_confine_unavailable`), never run unconfined.
+
+**Under `confine` the runtime follows a link a command could have made only to another place commands
+can write** (21.55). Those places are the agent's directory (`agent`) or `workspace/` and `.tmp`
+(`workspace`), plus `writeRoots`. Any other link was made by a person and is followed as before, so
+under `confine: workspace` a `.env` mounted as a link still works. The rule covers everything the
+runtime opens in the agent's directory: `agent.yaml`, `extends` bases and `.env` (a link out fails the
+load, as does one that is not a file), workspace, memory, knowledge and skill files (left out of the
+prompt with a warning), media, attachments, exports and the files the HTTP API and the CLI read and
+write. The code is `link_leads_outside`, and its hint names the real folder: if a person made the link
+and the agent may change what is there, add that folder to `writeRoots`; otherwise delete the link. A
+folder, pipe or socket where a file is expected is refused as `file_link_unresolved`. A write root
+inside another writable place is dropped, since it is writable already; one that a link inside a
+writable place leads outside fails the load, as does `workspace/` under `confine: agent`. If `confine`
+or `writeRoots` uses a variable only `.env` supplies, `.env` has to stay inside the agent's directory.
+On macOS, which has no `/proc`, a small race remains. Two limits: under `confine: agent` a command can
+edit its own `agent.yaml` (21.58), and the store (`store.db`) is opened by path, so keep it outside a confined
+agent's directory. Without `confine` links are followed as before.
+
+The sandbox is **sandhold** (`crates/sandhold`) wherever it is found, at the first command and never
+at boot: `DISPACH_SANDHOLD` naming the binary (empty turns it off), then the `sandhold-<os>-<arch>`
+package, then `PATH`. Without it Linux falls back to a Landlock launcher in `python3`, which holds the
+filesystem and nothing else; macOS has no fallback. Two settings need sandhold and `confine`, and
+`validate` refuses either without `confine`:
+
+```yaml
+tools:
+  providers:
+    system:
+      confine: workspace
+      network:                       # left out: every connection, as before. Or: network: none
+        allow: [github.com, "*.npmjs.org"]
+        deny: [gist.github.com]
+      limits:                        # each optional, a whole number above 0
+        memoryMb: 1024               # the command and everything it starts, together
+        processes: 256               # threads included
+        cpuSeconds: 600
+        wallSeconds: 900
+        fileSizeMb: 512
+```
+
+`network.allow` and `deny` take names, `*.name`, `localhost` and addresses, each with an optional
+`:port`, as sandhold's `allowedDomains` and `deniedDomains` do. A refused connection prints
+`sandhold: blocked <host>:<port>`, and a command past a limit is stopped with exit 137 and a line
+naming the limit; `exec`'s result then names the setting, which a person changes. The rules and
+ceilings are in `crates/sandhold/README.md`. `config_set` refuses `confine`, `network` and `limits`.
+
 `exec` takes `command`, `workdir`, `timeoutMs`, `pty`, and `background`. It takes **no `env`
 argument**, deliberately: a per-call environment map is invisible to the policy engine, which matches
 the command string, so `{PATH: "/tmp/evil"}` beside `git status` would pass a rule that never saw the
@@ -434,7 +548,8 @@ behaves the way a person means it.
 
 `file_edit` matches an exact unique string, never a line number, and **two matches is a failure**:
 picking one would be a coin toss that reports success while editing the wrong line. Nothing is written
-on either failure path.
+on either failure path. An empty `replace` deletes the text, and `file_write` with empty `content` writes
+an empty file.
 
 ### Where writes may go
 
@@ -443,6 +558,11 @@ directory when there is no workspace. Everything outside is read-only, and the e
 `tools.providers.system.writeRoots`, absolute or relative to the agent directory. **Nothing said at
 runtime can add one**, which is the property that makes the default worth having: an agent that has
 misunderstood a request cannot damage anything while misunderstanding it.
+
+Paths are compared by where they lead, links followed, so a link in the workspace to a folder outside is
+refused: list that folder in `writeRoots` instead. Where the roots really are is fixed at boot, so
+re-pointing a linked root needs a restart. A path whose links cannot be followed is refused as
+`file_link_unresolved`.
 
 A protected list has to anticipate every path worth protecting; a root anticipates nothing. Both
 apply, and the protected set wins *inside* the root.
@@ -497,6 +617,7 @@ put the security fields out of reach; and these edits are refused whatever the p
 | any provider's `baseUrl` (Composio's, the web search backend's, Firecrawl's; Firecrawl is a web backend that is **experimental since 0.2.0** and may change in a minor release), by path or nested inside a `tools.providers` value | where a provider sends its requests is where its credential goes; an agent that could set it could send its token and every query anywhere |
 | the system provider's `confineReads`, by path or nested inside a `tools.providers` value | which files the agent may read is the person's; an agent that could turn it off could read the other agents' notes it keeps out of reach |
 | any provider's `personal` flag (Composio's, an MCP server's), by path or nested inside a `tools.providers` value | whose turns may use the owner's connected accounts is the person's; an agent in a room that could set it to `false` would hand those accounts to everyone there |
+| the system provider's `confine`, `network` and `limits`, by path or nested inside a `tools.providers` value | where a command may reach and what it may use is the person's; an agent that could edit them could open the network its commands were kept off or lift a limit |
 | the system provider's `env`, by path or nested inside a `tools.providers` value | what a command can see of the environment is containment; an agent that could set `inherit` back could hand its shell every secret the scrub keeps out |
 | `skills.trusted`, by path or nested inside a `skills` value | which skills may run code is the person's; an agent that could add a name could make any skill it was handed run its scripts |
 | any `allowFrom`, by path or nested inside a `channels` value | it is the inbound gate; an agent that could widen it could be talked into widening it by the message it is reading |
@@ -565,7 +686,9 @@ rule on `invoke_tool` is the guard.
 A provider named in `tools.providers` with nothing pinned from it is a **normal and deliberate**
 configuration: naming it is what makes `available()` run, and `available()` is the only reason the
 model knows a tool it was not given exists. `init` names `system`, `web` and `composio` whatever the
-answers, each with nothing pinned unless the matching question enabled it.
+answers. Since 21.34 it asks about none of them: `system` defaults to `full` (`exec` and the file tools pinned,
+`mode: ask`), `web` to `none` (named, nothing pinned; 21.36) and Composio pins nothing, and `--system`, `--web`
+and `--composio` change that. `POST /v1/agents` without `system` or `web` still pins neither.
 
 The model is told, in one line each, which of the provider's tools this manifest did not pin, and
 told to name the tool, say it is *not permitted yet* rather than that it is unable, and not to reach

@@ -211,17 +211,25 @@ export function gatedResult(
  * stopped by the trust boundary and might succeed in a later turn; a policy refusal is the user's
  * own standing instruction, and telling the model to "ask whether to go ahead" would invite it to
  * argue with a rule its owner already wrote. So this one says the rule exists and moves on.
+ *
+ * `asked` says an approval settled it instead, and then no rule did. Told "a standing rule" after a person
+ * had just said no, a model decided nobody had been asked and made the file with another tool.
  */
 export function refusedResult(
     call: { readonly callId: string; readonly slug: string },
     reason: string,
+    asked?: "approver" | "error" | "abandoned",
 ): ToolResult {
     const output = [
         `${call.slug} was not run, and nothing was changed.`,
         "",
         reason,
         "",
-        "This is a standing rule set by the person you work for, not a temporary failure. Retrying will not change it. Say what you were about to do and why, and let them decide whether to change the rule.",
+        asked === undefined
+            ? "This is a standing rule set by the person you work for, not a temporary failure. Retrying will not change it. Say what you were about to do and why, and let them decide whether to change the rule."
+            : asked === "approver"
+              ? "The person was asked about this call just now, and this is their answer. Do not make it again, and do not reach the same result with another tool or command unless they said to. Say it was not done, and let them say what they want next."
+              : "No person and no rule said no to it. Say what you were about to do and that it did not run.",
     ].join("\n")
 
     return {
@@ -234,7 +242,10 @@ export function refusedResult(
         error: {
             code: "tool_refused_by_policy",
             message: `${call.slug} was refused: ${reason}`,
-            hint: "Change tools.policy — its allow, deny, and mode fields decide this. A rule on the hardline floor cannot be overridden at all.",
+            hint:
+                asked === undefined
+                    ? "Change tools.policy — its allow, deny, and mode fields decide this. A rule on the hardline floor cannot be overridden at all."
+                    : "The call was asked about and did not get a yes. Ask the agent again to get a new question, or add an allow rule to tools.policy to stop being asked.",
             field: "tools.policy",
         },
         latencyMs: 0,

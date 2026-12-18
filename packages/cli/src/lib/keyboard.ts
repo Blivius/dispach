@@ -3,7 +3,7 @@
  *
  * ## Why there is anything to ask for
  *
- * Ink 7.1 ships a complete kitty-keyboard-protocol parser — `parse-keypress.js` decodes `CSI u`, and
+ * Ink ships a complete kitty-keyboard-protocol parser — `parse-keypress.js` decodes `CSI u`, and
  * `Key` carries `super`, `hyper`, `home` and `end` — and **none of it runs unless a caller opts in**:
  *
  *     initKittyKeyboard() {
@@ -16,17 +16,19 @@
  * legacy escape sequence at all — Ink's legacy branch folds it into `meta` (`modifier & 10`, bit 8 being
  * super and bit 2 alt), so the two chords become the same keystroke.
  *
- * ## Why both flags
+ * ## Why one flag, and not `reportEventTypes`
  *
- * `disambiguateEscapeCodes` alone fixes the letter chords: `⌥r` arrives as `CSI 114;3u`, which Ink reports
- * as `input "r"` with `meta` set — exactly the shape `keymap.ts` already matched, which is why turning
- * this on required no change to a single binding. It is **not** enough for `cmd+←`: an arrow with a
- * modifier comes back as `CSI 1;9D`, and Ink's kitty branch for special keys (`kittySpecialKeyRe`)
- * *requires* the `:eventType` field, so without `reportEventTypes` the sequence falls through to the
- * legacy path and the super bit is folded away again.
+ * `disambiguateEscapeCodes` fixes the letter chords: `⌥r` arrives as `CSI 114;3u`, which Ink reports as
+ * `input "r"` with `meta` set, exactly the shape `keymap.ts` matches. Under Ink 7 it was not enough for
+ * `cmd+←`, because Ink's kitty branch for special keys *required* the `:eventType` field, so
+ * `reportEventTypes` was asked for too. Ink 8 makes that field optional (`parse-keypress.js:129`), so
+ * `CSI 1;9D` is super without it (decision 21.32).
  *
- * The cost of that second flag is stated where it is paid: Ink passes `eventType` through untouched and
- * filters nothing, so `keymap.ts` drops `release` or every enhanced chord fires twice.
+ * And `reportEventTypes` had a cost that outlived its reason: kitty, Ghostty and WezTerm then send a key
+ * *release* for every key, Ink passes it through, and every surface that did not drop it acted twice per
+ * keystroke (a two-row arrow in the wizard, a doubled letter in the approval card's note). Not asking for
+ * releases removes them at the source; `hooks/useKeys.ts` still drops one, for a terminal that sends them
+ * unasked.
  *
  * ## Why `enabled` rather than `auto`, measured
  *
@@ -39,10 +41,10 @@
  * down from where it looked like it was.
  *
  * `enabled` pushes `CSI > flags u` without asking. The cost is bounded by how terminals treat private-mode
- * sequences they do not know — they discard them — and the pop on the way out is the same shape. It is
- * also no longer load-bearing: `lib/csi.ts` reads modifiers off the bytes, so a terminal that ignores the
- * push still gets working cmd chords. The protocol now buys the *letter* chords, and losing it silently
- * costs those rather than everything.
+ * sequences they do not know (they discard them), and the pop on the way out is the same shape. Ink 8
+ * swallows a late reply rather than typing it, but `auto` still loses the race: the detection window has
+ * closed by the time the reply lands, so the protocol would stay off. Without the protocol, `super` cannot
+ * arrive at all and option-letter chords depend on a terminal setting that is off by default in Warp.
  *
  * The override stays for the case neither argument covers: a terminal that accepts the push and then
  * implements it badly. The reference CLI carries the same hatch (`CLAUDE_CODE_DISABLE_MOUSE`), and a
@@ -69,7 +71,7 @@ export interface KeyboardOptions {
          * it. Nothing is shared as a result — `keyboardOptions` builds a fresh array on every call, which
          * is what makes the mutable type harmless rather than a hole.
          */
-        readonly flags: ("disambiguateEscapeCodes" | "reportEventTypes")[]
+        readonly flags: "disambiguateEscapeCodes"[]
     }
 }
 
@@ -95,7 +97,7 @@ export function negotiateKeyboard(disabled?: boolean): KeyboardOptions {
         kittyKeyboard: {
             // Not "auto" — see above. Ink's 200 ms detection window loses the race in Warp, measured.
             mode: "enabled",
-            flags: ["disambiguateEscapeCodes", "reportEventTypes"],
+            flags: ["disambiguateEscapeCodes"],
         },
     }
 }

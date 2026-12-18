@@ -26,6 +26,7 @@ import {
     TOOL_PROVIDERS,
 } from "#lib/providers"
 import { pluginRoot } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
 import { toolsReport, toolsView } from "#lib/session-commands"
 
 export interface ToolsOptions {
@@ -90,6 +91,7 @@ async function warm(options: ToolsOptions): Promise<number> {
         try {
             const provider = factory({
                 dir: loaded.dir,
+                files: loaded.files,
                 env: loaded.env,
                 config: selection.config,
                 agentId: loaded.manifest.id,
@@ -167,6 +169,7 @@ async function show(options: ToolsOptions): Promise<number> {
         mediaProviders: MEDIA_PROVIDERS,
         builtInPlugins: BUILT_IN_PLUGINS,
         pluginRoot: pluginRoot(),
+        credentials: savedKeySource(),
         scriptRunner: scriptRunner(),
         channels: CHANNELS,
         env: ambientEnv([options.manifestPath]),

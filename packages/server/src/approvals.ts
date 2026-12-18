@@ -35,7 +35,7 @@
  * outlives the harness leaves a process with nothing referencing it), and this is the same shape.
  */
 
-import type { ApprovalRequest } from "@dispach/core"
+import type { ApprovalAnswer, ApprovalRequest, Approver } from "@dispach/core"
 
 /** A question waiting on somebody, as a reader of the listing sees it. */
 export interface PendingApproval {
@@ -44,9 +44,16 @@ export interface PendingApproval {
     readonly agentId: string
     /** Which conversation is asking, so a key narrowed to some sessions lists only theirs. */
     readonly sessionKey: string
+    /** The turn that is waiting, for a reader that opens the conversation and follows it. */
+    readonly turnId: string
+    /** Who delegated it, when a subagent is asking: the conversation and turn to open instead. */
+    readonly parentTurnId: string | undefined
+    readonly parentSessionKey: string | undefined
     readonly slug: string
     readonly callId: string
     readonly match: string | undefined
+    /** Where it would run, when not the tool's usual directory. */
+    readonly workdir: string | undefined
     readonly mutating: boolean
     readonly reason: string
     /** RFC 3339. How long it has been waiting is the thing a person triaging a queue wants. */
@@ -61,7 +68,7 @@ export interface ApprovalRegistry {
      * `approve: registry.approver` would otherwise lose `this` and fail at the first question,
      * which is a runtime error in the one code path nobody exercises until somebody needs it.
      */
-    readonly approver: (request: ApprovalRequest) => Promise<boolean>
+    readonly approver: Approver
     /**
      * Oldest first, which is the order a queue should be worked.
      *
@@ -77,7 +84,7 @@ export interface ApprovalRegistry {
      * Answer one. `false` when no such approval is waiting — already answered, abandoned with its
      * turn, or never existed. The caller turns that into the wire's `404`.
      */
-    resolve(approvalId: string, granted: boolean): boolean
+    resolve(approvalId: string, answer: ApprovalAnswer): boolean
     /** How many are waiting. For the readiness/introspection surfaces. */
     readonly size: number
 }
@@ -89,30 +96,34 @@ export function createApprovalRegistry(
 
     interface Entry {
         readonly pending: PendingApproval
-        readonly settle: (granted: boolean) => void
+        readonly settle: (answer: ApprovalAnswer) => void
     }
 
     const waiting = new Map<string, Entry>()
 
-    const approver = (request: ApprovalRequest): Promise<boolean> =>
-        new Promise<boolean>((resolve) => {
+    const approver = (request: ApprovalRequest): Promise<ApprovalAnswer> =>
+        new Promise<ApprovalAnswer>((resolve) => {
             const entry: Entry = {
                 pending: {
                     approvalId: request.approvalId,
                     agentId: request.agentId,
                     sessionKey: request.sessionKey,
+                    turnId: request.turnId,
+                    parentTurnId: request.parentTurnId,
+                    parentSessionKey: request.parentSessionKey,
                     slug: request.slug,
                     callId: request.callId,
                     match: request.match,
+                    workdir: request.workdir,
                     mutating: request.mutating,
                     reason: request.reason,
                     requestedAt: now().toISOString(),
                 },
-                settle: (granted) => {
+                settle: (answer) => {
                     // Deleted before resolving, so an approver that is somehow re-entered cannot
                     // see an entry it has already answered.
                     waiting.delete(request.approvalId)
-                    resolve(granted)
+                    resolve(answer)
                 },
             }
             waiting.set(request.approvalId, entry)
@@ -136,10 +147,10 @@ export function createApprovalRegistry(
                 .map((entry) => entry.pending)
                 .filter((entry) => entry.agentId === agentId)
                 .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)),
-        resolve: (approvalId, granted) => {
+        resolve: (approvalId, answer) => {
             const entry = waiting.get(approvalId)
             if (entry === undefined) return false
-            entry.settle(granted)
+            entry.settle(answer)
             return true
         },
         get size() {

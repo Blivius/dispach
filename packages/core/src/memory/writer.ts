@@ -36,10 +36,10 @@
  * leaving the file over budget, because the next load is the thing that fails and it fails on boot.
  */
 
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { estimateTokens } from "../context/tokens.ts"
 import { HarnessError } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import { strip, withoutFrontmatter } from "../workspace/frontmatter.ts"
 
 /** A top-level list item and the lines it occupies. */
@@ -201,6 +201,8 @@ export interface AppendNoteInput {
     readonly text: string
     readonly tags: readonly string[]
     readonly now: Date
+    /** The agent's files. Absent is `node:fs`. */
+    readonly files?: AgentFiles
 }
 
 /**
@@ -218,7 +220,11 @@ export async function appendNote(input: AppendNoteInput): Promise<NoteResult> {
     const labels = input.tags.length === 0 ? "" : ` _(${input.tags.join(", ")})_`
     const line = `\n- **${input.now.toISOString()}**${labels} ${input.text}\n`
 
-    await appendFile(input.path, line, "utf8")
+    const files = input.files ?? plainFiles
+    // Throws when the archive is a link that leads outside: before the note is written, so that a refused
+    // save is not also half a save the model repeats.
+    files.existsSync(input.archiveDir)
+    await files.writeFile(input.path, line, { flag: "a" })
     return await evictToBudget(input)
 }
 
@@ -238,8 +244,11 @@ export async function evictToBudget(input: {
      * asked to keep (`memory/capture.ts`).
      */
     readonly archivePrefix?: string
+    /** The agent's files. Absent is `node:fs`. */
+    readonly files?: AgentFiles
 }): Promise<NoteResult> {
-    const raw = await readFile(input.path, "utf8")
+    const files = input.files ?? plainFiles
+    const raw = await files.readFile(input.path, "utf8")
     const plan = planEviction(raw, input.budget)
     if (plan.evict.length === 0) {
         return {
@@ -256,11 +265,12 @@ export async function evictToBudget(input: {
         grouped.set(name, [...(grouped.get(name) ?? []), entry.text])
     }
 
-    await mkdir(input.archiveDir, { recursive: true })
+    files.mkdirSync(input.archiveDir)
     for (const [name, blocks] of grouped) {
-        await appendFile(join(input.archiveDir, name), `${blocks.join("\n")}\n`, "utf8")
+        const path = join(input.archiveDir, name)
+        await files.writeFile(path, `${blocks.join("\n")}\n`, { flag: "a" })
     }
-    await writeFile(input.path, plan.remaining, "utf8")
+    await files.writeFile(input.path, plan.remaining)
 
     return {
         file: input.name,

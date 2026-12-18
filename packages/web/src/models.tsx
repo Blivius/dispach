@@ -65,12 +65,17 @@ function transportLabel(role: Role): string {
     return providerOf(baseUrl)?.label.split(" (")[0] ?? (baseUrl || "default endpoint")
 }
 
+/** The transport a role names; a manifest leaves chat-completions unsaid. */
+const apiOf = (role: Role): string => text(role.api) || "chat-completions"
+
 /** The role's connection fields as the form holds them. */
-function fieldsOf(role: Role): ModelFields {
+export function fieldsOf(role: Role): ModelFields {
     const options = asRole(role.options)
     return {
         id: text(role.id),
-        api: text(role.api) === "bedrock-converse" ? "bedrock-converse" : "chat-completions",
+        // The role's own transport, not one of the two this form draws: coercing it is what erased
+        // `openai-responses` and `options.auth` from a signed-in role on its first save.
+        api: apiOf(role),
         baseUrl: text(role.baseUrl),
         apiKeyEnv: text(role.apiKeyEnv),
         region: text(options.region),
@@ -78,27 +83,43 @@ function fieldsOf(role: Role): ModelFields {
     }
 }
 
-/** The manifest fields a `ModelFields` writes: one transport's fields set, the other's cleared. */
-function connection(fields: ModelFields): Record<string, unknown> {
+/**
+ * The manifest fields a `ModelFields` writes: one transport's fields set, the other's cleared.
+ *
+ * What the form does not draw (`options.auth`, `credential`, a transport's other options) stays while the
+ * transport is the one the role already had, and goes with it when the provider changes — a sign-in
+ * carried onto another provider's endpoint would be sent there.
+ */
+function connection(fields: ModelFields, previous: Role = {}): Record<string, unknown> {
+    const same = apiOf(previous) === fields.api
+    const { region: _region, profile: _profile, ...kept } = same ? asRole(previous.options) : {}
     if (fields.api === "bedrock-converse") {
         return {
             id: fields.id,
             api: "bedrock-converse",
             options: {
+                ...kept,
                 region: fields.region,
                 ...(fields.profile === "" ? {} : { profile: fields.profile }),
             },
             baseUrl: undefined,
             apiKeyEnv: undefined,
+            ...(same ? {} : { credential: undefined }),
         }
     }
     return {
         id: fields.id,
-        api: undefined,
-        options: undefined,
+        api: fields.api === "chat-completions" ? undefined : fields.api,
+        options: Object.keys(kept).length === 0 ? undefined : kept,
         baseUrl: fields.baseUrl,
         apiKeyEnv: fields.apiKeyEnv,
+        ...(same ? {} : { credential: undefined }),
     }
+}
+
+/** What saving the model form writes for a role: the form's fields laid over the role as it was. */
+export function savedRole(role: Role, fields: ModelFields): string {
+    return merged(role, connection(fields, role))
 }
 
 /** `model.main`'s capabilities as the runtime resolved them. Only the fields the form reads. */
@@ -581,7 +602,7 @@ function RoleCard(props: {
                     busy={props.busy}
                     submitLabel="save model"
                     onSubmit={(fields, key) => {
-                        props.onChange([{ path, value: merged(role, connection(fields)) }])
+                        props.onChange([{ path, value: savedRole(role, fields) }])
                         if (key !== "" && fields.apiKeyEnv !== "")
                             props.onSecret(fields.apiKeyEnv, key)
                         setEditing(false)
@@ -592,9 +613,10 @@ function RoleCard(props: {
     )
 }
 
-type ModelFields = {
+export type ModelFields = {
     readonly id: string
-    readonly api: "chat-completions" | "bedrock-converse"
+    /** The transport, as the manifest's `api` names it; chat-completions when it names none. */
+    readonly api: string
     readonly baseUrl: string
     readonly apiKeyEnv: string
     /** Bedrock only. */

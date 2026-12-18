@@ -24,8 +24,10 @@
  */
 
 import {
+    type AgentFiles,
     type ConfigError,
     isHarnessError,
+    plainFiles,
     type RefusedTool,
     type Tool,
     type ToolAvailability,
@@ -230,6 +232,8 @@ export function renderResult(result: McpCallResult): string {
 
 export interface McpProviderOptions {
     readonly dir: string
+    /** How `dir` is opened. Absent, plain `node:fs`. */
+    readonly files?: AgentFiles
     readonly env: Readonly<Record<string, string | undefined>>
     readonly servers: readonly McpServerConfig[]
     readonly fetch?: FetchLike
@@ -238,6 +242,7 @@ export interface McpProviderOptions {
 export class McpProvider implements ToolProvider {
     readonly id = "mcp"
     readonly #dir: string
+    readonly #files: AgentFiles
     readonly #env: Readonly<Record<string, string | undefined>>
     readonly #servers: ReadonlyMap<string, McpServerConfig>
     readonly #fetch: FetchLike | undefined
@@ -246,10 +251,11 @@ export class McpProvider implements ToolProvider {
 
     constructor(options: McpProviderOptions) {
         this.#dir = options.dir
+        this.#files = options.files ?? plainFiles
         this.#env = options.env
         this.#servers = new Map(options.servers.map((server) => [server.name, server]))
         this.#fetch = options.fetch
-        this.#cache = readCache(options.dir)
+        this.#cache = readCache(options.dir, this.#files)
     }
 
     /** The cached tools of a server, or none when its cache entry is for a different URL. */
@@ -353,7 +359,7 @@ export class McpProvider implements ToolProvider {
             }
         }
         this.#cache = next
-        writeCache(this.#dir, next)
+        writeCache(this.#dir, next, this.#files)
         if (failures.length > 0) {
             throw mcpRequestFailed(
                 failures.map((failure) => failure.server.name).join(", "),
@@ -434,6 +440,7 @@ export class McpProvider implements ToolProvider {
 export function mcpFromConfig(context: ToolProviderContext, fetch?: FetchLike): McpProvider {
     return new McpProvider({
         dir: context.dir,
+        ...(context.files === undefined ? {} : { files: context.files }),
         env: context.env,
         servers: parseServers(context.config),
         ...(fetch === undefined ? {} : { fetch }),

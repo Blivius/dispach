@@ -218,6 +218,7 @@ export function handoffTool(init: {
                     ? { participant: context.actingParticipant }
                     : {}),
                 ...(member.crossMember === true ? { peerAsk: { askedBy: context.agentId } } : {}),
+                ...(context.unattended === true ? { unattended: true } : {}),
             })
 
             if (outcome.kind === "ok") {

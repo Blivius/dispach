@@ -12,7 +12,10 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import type { AnyEvent } from "@dispach/core"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { type AnyEvent, BRAND, manifestValueAt } from "@dispach/core"
 import { type ApiClient, embeddedSource, hostFrom, remoteSource } from "#lib/source"
 
 const DESCRIPTION = {
@@ -86,6 +89,18 @@ function fakeClient(): {
             ],
             sessions: async () => [],
             context: async () => ({ slots: [], total: 1, compactions: 2 }),
+            approve: async (approvalId, granted, note) => {
+                calls.push(
+                    `approve:${approvalId}:${granted}${note === undefined ? "" : `:${note}`}`,
+                )
+            },
+            config: async () => ({
+                settings: [{ path: "tools.policy.allow", value: ["memory_write", "exec(ls:*)"] }],
+            }),
+            setConfig: async (path, value) => {
+                calls.push(`set:${path}=${value}`)
+                return { applied: true }
+            },
         }),
         events: async function* () {
             streams += 1
@@ -456,5 +471,87 @@ describe("the person's own conversation, attached", () => {
         expect(await source.rotateSession()).toBeUndefined()
         expect(await source.ownConversation()).toBeUndefined()
         await source.close()
+    })
+})
+
+describe("answering a question and remembering the answer (21.24, 21.27)", () => {
+    test("attached, the answer and its note go to the host", async () => {
+        const fake = fakeClient()
+        const source = attached(fake)
+        expect(await source.answerApproval("ap_1", true)).toBe(true)
+        expect(await source.answerApproval("ap_2", { granted: false, note: "use staging" })).toBe(
+            true,
+        )
+        expect(fake.calls).toContain("approve:ap_1:true")
+        expect(fake.calls).toContain("approve:ap_2:false:use staging")
+        await source.close()
+    })
+
+    test("attached, a rule is appended to the host's list, never replacing it", async () => {
+        const fake = fakeClient()
+        const source = attached(fake)
+        const said = await source.allowAlways(["exec(git push:*)", "exec(ls:*)"])
+        expect(fake.calls).toContain(
+            `set:tools.policy.allow=${JSON.stringify(["memory_write", "exec(ls:*)", "exec(git push:*)"])}`,
+        )
+        expect(said).toContain("applied")
+        await source.close()
+    })
+
+    test("embedded, a rule is written into agent.yaml and the rest of the file is kept", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "allow-"))
+        const file = join(dir, "agent.yaml")
+        writeFileSync(
+            file,
+            `apiVersion: ${BRAND.apiVersion}
+id: milo
+model:
+  main:
+    id: m
+    baseUrl: http://127.0.0.1:1/v1
+tools:
+  pinned: [now]
+  policy:
+    mode: ask   # keep this comment
+    allow:
+      - "memory_write"
+`,
+        )
+        const local = embeddedSource({
+            agent: {
+                id: "milo",
+                describe: () => ({ dialect: "nlt", catalogueTokens: 1 }),
+                tools: { specs: () => [] },
+            },
+            bus: { on: () => () => {} },
+            send: async () => ({
+                text: "",
+                reason: "final" as const,
+                steps: 1,
+                durationMs: 1,
+                tokens: { prompt: 0, output: 0 },
+            }),
+            history: async () => [],
+            sessions: async () => [],
+            clearSession: async () => {},
+            ownConversation: async () => undefined,
+            resolveSessionKey: async (key: string) => key,
+            rotateSession: async () => undefined,
+            context: async () => {
+                throw new Error("unused")
+            },
+            streamFilter: () => ({ push: (t: string) => t, endStep: () => "", end: () => "" }),
+            description: DESCRIPTION,
+            manifestPath: file,
+        })
+        await local.allowAlways(["exec(git push:*)"])
+        await local.allowAlways(["exec(git push:*)"])
+        const written = readFileSync(file, "utf8")
+        expect(written).toContain("# keep this comment")
+        expect(written.match(/git push/g)?.length).toBe(1)
+        expect(manifestValueAt(written, ["tools", "policy", "allow"])).toEqual([
+            "memory_write",
+            "exec(git push:*)",
+        ])
     })
 })

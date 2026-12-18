@@ -802,3 +802,23 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   since WhatsApp rotates its QR about every 20 seconds and a code nobody can tell is expired reads
   as a broken scanner rather than an old picture. And `kind` has one member, because a second with no
   producer is dead vocabulary while a reader needs an unknown-kind branch regardless.
+- **Anything in an agent's directory is opened through `AgentFiles`, never `node:fs`** (21.55):
+  `agent.files`, `loaded.files` or `context.files`. Under `confine` a command can replace any file it
+  can write with a link to another agent's, and the runtime is not confined. A `catch` that treats an
+  unreadable file as missing must rethrow or report `isLinkRefusal(error)`, or the refusal becomes a
+  silently empty file. Never open the path `real()` returns with `node:fs`: the link can change in
+  between. Under Node, async `readFile` on a folder descriptor returns empty text where Bun fails with
+  `EISDIR`, so only the Node run catches that. SQLite opens the store by path, which is why the store
+  must stay outside a confined agent's directory.
+- **Only deny rules get the extra readings of a command** (21.57). A new launcher belongs in
+  `STARTERS` (deny only); adding it to `LAUNCHERS` changes what allow rules cover. Deny readings come
+  from the quote-aware `commandsIn`, with the old split as the fallback when quotes do not pair. Deny
+  matching is linear (`inOrder`); turned back into a regex, `**/*.pem` on a 10,000-character path took
+  68 seconds.
+- **The hardline floor reads commands more strictly than a deny rule, because nobody can lower it** (21.59).
+  A wrong deny reading refuses something the person can fix by editing their rule; a wrong floor reading
+  cannot be fixed by anyone. So `floorOf` uses only the quote-aware `commandsIn`, never
+  the naive split, skips comments and heredoc bodies, and tracks `HOME` the script sets. Every change there
+  is checked in bash (`echo RAN` in place of `rm`) against both lists: bypasses that must be floored and
+  their nearest neighbours that must not be. Four review rounds each found a false positive the round before
+  had added.

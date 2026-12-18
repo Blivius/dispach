@@ -19,9 +19,9 @@
  * capped at the renderer pair by decision 11.10.
  */
 
-import { readFileSync } from "node:fs"
 import { parse as parseYaml } from "yaml"
-import { manifestNotYaml, manifestUnreadable } from "../errors.ts"
+import { isHarnessError, manifestNotYaml, manifestUnreadable } from "../errors.ts"
+import { readManifestText } from "../files/agent-files.ts"
 
 export interface ManifestHeader {
     readonly id?: string
@@ -64,13 +64,13 @@ export interface ManifestHeader {
 
 export function readManifestHeader(
     path: string,
-    readFile: (path: string) => string = (target) => readFileSync(target, "utf8"),
+    readFile: (path: string) => string = readManifestText,
 ): ManifestHeader {
     let text: string
     try {
         text = readFile(path)
     } catch (cause) {
-        throw manifestUnreadable(path, cause)
+        throw isHarnessError(cause) ? cause : manifestUnreadable(path, cause)
     }
 
     let parsed: unknown

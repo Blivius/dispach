@@ -7,8 +7,8 @@
  * had answered — after four tool calls — that it had one, the blank template, and so "effectively zero
  * working skills". Both answers were technically the offer and neither was a skill. Meanwhile `sources
  * search` existed and nothing anywhere mentioned it: a capability reachable only by someone who already
- * knows the command name, which is decision 4.53's exact shape and the reason every capability the
- * runtime has is a question in `init`.
+ * knows the command name, which is decision 4.53's exact shape. Since decision 21.34 `init` asks nothing
+ * about skills: `--skills "<phrase>"` reaches this module, and `skills <agent>` is the picker.
  *
  * ## Words, not a slug
  *
@@ -32,7 +32,6 @@
  * skill that stops the agent starting would be strictly worse than installing none.
  */
 
-import { rmSync } from "node:fs"
 import { isAbsolute, join, resolve } from "node:path"
 import {
     bm25Selector,
@@ -224,6 +223,7 @@ function brokenBy(
             threshold: configured.threshold,
             style: capabilities.promptStyle,
             agentDir: loaded.dir,
+            files: loaded.files,
             runner: scriptRunner(),
         })
         return undefined
@@ -246,8 +246,8 @@ function rollback(
         const dir = isAbsolute(configured.dir)
             ? configured.dir
             : resolve(loaded.dir, configured.dir)
-        rmSync(join(dir, name), { recursive: true, force: true })
-        forgetOrigin(dir, name)
+        loaded.files.removeSync(join(dir, name), { recursive: true })
+        forgetOrigin(dir, name, loaded.files)
     } catch {
         // The caller is already reporting a failure and naming the skill; a second failure here would
         // replace that report with a stack trace about cleanup.

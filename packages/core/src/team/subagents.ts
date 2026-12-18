@@ -130,6 +130,13 @@ export function routedTool(init: {
     return {
         spec: tool.spec,
         trustOf: (args) => (taint.get(args) === true ? "untrusted" : "trusted"),
+        // The child runs the call in a session of its own, so what this one remembers does not apply.
+        ...(tool.workdirOf === undefined
+            ? {}
+            : {
+                  workdirOf: (args, context) =>
+                      tool.workdirOf?.(args, { ...context, sessionKey: "subagent:new" }),
+              }),
         async handler(args, context) {
             const target = init.runner(child, context, { slug: tool.spec.slug, args })
             const outcome = await runHandoff({
@@ -151,6 +158,7 @@ export function routedTool(init: {
                 name: child.name,
                 ...(context.callId === undefined ? {} : { callId: context.callId }),
                 ...(context.actingParticipant ? { participant: context.actingParticipant } : {}),
+                ...(context.unattended === true ? { unattended: true } : {}),
             })
             // Recorded whatever the outcome: a failed child's prose can carry what it read too.
             taint.set(args, target.tainted())

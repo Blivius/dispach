@@ -13,18 +13,21 @@
  * Nothing here touches the network. Loading a manifest resolves files and environment only.
  */
 
-import { readFileSync } from "node:fs"
 import { dirname, isAbsolute, resolve } from "node:path"
 import { parse as parseYaml } from "yaml"
 import {
     type ErrorDetail,
     extendsUnresolved,
+    isHarnessError,
+    isLinkRefusal,
     manifestNotObject,
     manifestNotYaml,
     manifestUnreadable,
     schemaInvalid,
     validationFailed,
 } from "../errors.ts"
+import { type AgentFiles, agentFiles, readManifestText } from "../files/agent-files.ts"
+import { commandReach, leadsTo, type Reach, systemConfig } from "../files/links.ts"
 import { resolveCapabilities } from "../model/capabilities.ts"
 import {
     type EnvOverride,
@@ -35,6 +38,7 @@ import {
     mergeEnv,
     parseDotEnv,
 } from "./env.ts"
+import type { ProviderFields } from "./providers.ts"
 import { resolveRefs, shallowMerge } from "./refs.ts"
 import { type AgentManifest, AgentManifestSchema } from "./schema.ts"
 import { assertApiVersion, scanForLiteralSecrets, validateManifest } from "./validate.ts"
@@ -64,6 +68,20 @@ export interface LoadedManifest {
      * which is where a person still sees it after boot.
      */
     readonly envOverrides: readonly EnvOverride[]
+    /**
+     * How anything in this agent's directory is opened. With `tools.providers.system.confine` it keeps
+     * the runtime from following a link one of the agent's commands planted; without, it is `node:fs`.
+     * Always set by the loaders here; an object an embedder built without it gets one (`filesOf`).
+     */
+    readonly files?: AgentFiles
+}
+
+/** A manifest the loaders here returned: its files are always set. */
+export type Loaded = LoadedManifest & { readonly files: AgentFiles }
+
+/** `loaded.files`, or for an object built without them, worked out from its manifest. Never plain by default. */
+export function filesOf(loaded: LoadedManifest): AgentFiles {
+    return loaded.files ?? agentFiles(commandReach(systemConfig(loaded.manifest.tools), loaded.dir))
 }
 
 export interface LoadOptions {
@@ -82,38 +100,87 @@ interface Resolved {
     liveEnv: EnvSource
     /** Where the two layers disagree. Empty on the `skipEnvFile` path, which has one layer. */
     overrides: readonly EnvOverride[]
-    readFile: (path: string) => string
 }
 
-function resolveOptions(dir: string, options: LoadOptions): Resolved {
-    const readFile = options.readFile ?? ((path: string) => readFileSync(path, "utf8"))
+type Read = (path: string) => string
+
+/** How a file is read while the manifest is loading: as a test says, or by the link rule. */
+function readerFor(reach: Reach | undefined, options: LoadOptions): Read {
+    const files = agentFiles(reach)
+    return options.readFile ?? ((path) => files.readFileSync(path, "utf8"))
+}
+
+/** The `.env` beside the manifest, under the real environment. `document` is the manifest as written. */
+function resolveEnv(document: unknown, dir: string, options: LoadOptions): Resolved {
     const realEnv = options.env ?? process.env
 
     if (options.skipEnvFile === true) {
-        return { env: realEnv, liveEnv: realEnv, overrides: [], readFile }
+        return { env: realEnv, liveEnv: realEnv, overrides: [] }
     }
 
     let dotEnv: Record<string, string> = {}
     try {
-        dotEnv = parseDotEnv(readFile(resolve(dir, ".env")))
-    } catch {
+        const read = readerFor(reachOf(document, dir, realEnv).reach, options)
+        dotEnv = parseDotEnv(read(resolve(dir, ".env")))
+    } catch (cause) {
         // No .env beside the manifest is the normal case, not an error.
+        if (isLinkRefusal(cause)) throw cause
     }
 
     return {
         env: mergeEnv(dotEnv, realEnv),
         liveEnv: layeredEnv(dotEnv, realEnv),
         overrides: envOverrides(dotEnv, realEnv),
-        readFile,
     }
 }
 
-function readDocument(path: string, readFile: (path: string) => string): Record<string, unknown> {
+/**
+ * Where this agent's commands can write, read from a manifest nobody has validated or expanded yet: the
+ * loader needs it to open the manifest again and to open `.env`. A string is a manifest that does not
+ * parse, whose own load says so.
+ *
+ * Not `sure` when `confine` is there and its settings cannot be read, because they name a variable that
+ * may only be in `.env`. The whole agent directory counts then, so a link there has to stay there.
+ */
+function reachOf(
+    document: unknown,
+    dir: string,
+    env: EnvSource,
+): { readonly reach: Reach | undefined; readonly sure: boolean } {
+    const open = { reach: undefined, sure: true }
+    const closed = () => ({
+        reach: { scope: "agent", places: [leadsTo(dir)] } as const,
+        sure: false,
+    })
+
+    let tools: ProviderFields | null | undefined
+    try {
+        if (typeof document === "string") throw new Error("not parsed")
+        tools = (resolveRefs(document) as { tools?: ProviderFields } | undefined)?.tools
+    } catch {
+        return /\bconfine\b/.test(JSON.stringify(document)) ? closed() : open
+    }
+    if (typeof tools !== "object" || tools === null) return open
+    const legacy = tools.provider?.toString().includes("${") ? "system" : tools.provider
+    const config = systemConfig({ ...tools, provider: legacy })
+    if (config?.confine === undefined) return open
+
+    let settings: Record<string, unknown>
+    try {
+        const { confine, writeRoots } = config
+        settings = expandEnvDeep({ confine, writeRoots }, env) as Record<string, unknown>
+    } catch {
+        return closed()
+    }
+    return { reach: commandReach(settings, dir), sure: true }
+}
+
+function readDocument(path: string, readFile: Read): Record<string, unknown> {
     let text: string
     try {
         text = readFile(path)
     } catch (cause) {
-        throw manifestUnreadable(path, cause)
+        throw isHarnessError(cause) ? cause : manifestUnreadable(path, cause)
     }
 
     let parsed: unknown
@@ -131,11 +198,7 @@ function readDocument(path: string, readFile: (path: string) => string): Record<
 }
 
 /** Resolve `extends` chains, innermost base first. Depth-capped to make a cycle terminate. */
-function readWithExtends(
-    path: string,
-    readFile: (path: string) => string,
-    depth = 0,
-): Record<string, unknown> {
+function readWithExtends(path: string, readFile: Read, depth = 0): Record<string, unknown> {
     const document = readDocument(path, readFile)
     const base = document.extends
 
@@ -153,12 +216,39 @@ function readWithExtends(
     try {
         baseDocument = readWithExtends(basePath, readFile, depth + 1)
     } catch (cause) {
+        if (isLinkRefusal(cause)) throw cause
         throw extendsUnresolved(basePath, "extends", cause)
     }
 
     const merged = shallowMerge(baseDocument, document)
     delete merged.extends
     return merged
+}
+
+/**
+ * The manifest and its bases. Only the manifest says whether links in this directory are to be trusted,
+ * so it is read once to learn that and, when they are not, again by the rule.
+ */
+function readManifest(path: string, options: LoadOptions): Record<string, unknown> {
+    const document = readWithExtends(path, options.readFile ?? readManifestText)
+    const { reach } = reachOf(document, dirname(path), options.env ?? process.env)
+    return reach === undefined ? document : readWithExtends(path, readerFor(reach, options))
+}
+
+/** `readManifest` for a manifest that may be broken, which is for its load to report. */
+function readLoosely(path: string, options: LoadOptions): unknown {
+    try {
+        return readManifest(path, options)
+    } catch (cause) {
+        if (isLinkRefusal(cause)) throw cause
+    }
+    try {
+        return (options.readFile ?? readManifestText)(path)
+    } catch (cause) {
+        // Missing is for the caller to find. Not a file is a refusal of its own.
+        if (isHarnessError(cause)) throw cause
+        return undefined
+    }
 }
 
 interface ZodLikeIssue {
@@ -219,9 +309,7 @@ function schemaIssuesToDetails(issues: unknown[]): ErrorDetail[] {
 export function loadManifestFromObject(
     raw: Record<string, unknown>,
     options: LoadOptions & { dir: string; path?: string },
-): LoadedManifest {
-    const { env, liveEnv, overrides } = resolveOptions(options.dir, options)
-
+): Loaded {
     assertApiVersion(raw)
 
     // Before the schema: a literal credential is the real mistake, whatever key it sits under.
@@ -229,6 +317,7 @@ export function loadManifestFromObject(
     if (secrets.length > 0) throw validationFailed(secrets)
 
     const withRefs = resolveRefs(raw) as Record<string, unknown>
+    const { env, liveEnv, overrides } = resolveEnv(withRefs, options.dir, options)
     const expanded = expandEnvDeep(withRefs, env) as Record<string, unknown>
 
     const parsed = AgentManifestSchema.safeParse(expanded)
@@ -243,8 +332,10 @@ export function loadManifestFromObject(
     )
     const window = manifest.context.window ?? capabilities.contextWindow
 
+    const files = agentFiles(commandReach(systemConfig(manifest.tools), options.dir))
     const failures = validateManifest(manifest, {
         dir: options.dir,
+        files,
         resolvedWindow: window,
         capabilities,
         env,
@@ -262,31 +353,50 @@ export function loadManifestFromObject(
         // token, and a container exporting it over a stale copy in the agent's `.env` is the design
         // working. Warning about it put a scary banner on every correctly configured container.
         envOverrides: overrides.filter((entry) => entry.key !== manifest.server.tokenEnv),
+        files,
     }
 }
 
-/** Load and fully validate a manifest from disk. */
 /**
- * An agent's environment as `loadManifest` resolves it: the `.env` beside the manifest, under the
- * real one (the real environment wins, as everywhere).
+ * An agent's environment as `loadManifest` resolves it, and its files, before its manifest has loaded:
+ * the `.env` beside the manifest, under the real environment (which wins, as everywhere).
  *
  * For the plugin loader, which runs *before* the manifest is loaded and had been handing plugins the
- * ambient environment alone — while `PluginContext.env` promised this. A plugin reading a key from
+ * ambient environment alone, while `PluginContext.env` promised this. A plugin reading a key from
  * the agent's `.env` (an exporter's auth header, decision 16.4) found it unset. One derivation, so the
  * two cannot disagree about which variables an agent has.
  */
-export function manifestEnv(path: string, options: LoadOptions = {}): EnvSource {
-    const absolute = isAbsolute(path) ? path : resolve(process.cwd(), path)
-    return resolveOptions(dirname(absolute), options).liveEnv
+export function beforeLoad(
+    source: string | Record<string, unknown>,
+    options: LoadOptions & { dir: string },
+): { readonly env: EnvSource; readonly files: AgentFiles } {
+    const path = typeof source === "string" ? resolve(source) : undefined
+    const dir = path === undefined ? options.dir : dirname(path)
+    const document = path === undefined ? source : readLoosely(path, options)
+    const { env, liveEnv } = resolveEnv(document, dir, options)
+    return { env: liveEnv, files: agentFiles(reachOf(document, dir, env).reach) }
 }
 
-export function loadManifest(path: string, options: LoadOptions = {}): LoadedManifest {
-    const absolute = isAbsolute(path) ? path : resolve(process.cwd(), path)
+/**
+ * The files of an agent that is not loaded, by its manifest's path: for an edit, a secret or a command
+ * line. The manifest may be broken or lack a key. A running agent has `Agent.files` and a loaded one
+ * `LoadedManifest.files`; use those where there is one, since the file may have been replaced since.
+ */
+export function manifestFiles(path: string, options: LoadOptions = {}): AgentFiles {
+    const absolute = resolve(path)
     const dir = dirname(absolute)
-    const { readFile } = resolveOptions(dir, options)
-    const raw = readWithExtends(absolute, readFile)
+    const document = readLoosely(absolute, options)
+    const first = reachOf(document, dir, options.env ?? process.env)
+    if (first.sure) return agentFiles(first.reach)
+    return agentFiles(reachOf(document, dir, resolveEnv(document, dir, options).env).reach)
+}
 
-    return loadManifestFromObject(raw, { ...options, dir, path: absolute })
+/** Load and fully validate a manifest from disk. */
+export function loadManifest(path: string, options: LoadOptions = {}): Loaded {
+    const absolute = isAbsolute(path) ? path : resolve(process.cwd(), path)
+    const raw = readManifest(absolute, options)
+
+    return loadManifestFromObject(raw, { ...options, dir: dirname(absolute), path: absolute })
 }
 
 /**
@@ -299,6 +409,6 @@ export function loadManifest(path: string, options: LoadOptions = {}): LoadedMan
 export function defineAgent(
     manifest: Record<string, unknown>,
     options: LoadOptions & { dir?: string } = {},
-): LoadedManifest {
+): Loaded {
     return loadManifestFromObject(manifest, { ...options, dir: options.dir ?? process.cwd() })
 }

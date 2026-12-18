@@ -63,17 +63,24 @@ export interface ProtectOptions {
     readonly extra?: readonly string[]
 }
 
+/**
+ * A name as a Mac's disk compares it: Unicode NFC, then a full case fold. Upper-casing first folds what
+ * `toLowerCase` leaves alone (`ſ`, `ﬆ`, `ß`), so `.awſ` is `.aws` here as it is on the disk.
+ */
+export const fold = (text: string): string => text.normalize("NFC").toUpperCase().toLowerCase()
+
 function segments(path: string): readonly string[] {
     return path.split(sep).filter((part) => part !== "")
 }
 
 /**
- * Why this path may not be written, or `undefined` if it may.
- *
- * Takes an already-resolved absolute path. Resolving inside would hide the one mistake this has to
- * catch — a relative path resolved against the wrong base is a check performed on a different file
- * than the one about to be written.
+ * Whether a path goes through a directory of this name, in any case: a Mac's disk ignores case, so
+ * `~/.AWS/credentials` is the same file. Elsewhere it may be another file, and refusing that costs nothing.
  */
+function through(parts: readonly string[], dir: string): boolean {
+    return parts.some((part) => fold(part) === dir)
+}
+
 /**
  * Why this path may not be **read**, or `undefined` if it may (QA pilot.3).
  *
@@ -87,10 +94,16 @@ export function secretReason(absolute: string): string | undefined {
     const parts = segments(absolute)
     const name = parts[parts.length - 1] ?? ""
     for (const dir of PROTECTED_DIRS) {
-        if (parts.includes(dir)) return `${dir}/ holds credentials`
+        if (through(parts, dir)) return `${dir}/ holds credentials`
     }
-    if (PROTECTED_FILE.test(name)) {
+    if (PROTECTED_FILE.test(fold(name))) {
         return `${name} holds secrets — the manifest names environment variables, and their values are not the agent's`
+    }
+    // Where `auth` saves model keys and sign-ins: `<sandbox>/credentials/<provider>.json` (decision 21.36).
+    // By shape rather than by sandbox path, because this package does not know where the sandbox is.
+    // ponytail: any `credentials/*.json` is refused, a project's own fixture included; the refusal names it.
+    if (fold(parts[parts.length - 2] ?? "") === "credentials" && fold(name).endsWith(".json")) {
+        return `${name} in credentials/ is a saved key or sign-in`
     }
     if (parts[0] === "proc" && (name === "environ" || name === "cmdline")) {
         return `${absolute} is a process's environment, which holds this runtime's secrets`
@@ -98,19 +111,34 @@ export function secretReason(absolute: string): string | undefined {
     return undefined
 }
 
-export function protectedReason(absolute: string, options: ProtectOptions): string | undefined {
+/** The half of the write list that holds anywhere on the machine, whoever's agent this is. */
+export function credentialReason(absolute: string): string | undefined {
     const parts = segments(absolute)
     const name = parts[parts.length - 1] ?? ""
 
     for (const dir of PROTECTED_DIRS) {
-        if (parts.includes(dir)) {
+        if (through(parts, dir)) {
             return `${dir}/ holds credentials, and nothing under it is writable by an agent`
         }
     }
 
-    if (PROTECTED_FILE.test(name)) {
+    if (PROTECTED_FILE.test(fold(name))) {
         return `${name} holds secrets — the manifest names environment variables, and their values are not the agent's to edit`
     }
+    return undefined
+}
+
+/**
+ * Why this path may not be written, or `undefined` if it may.
+ *
+ * Takes an already-resolved absolute path. Resolving inside would hide the one mistake this has to
+ * catch — a relative path resolved against the wrong base is a check performed on a different file
+ * than the one about to be written.
+ */
+export function protectedReason(absolute: string, options: ProtectOptions): string | undefined {
+    const credential = credentialReason(absolute)
+    if (credential !== undefined) return credential
+    const name = segments(absolute).at(-1) ?? ""
 
     const agentDir = resolve(options.agentDir)
     const within = relative(agentDir, absolute)
@@ -119,7 +147,7 @@ export function protectedReason(absolute: string, options: ProtectOptions): stri
     if (inside) {
         const tail = within.split(sep)
         const last = tail[tail.length - 1] ?? ""
-        if (PROTECTED_NAMES.includes(last)) {
+        if (PROTECTED_NAMES.some((name) => fold(name) === fold(last))) {
             return `${within} is part of this agent's own definition — who it is, what it does, or what it is permitted to do — and it is not editable from inside a turn`
         }
         if (tail[0]?.startsWith(".") === true) {
@@ -128,7 +156,7 @@ export function protectedReason(absolute: string, options: ProtectOptions): stri
     }
 
     for (const pattern of options.extra ?? []) {
-        if (absolute.includes(pattern) || name === pattern) {
+        if (fold(absolute).includes(fold(pattern)) || fold(name) === fold(pattern)) {
             return `${name} is listed in tools.providerConfig.protect`
         }
     }

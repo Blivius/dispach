@@ -19,13 +19,13 @@
  * the network entirely out of reach.
  */
 
-import { readFileSync, statSync } from "node:fs"
 import { basename, isAbsolute, resolve, sep } from "node:path"
 import { estimateTokens } from "../context/tokens.ts"
 import {
     type ConfigError,
     type ErrorDetail,
     HarnessError,
+    isLinkRefusal,
     workspaceAliasConflict,
     workspaceBudgetExceeded,
     workspaceFileMissing,
@@ -33,6 +33,7 @@ import {
     workspaceRuleBudget,
     workspaceTierMismatch,
 } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import {
     DEFAULT_PROMPT_STYLE,
     extractExamples,
@@ -91,6 +92,11 @@ export interface WorkspaceFile extends WorkspaceFileRef {
      */
     readonly examples: string
     readonly tokens: number
+    /**
+     * Why the link rule left this file out of the prompt. It keeps its place here, with no content, so
+     * that the next reload tries it again and a write to it is refused rather than going elsewhere.
+     */
+    readonly refused?: ErrorDetail
 }
 
 export interface Workspace {
@@ -135,6 +141,8 @@ export interface LoadWorkspaceOptions {
      * the same class of invisible failure the budgets exist to prevent.
      */
     readonly style?: PromptStyle
+    /** The agent's files. Absent is `node:fs`. */
+    readonly files?: AgentFiles
 }
 
 /**
@@ -147,8 +155,9 @@ export interface LoadWorkspaceOptions {
 export function loadWorkspace(options: LoadWorkspaceOptions): Workspace {
     const budgets = options.budgets ?? DEFAULT_WORKSPACE_BUDGETS
     const style = options.style ?? DEFAULT_PROMPT_STYLE
+    const files = options.files ?? plainFiles
     return assemble(
-        options.refs.map((ref) => readOne(ref, budgets, style)),
+        options.refs.map((ref) => readOne(ref, budgets, style, files)),
         budgets,
         style,
     )
@@ -181,6 +190,7 @@ export function reloadVolatile(
                       { name: file.name, path: file.path, tier: file.tier, field: file.field },
                       budgets,
                       style,
+                      options.files ?? plainFiles,
                   )
                 : file,
         ),
@@ -199,15 +209,15 @@ export type ReloadVolatileOptions = Omit<LoadWorkspaceOptions, "refs">
  * contributes a marker instead of throwing, so a deleted file reads as a change and the reload is what
  * reports it.
  */
-export function volatileFingerprint(workspace: Workspace): string {
+export function volatileFingerprint(workspace: Workspace, files: AgentFiles = plainFiles): string {
     return workspace.files
         .filter((file) => file.tier === "volatile")
         .map((file) => {
             try {
-                const stat = statSync(file.path)
+                const stat = files.statSync(file.path)
                 return `${file.path}\t${stat.mtimeMs}\t${stat.size}`
-            } catch {
-                return `${file.path}\tmissing`
+            } catch (error) {
+                return `${file.path}\t${isLinkRefusal(error) ? error.message : "missing"}`
             }
         })
         .join("\n")
@@ -415,7 +425,8 @@ export function captureTarget(workspace: Workspace, file: string): CaptureTarget
             field: "memory.capture.file",
         })
     }
-    if (match.editable !== "none") {
+    // A refused file was never read, so what it declares is not known. Capture is refused when it runs.
+    if (match.refused === undefined && match.editable !== "none") {
         return new HarnessError({
             code: "memory_capture_target_writable",
             message: `memory.capture.file names ${match.name}, which declares editable: ${match.editable}.`,
@@ -544,13 +555,15 @@ function readOne(
     ref: WorkspaceFileRef,
     budgets: WorkspaceBudgets,
     style: PromptStyle,
+    files: AgentFiles,
 ): WorkspaceFile {
     let raw: string
     try {
-        const stat = statSync(ref.path)
+        const stat = files.statSync(ref.path)
         if (stat.isDirectory()) throw new Error("is a directory")
-        raw = readFileSync(ref.path, "utf8")
-    } catch {
+        raw = files.readFileSync(ref.path, "utf8")
+    } catch (error) {
+        if (isLinkRefusal(error)) return leftOut(ref, budgets, error.toDetail())
         throw workspaceFileMissing(ref.name, ref.path, ref.field)
     }
 
@@ -604,6 +617,25 @@ function readOne(
         // Both halves are billed every turn whichever message they travel in, so the budget sees
         // both — moving examples must not make a file look cheaper than it is.
         tokens: estimateTokens(content) + (examples === "" ? 0 : estimateTokens(examples)),
+    }
+}
+
+/** A file the link rule refused: nothing of it in the prompt, and nothing to pay for. */
+function leftOut(
+    ref: WorkspaceFileRef,
+    budgets: WorkspaceBudgets,
+    refused: ErrorDetail,
+): WorkspaceFile {
+    return {
+        ...ref,
+        authored: "",
+        editable: ref.tier === "volatile" ? "append" : "none",
+        eviction: "none",
+        budget: budgets[ref.tier],
+        content: "",
+        examples: "",
+        tokens: 0,
+        refused: { ...refused, field: ref.field },
     }
 }
 

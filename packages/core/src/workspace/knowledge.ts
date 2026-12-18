@@ -17,11 +17,17 @@
  * boot, where hard rule 4 puts the network entirely out of reach.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { activate } from "../context/activate.ts"
 import { estimateTokens } from "../context/tokens.ts"
-import { knowledgeDirMissing, knowledgeEntryOverBudget, knowledgeFileInvalid } from "../errors.ts"
+import {
+    type HarnessError,
+    isLinkRefusal,
+    knowledgeDirMissing,
+    knowledgeEntryOverBudget,
+    knowledgeFileInvalid,
+} from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import { DEFAULT_PROMPT_STYLE, type PromptStyle, renderPromptStyle } from "../model/prompt-style.ts"
 import { parseKnowledgeFile } from "./frontmatter.ts"
 
@@ -62,17 +68,30 @@ export interface LoadKnowledgeOptions {
     readonly budget: number
     /** The same style the workspace rendered with, so the two cannot drift. */
     readonly style?: PromptStyle
+    /** The agent's files. Absent is `node:fs`. */
+    readonly files?: AgentFiles
+    /** Told of each path the link rule refused, which is then left out. Without it the refusal throws. */
+    readonly onRefused?: (refusal: HarnessError) => void
 }
 
 export function loadKnowledge(options: LoadKnowledgeOptions): KnowledgeBase {
     const style = options.style ?? DEFAULT_PROMPT_STYLE
+    const files = options.files ?? plainFiles
+    const refused = (error: HarnessError): void => {
+        if (options.onRefused === undefined) throw error
+        options.onRefused(error)
+    }
 
-    let names: string[]
+    let names: string[] = []
     try {
-        if (!statSync(options.dir).isDirectory()) throw new Error("not a directory")
-        names = readdirSync(options.dir).filter((name) => name.endsWith(".md"))
-    } catch {
-        throw knowledgeDirMissing(options.dir, options.dir)
+        if (!files.statSync(options.dir).isDirectory()) throw new Error("not a directory")
+        names = files
+            .readdirSync(options.dir)
+            .map((entry) => entry.name)
+            .filter((name) => name.endsWith(".md"))
+    } catch (error) {
+        if (!isLinkRefusal(error)) throw knowledgeDirMissing(options.dir, options.dir)
+        refused(error)
     }
 
     const entries: KnowledgeEntry[] = []
@@ -80,8 +99,12 @@ export function loadKnowledge(options: LoadKnowledgeOptions): KnowledgeBase {
         const path = join(options.dir, name)
         let raw: string
         try {
-            raw = readFileSync(path, "utf8")
+            raw = files.readFileSync(path, "utf8")
         } catch (cause) {
+            if (isLinkRefusal(cause)) {
+                refused(cause)
+                continue
+            }
             throw knowledgeFileInvalid(name, `it is not readable at ${path}.`, cause)
         }
 

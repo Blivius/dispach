@@ -89,6 +89,7 @@ export const telegramChannel: ChannelFactory = (context) => {
         id: context.id,
         token,
         mode: mode as TelegramMode,
+        ...(context.files === undefined ? {} : { files: context.files }),
         ...(webhookUrl === undefined ? {} : { webhookUrl }),
         ...(secretToken === undefined || secretToken === "" ? {} : { secretToken }),
         ...(baseUrl === undefined ? {} : { api: new TelegramApi({ token, baseUrl }) }),

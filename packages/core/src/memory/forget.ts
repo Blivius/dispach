@@ -26,9 +26,9 @@
  * call, and a changed file is re-split wholesale, so a deleted note's row goes with it.
  */
 
-import { readdirSync } from "node:fs"
-import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { isLinkRefusal } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import { derivedId } from "../ids.ts"
 import { entriesIn, removeEntries } from "./writer.ts"
 
@@ -53,13 +53,18 @@ export function memoryFiles(input: {
     readonly carried?: MemoryFile
     readonly captured?: MemoryFile
     readonly archiveDir: string
+    /** The agent's files. Absent is `node:fs`. */
+    readonly files?: AgentFiles
 }): readonly MemoryFile[] {
     let names: string[] = []
     try {
-        names = readdirSync(input.archiveDir)
+        names = (input.files ?? plainFiles)
+            .readdirSync(input.archiveDir)
+            .map((entry) => entry.name)
             .filter((name) => name.endsWith(".md"))
             .sort()
-    } catch {
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         // No archive directory yet: nothing was ever evicted or saved there.
     }
     return [
@@ -80,18 +85,22 @@ export function matchesQuery(text: string, query: string): boolean {
     return words.every((word) => haystack.includes(word))
 }
 
-async function read(path: string): Promise<string | undefined> {
+async function read(path: string, agent: AgentFiles): Promise<string | undefined> {
     try {
-        return await readFile(path, "utf8")
-    } catch {
+        return await agent.readFile(path, "utf8")
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return undefined
     }
 }
 
-export async function notesIn(files: readonly MemoryFile[]): Promise<readonly ForgettableNote[]> {
+export async function notesIn(
+    files: readonly MemoryFile[],
+    agent: AgentFiles = plainFiles,
+): Promise<readonly ForgettableNote[]> {
     const out: ForgettableNote[] = []
     for (const file of files) {
-        const raw = await read(file.path)
+        const raw = await read(file.path, agent)
         if (raw === undefined) continue
         for (const entry of entriesIn(raw.split(/\r?\n/))) {
             out.push({ id: derivedId("mem", entry.text), source: file.source, text: entry.text })
@@ -104,15 +113,20 @@ export async function notesIn(files: readonly MemoryFile[]): Promise<readonly Fo
 export async function forgetNotes(
     files: readonly MemoryFile[],
     ids: ReadonlySet<string>,
+    agent: AgentFiles = plainFiles,
 ): Promise<readonly ForgettableNote[]> {
     const forgotten: ForgettableNote[] = []
+    // All of them are read before any is changed, so a refused one leaves nothing half deleted.
+    const opened: { readonly file: MemoryFile; readonly raw: string }[] = []
     for (const file of files) {
-        const raw = await read(file.path)
-        if (raw === undefined) continue
+        const raw = await read(file.path, agent)
+        if (raw !== undefined) opened.push({ file, raw })
+    }
+    for (const { file, raw } of opened) {
         const lines = raw.split(/\r?\n/)
         const doomed = entriesIn(lines).filter((entry) => ids.has(derivedId("mem", entry.text)))
         if (doomed.length === 0) continue
-        await writeFile(file.path, removeEntries(lines, doomed), "utf8")
+        await agent.writeFile(file.path, removeEntries(lines, doomed))
         for (const entry of doomed) {
             forgotten.push({
                 id: derivedId("mem", entry.text),

@@ -16,9 +16,10 @@
  * back on at 2am before a morning restart is asking for.
  */
 
-import { BRAND, HarnessError, readManifestHeader } from "@dispach/core"
+import { BRAND, HarnessError } from "@dispach/core"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
 import { agentStateOf, anyLiveHost, postToHost, writeAgentState } from "#lib/lifecycle"
+import { headerOf } from "#lib/manifest-header"
 import { keyValue } from "#lib/render"
 
 export interface StartOptions {
@@ -129,7 +130,7 @@ export async function startCommand(options: StartOptions): Promise<number> {
 }
 
 function agentIdOf(manifestPath: string): string {
-    const header = readManifestHeader(manifestPath)
+    const header = headerOf(manifestPath)
     if (header.id === undefined || header.id === "") {
         throw new HarnessError({
             code: "cli_start_agent_id_missing",

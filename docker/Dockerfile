@@ -78,6 +78,12 @@ COPY packages/trace-otlp/package.json ./packages/trace-otlp/
 # The control plane is a workspace too, so the lockfile names it. Only its manifest matters here:
 # the runtime stage installs the CLI tarball and nothing else, so no FSL code reaches the image.
 COPY packages/control/package.json ./packages/control/
+# sandhold's npm wrappers are workspaces too (the CLI pins them). Their manifests only: the binary is
+# the sandhold stage's.
+COPY crates/sandhold/npm/darwin-arm64/package.json ./crates/sandhold/npm/darwin-arm64/
+COPY crates/sandhold/npm/darwin-x64/package.json ./crates/sandhold/npm/darwin-x64/
+COPY crates/sandhold/npm/linux-arm64/package.json ./crates/sandhold/npm/linux-arm64/
+COPY crates/sandhold/npm/linux-x64/package.json ./crates/sandhold/npm/linux-x64/
 # `--ignore-scripts` because the root `prepare` runs husky, which installs git hooks: a devDependency
 # acting on a `.git` that is not in the build context anyway. A lifecycle script has no business
 # running in an image build.
@@ -101,6 +107,30 @@ RUN bun run build
 # honours `files` exactly as `npm pack` does, and there is no npm in this stage — the `node` on
 # `oven/bun`'s PATH is a shim that runs bun.
 RUN mkdir /out && cd packages/cli && bun pm pack --destination /out --ignore-scripts
+
+# ─── sandhold ─────────────────────────────────────────────────────────────────────────────
+#
+# The sandbox `confine` runs commands under (decision 21.41), built here rather than fetched from the
+# registry, so every build of this image carries it: a release, a canary, a manual run and
+# `docker compose build` alike (decision 21.42). It is static musl, and it is cross-compiled on the
+# builder's own platform like the tarball above: `rust-lld` links either arch with no C toolchain for
+# it, so neither arch waits on QEMU. The result is the platform package npm would install, which the
+# runtime stage packs and installs beside the tarball.
+FROM --platform=$BUILDPLATFORM rust:1.100.1-slim-trixie AS sandhold
+ARG TARGETARCH
+WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+RUN case "$TARGETARCH" in \
+        amd64) target=x86_64-unknown-linux-musl platform=linux-x64 ;; \
+        arm64) target=aarch64-unknown-linux-musl platform=linux-arm64 ;; \
+        *) echo "sandhold has no build for $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && rustup target add "$target" \
+    && RUSTFLAGS="-C linker=rust-lld" cargo build --release --locked --target "$target" \
+    && mkdir -p "crates/sandhold/npm/$platform/bin" \
+    && cp "target/$target/release/sandhold" "crates/sandhold/npm/$platform/bin/" \
+    && cp -R "crates/sandhold/npm/$platform" /sandhold
 
 # ─── runtime ──────────────────────────────────────────────────────────────────────────────
 #
@@ -162,11 +192,21 @@ COPY --from=mwader/static-ffmpeg:7.1.1@sha256:11a44711684c0b9f754c047dcd64235b8b
 # is belt and braces — a tarball's `package.json` carries no devDependencies — and `--ignore-scripts`
 # because nothing this package or its two dependencies need runs at install. The cache is deleted
 # because it is a build artefact that would otherwise ship in the layer.
+#
+# sandhold's package is packed and installed **in the same command**, which is what satisfies the
+# tarball's exact pin without the registry (npm installs a folder as a symlink, hence the pack). The
+# last line fails the build if the lookup in tools-system would not find it or it does not run.
 COPY --from=builder /out/*.tgz /tmp/dispach.tgz
-RUN npm install -g --omit=dev --ignore-scripts /tmp/dispach.tgz \
-    && rm /tmp/dispach.tgz \
+COPY --from=sandhold /sandhold /tmp/sandhold
+RUN npm pack --silent --pack-destination /tmp /tmp/sandhold \
+    && npm install -g --omit=dev --ignore-scripts /tmp/dispach.tgz /tmp/sandhold-linux-*.tgz \
+    && rm -rf /tmp/dispach.tgz /tmp/sandhold /tmp/sandhold-linux-*.tgz \
     && npm cache clean --force \
-    && dispach --version
+    && dispach --version \
+    && root=$(npm root -g) \
+    && found=$(node -e 'console.log(require("node:module").createRequire(process.argv[1]).resolve(process.argv[2]))' \
+        "$root/dispach/dist/index.js" "sandhold-linux-$(node -p process.arch)/package.json") \
+    && "$(dirname "$found")/bin/sandhold" --version
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh
 

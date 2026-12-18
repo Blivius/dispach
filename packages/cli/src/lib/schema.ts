@@ -13,7 +13,6 @@ import type { TextSelection } from "#lib/text-selection"
 import type {
     EditorState,
     EnvFacts,
-    KeyState,
     LiveTurn,
     RenderMode,
     TranscriptRow,
@@ -284,11 +283,26 @@ export interface InitOptions {
     readonly name?: string
     readonly purpose?: string
     readonly preset?: string
+    /** The same step as `preset`, by its new name (21.21). Wins when both are given. */
+    readonly provider?: string
+    /** How the main model reaches its provider: signin, saved, key, chain or profile. */
+    readonly auth?: string
+    /** An AWS profile, with `--auth profile`. */
+    readonly profile?: string
+    /** A saved credential's name (`openrouter@work`); implies `--auth saved`. */
+    readonly credential?: string
     readonly model?: string
     readonly baseUrl?: string
     readonly apiKeyEnv?: string
+    /** `none`, or the fallback model's provider. */
+    readonly fallbackProvider?: string
+    readonly fallbackModel?: string
+    readonly fallbackBaseUrl?: string
+    readonly fallbackRegion?: string
     /** `none`, `read`, or `full` — how much of this machine the agent may touch. */
     readonly system?: string
+    /** `ask` or `allow` — only meaningful with `system: full` (decision 21.26). */
+    readonly approvals?: string
     readonly web?: string
     readonly webBackend?: string
     /** `none` or `connected` — whether the agent reaches other apps through Composio. */
@@ -372,14 +386,6 @@ export interface AppProps {
     readonly model: string
     /** Notes printed once above the conversation: version, session, store, any reaped turn. */
     readonly initial: TranscriptState
-    /**
-     * The key Ink reported, with its modifiers read off the raw bytes.
-     *
-     * Injected because the tap it reads from has to be registered *before* `render`, which a component
-     * cannot do for itself. Optional, and the default is identity: a frame test mounts this component with
-     * no stdin to tap, and a missing correction has to mean "trust Ink" rather than "crash".
-     */
-    readonly correctKeys?: (key: KeyState, input: string) => KeyState
     readonly showReasoning: boolean
     readonly quiet: boolean
     /**
@@ -446,6 +452,11 @@ export interface AppProps {
      * own empty session and would confidently report a different conversation's context.
      */
     readonly contextView?: () => Promise<string>
+    /**
+     * Where the bell and the window title go when a question appears (`lib/attention.ts`). A callback
+     * rather than a write from inside the component: Ink owns stdout, and a test reads the bytes here.
+     */
+    readonly onAttention?: (bytes: string) => void
     /** The agent's id, for the one-line header. Distinct from `model`, which is the endpoint's. */
     readonly agentName: string
     /**

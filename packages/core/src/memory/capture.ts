@@ -39,10 +39,11 @@
  * (CLAUDE.md: it does not work, and it invites the belief that the problem is handled).
  */
 
-import { readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { estimateMessageTokens, estimateTokens } from "../context/tokens.ts"
 import { transcriptRequest } from "../context/transcript.ts"
+import { isLinkRefusal } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import type { ChatMessage } from "../model/provider.ts"
 import { holdsUntrusted } from "../tools/trust.ts"
 import { entriesIn, removeEntries } from "./writer.ts"
@@ -220,27 +221,32 @@ export function applyFacts(
  * Remove superseded facts from the archives, so retrieval cannot surface a replaced value beside the
  * current one. Only `facts-*.md`: the notes' own archives hold what the person asked to keep.
  */
-export async function pruneArchives(dir: string, keys: ReadonlySet<string>): Promise<number> {
+export async function pruneArchives(
+    dir: string,
+    keys: ReadonlySet<string>,
+    files: AgentFiles = plainFiles,
+): Promise<number> {
     if (keys.size === 0) return 0
     let names: string[] = []
     try {
-        names = (await readdir(dir)).filter(
-            (name) => name.startsWith(FACTS_ARCHIVE_PREFIX) && name.endsWith(".md"),
-        )
-    } catch {
+        names = (await files.readdir(dir))
+            .map((entry) => entry.name)
+            .filter((name) => name.startsWith(FACTS_ARCHIVE_PREFIX) && name.endsWith(".md"))
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return 0
     }
     let removed = 0
     for (const name of names) {
         const path = join(dir, name)
-        const raw = await readFile(path, "utf8")
+        const raw = await files.readFile(path, "utf8")
         const lines = raw.split(/\r?\n/)
         const stale = entriesIn(lines).filter((entry) => {
             const subject = entrySubject(entry.text)
             return subject !== undefined && keys.has(subjectKey(subject))
         })
         if (stale.length === 0) continue
-        await writeFile(path, removeEntries(lines, stale), "utf8")
+        await files.writeFile(path, removeEntries(lines, stale))
         removed += stale.length
     }
     return removed

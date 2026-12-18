@@ -35,11 +35,16 @@ export interface TextSelection {
     readonly focus: TextPoint
     /** True between press and release, which is what tells a finished selection from a live drag. */
     readonly dragging: boolean
+    /**
+     * True when both ends are cells the pointer was on, so both are selected, as a terminal does. A word or a
+     * line is a range instead, its `focus` one past the end. Without this a drag from `D` to `.` copied `Done`.
+     */
+    readonly inclusive?: boolean
 }
 
 /** Begin a selection at a point. Focus starts equal to anchor, so a bare click selects nothing. */
 export function beginSelection(at: TextPoint): TextSelection {
-    return { anchor: at, focus: at, dragging: true }
+    return { anchor: at, focus: at, dragging: true, inclusive: true }
 }
 
 /** Move the focus. A no-op once the drag has finished, so a stray motion report cannot resurrect it. */
@@ -55,7 +60,7 @@ export function endSelection(selection: TextSelection): TextSelection {
 
 /** Extend an existing selection to a point, as shift-click does. */
 export function extendSelection(selection: TextSelection, to: TextPoint): TextSelection {
-    return { ...selection, focus: to, dragging: false }
+    return { ...selection, focus: to, dragging: false, inclusive: true }
 }
 
 function before(left: TextPoint, right: TextPoint): boolean {
@@ -69,7 +74,10 @@ export function textBounds(
     if (selection === undefined) return undefined
     const { anchor, focus } = selection
     if (anchor.row === focus.row && anchor.column === focus.column) return undefined
-    return before(anchor, focus) ? { start: anchor, end: focus } : { start: focus, end: anchor }
+    const [start, end] = before(anchor, focus) ? [anchor, focus] : [focus, anchor]
+    return selection.inclusive === true
+        ? { start, end: { row: end.row, column: end.column + 1 } }
+        : { start, end }
 }
 
 /**

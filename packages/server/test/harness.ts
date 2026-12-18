@@ -19,7 +19,9 @@ import type { ApprovalRegistry } from "../src/approvals.ts"
 import {
     type ChannelAdmin,
     createHandler,
+    type KeySignInOption,
     type PlanSignInOption,
+    type ProvidersOption,
     type Provisioner,
     type SecretAdmin,
     type ServerHandler,
@@ -278,6 +280,8 @@ export async function harness(
         /** An approval registry, wired to both the runtime and the handler as `serve` wires it. */
         approvals?: ApprovalRegistry
         chatgptPlan?: PlanSignInOption
+        openrouterSignIn?: KeySignInOption
+        providers?: ProvidersOption
     } = {},
 ) {
     const dir = workspace(options.manifest)
@@ -301,6 +305,10 @@ export async function harness(
                 : { token: options.token }),
             ...(options.running === undefined ? {} : { running: options.running }),
             ...(options.chatgptPlan === undefined ? {} : { chatgptPlan: options.chatgptPlan }),
+            ...(options.openrouterSignIn === undefined
+                ? {}
+                : { openrouterSignIn: options.openrouterSignIn }),
+            ...(options.providers === undefined ? {} : { providers: options.providers }),
             ...(options.claim === undefined ? {} : { claim: options.claim }),
             ...(options.origin === undefined ? {} : { origin: options.origin }),
             ...(options.resolveAgent === undefined ? {} : { resolveAgent: options.resolveAgent }),

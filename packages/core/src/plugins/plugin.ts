@@ -33,6 +33,7 @@
  */
 
 import type { EventBus } from "../events/bus.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import type { MediaProviderFactory } from "../media/provider.ts"
 import type { ModelTransport } from "../model/transport.ts"
@@ -193,9 +194,11 @@ export interface PluginContext {
     readonly config: unknown
     readonly agentId: string
     readonly paths: PluginPaths
+    /** The agent's files, as on `ToolContext`: for anything under `paths.workspace`. */
+    readonly files?: AgentFiles
     /**
      * The agent's environment as core resolved it: the `.env` beside the manifest under the real
-     * environment, which wins on a collision (`manifestEnv`).
+     * environment, which wins on a collision (`beforeLoad`).
      */
     readonly env: EnvSource
     readonly logger: Logger

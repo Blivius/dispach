@@ -8,12 +8,14 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { join, relative, resolve } from "node:path"
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { join, relative, resolve, sep } from "node:path"
 import { BRAND } from "@dispach/core"
 import { DAEMON_ACTIONS } from "#daemon"
 import { COMMANDS } from "#lib/commands"
 import { helpText } from "#lib/help"
+import { sandboxRoot } from "#lib/sandbox"
 import { SESSION_COMMANDS } from "#lib/session-commands"
 import { spawnCapture } from "#lib/spawn"
 import { SKILLS_ACTIONS } from "#skills"
@@ -104,6 +106,8 @@ describe("the pure modules stay pure", () => {
         "lib/wrap.ts",
         "lib/args.ts",
         "lib/init-flow.ts",
+        // The catalogue's strip and transport mapping: shared by the refresh script, `init`, `auth` and the console's provider routes.
+        "lib/catalogue.ts",
         "lib/templates.ts",
         "lib/theme.ts",
         "lib/select.ts",
@@ -387,6 +391,17 @@ describe("every host that loads plugins names the plugin root", () => {
         const offenders = HOSTS.filter((file) => !/\bpluginRoot\(/.test(file.text)).map(
             (file) => file.path,
         )
+        expect(offenders).toEqual([])
+    })
+
+    test("each runtime host reads the keys `auth` saved, or a wizard-made agent will not load", () => {
+        // `sessions` and `tools` built their runtime without `credentials`, so every agent whose key
+        // the wizard saved failed both with `model_credential_missing` while `run` and `validate` were
+        // fine — the plugin-root shape above, with the field `credentials` (21.36).
+        const offenders = HOSTS.filter(
+            (file) =>
+                file.text.includes("Runtime.create({") && !/\bsavedKeySource\(/.test(file.text),
+        ).map((file) => file.path)
         expect(offenders).toEqual([])
     })
 
@@ -1106,5 +1121,16 @@ describe("a typed error keeps its code and hint across packages", () => {
             (file) => file.path,
         )
         expect(offenders).toEqual([])
+    })
+})
+
+describe("the suite never reaches the real sandbox", () => {
+    // Only some tests set `<PREFIX>HOME`; the rest resolved `~/<stateDir>`, where an in-process `init` found the
+    // developer's running host by its lease and asked it to adopt a test agent. The preload in `bunfig.toml`
+    // points the whole run at a temp directory, and this goes red if that preload stops loading.
+    test("sandboxRoot() is a temp directory, not ~/<stateDir>", () => {
+        const root = sandboxRoot()
+        expect(root).not.toBe(join(homedir(), BRAND.stateDir))
+        expect(realpathSync(root).startsWith(`${realpathSync(tmpdir())}${sep}`)).toBe(true)
     })
 })

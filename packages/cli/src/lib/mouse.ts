@@ -1,13 +1,12 @@
 /**
  * Wheel scrolling on the alternate screen. Pure, so a mouse report is arithmetic rather than a guess.
  *
- * ## Why this needs a guard rather than only a parser
+ * ## Where the reports come from
  *
- * Ink does not know about mouse reports. Measured against a real pty with tracking on: a wheel notch
- * arrived as the literal text `ESC[<64;10;5M`, fell through the keymap to the insert branch, and was typed
- * into the message — twice, because two notches are two reports. So recognising a report is not an
- * optimisation here; every report a terminal can send has to be claimed, wheel and click alike, or the
- * feature's cost is garbage in somebody's message.
+ * Raw stdin, not `useInput`. Ink 7 handed a report to `useInput` as text (a wheel notch was typed into the
+ * message until the keymap claimed it); Ink 8 drops every report before any handler sees it. So the chat
+ * listens to stdin's `data` itself (`components/App.tsx`), the one layer that still sees the bytes, and this
+ * module decodes them (decision 21.33).
  *
  * A chunk can carry several reports. A fast scroll sends one per notch and the runtime coalesces them, so
  * the count matters: honouring one report per chunk makes a flick of the wheel move a single row and reads
@@ -19,10 +18,12 @@
  * stops working while a session is mounted**. Every terminal worth naming lets you hold shift to bypass
  * tracking and select natively, which is why the key list says so rather than leaving it to be discovered.
  *
- * Two encodings are recognised. SGR (`ESC [ < b ; x ; y M`) is what we ask for and what any terminal from
- * the last decade replies with; X10 (`ESC [ M` and three raw bytes) is the fallback a terminal that ignored
- * the SGR request will use, and its bytes are frequently above 127 — so leaving it unclaimed would put
- * unprintable characters into a message on exactly the terminals least able to say why.
+ * SGR (`ESC [ < b ; x ; y M`) is the only encoding recognised: we ask for it (1006) and every maintained
+ * terminal answers in it. ponytail: a terminal that ignores 1006 replies in X10 (`ESC [ M` and three raw
+ * bytes); Ink 8 drops the `ESC [ M` and passes the three bytes to `useInput` as typed text, and no handler
+ * can tell them from typing (a byte-level claim breaks when a coordinate byte is 0x7f, which Ink splits out
+ * as backspace). So such a terminal types three junk characters per mouse event. X10 was claimed here before
+ * and never worked end to end under either Ink version.
  */
 
 /**
@@ -58,22 +59,8 @@ const MOTION = 32
 /** Shift bit, so shift-clicking can extend a selection rather than starting a new one. */
 const SHIFT = 4
 
-/**
- * The escape prefix is **optional**, and that is not laxness.
- *
- * Ink strips one leading `ESC` from the chunk before a handler sees it (`use-input.js:97`), so the first
- * report in a chunk arrives bare and every one after it keeps its escape. Requiring the prefix therefore
- * matched none of them, which is exactly how the first version of this let a wheel notch through: measured
- * against a real pty, the composer read `abc[<64;10;5M[<64;10;5M`.
- *
- * Anchored rather than left floating: a bare report is only recognised at the very start of the chunk,
- * which is the one position Ink's stripping can produce. A message that happens to contain the same text
- * in the middle of a sentence is still a message.
- */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape byte is the thing being matched
-const SGR = /(?:^|\u001B)\[<(\d+);(\d+);(\d+)([Mm])/g
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the escape byte is the thing being matched
-const X10 = /(?:^|\u001B)\[M[\s\S]{3}/g
+const SGR = /\u001B\[<(\d+);(\d+);(\d+)([Mm])/g
 
 /** Which gesture a report describes. */
 export type MouseKind = "wheel" | "press" | "drag" | "release"
@@ -109,12 +96,12 @@ export interface MouseInput {
 /**
  * What a chunk of input means to the mouse, or `undefined` if it holds no mouse report at all.
  *
- * Returning `undefined` rather than a zero is what keeps a keystroke a keystroke: every other branch of
- * the keymap runs only when this says nothing.
+ * Returning `undefined` rather than a zero is what separates a chunk of typing from a click: a click is a
+ * report with no scroll in it, and still a report.
  */
 export function mouseInput(input: string): MouseInput | undefined {
-    // Cheap prefilter. Every report contains one of these two, and almost no keystroke does.
-    if (!input.includes("[<") && !input.includes("[M")) return undefined
+    // Cheap prefilter: every report contains it, and almost no chunk of typing does.
+    if (!input.includes("[<")) return undefined
     let rows = 0
     let seen = false
     let at: MousePoint | undefined
@@ -138,15 +125,6 @@ export function mouseInput(input: string): MouseInput | undefined {
         // button, and only the left one starts a selection.
         kind = match[4] === "m" ? "release" : (button & MOTION) !== 0 ? "drag" : "press"
         shift = (button & SHIFT) !== 0
-    }
-    for (const match of input.matchAll(X10)) {
-        seen = true
-        // X10 offsets every field by 32, so the wheel's 64 and 65 arrive as 96 and 97.
-        // Three fields follow `[M`, and the escape before it is optional — so the button is found
-        // from the end of the match rather than at a fixed offset.
-        const button = (match[0].codePointAt(match[0].length - 3) ?? 32) - 32
-        if (button === WHEEL_UP) rows -= WHEEL_ROWS
-        else if (button === WHEEL_DOWN) rows += WHEEL_ROWS
     }
     if (!seen) return undefined
     return {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { EFFORTS, ModelsPanel } from "../src/models.tsx"
+import { EFFORTS, fieldsOf, ModelsPanel, savedRole } from "../src/models.tsx"
 import { faviconHref, Wordmark } from "../src/wordmark.tsx"
 
 const noop = () => undefined
@@ -141,5 +141,56 @@ describe("capabilities", () => {
 
     test("a field the manifest overrides says so and offers the reset", () => {
         expect(render({ contextWindow: 32_768 })).toContain("overridden · reset")
+    })
+})
+
+describe("saving a role from the form", () => {
+    /**
+     * The form draws two transports, and it coerced every other one to chat-completions: saving a
+     * signed-in role (`api: openai-responses`, `options.auth: openai`) unedited erased both, so the agent
+     * silently moved from the plan to an API key it did not have.
+     */
+    const roundTrip = (role: Record<string, unknown>) =>
+        JSON.parse(savedRole(role, fieldsOf(role))) as Record<string, unknown>
+
+    test("an unedited role is written back as it was", () => {
+        const plan = {
+            id: "gpt-5.5",
+            api: "openai-responses",
+            options: { auth: "openai" },
+            reasoningEffort: "low",
+        }
+        expect(roundTrip(plan)).toEqual(plan)
+        const anthropic = {
+            id: "claude-haiku-4-5",
+            api: "anthropic-messages",
+            baseUrl: "https://api.anthropic.com/v1",
+            credential: "anthropic",
+        }
+        expect(roundTrip(anthropic)).toEqual(anthropic)
+        const bedrock = {
+            id: "amazon.nova-lite-v1:0",
+            api: "bedrock-converse",
+            options: { region: "eu-west-1", profile: "dev" },
+        }
+        expect(roundTrip(bedrock)).toEqual(bedrock)
+    })
+
+    test("a new transport takes nothing of the old one's with it", () => {
+        const plan = { id: "gpt-5.5", api: "openai-responses", options: { auth: "openai" } }
+        const moved = JSON.parse(
+            savedRole(plan, {
+                ...fieldsOf(plan),
+                id: "deepseek-v4-flash",
+                api: "chat-completions",
+                baseUrl: "https://api.deepseek.com",
+                apiKeyEnv: "DEEPSEEK_API_KEY",
+            }),
+        ) as Record<string, unknown>
+        expect(moved).toEqual({
+            id: "deepseek-v4-flash",
+            baseUrl: "https://api.deepseek.com",
+            apiKeyEnv: "DEEPSEEK_API_KEY",
+        })
     })
 })

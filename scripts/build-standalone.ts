@@ -15,8 +15,14 @@
  *
  * Node is checked against nodejs.org's `SHASUMS256.txt` before it is unpacked.
  *
+ * sandhold is the exception, and it is native: each archive gets **its own target's** platform package
+ * from `--sandhold <dir>` (`<dir>/<os>-<arch>/bin/sandhold`, as the release builds them into
+ * `crates/sandhold/npm`), and whichever one npm installed for the builder is removed first. Each
+ * binary is also written out alone as `sandhold-<os>-<arch>.tar.gz`, for anyone who wants it without
+ * npm. Without `--sandhold` the archives carry no sandbox, and the run says so.
+ *
  *     bun scripts/build-standalone.ts                        # packs the tree, builds all four
- *     bun scripts/build-standalone.ts --tarball dispach.tgz  # the bytes the registry serves (CI)
+ *     bun scripts/build-standalone.ts --tarball dispach.tgz --sandhold crates/sandhold/npm   # CI
  *     bun scripts/build-standalone.ts --targets darwin-arm64 --out /tmp/standalone
  *
  * Writes `<slug>-<os>-<arch>.tar.gz` and `SHA256SUMS` into `--out` (default `dist-standalone/`).
@@ -27,6 +33,7 @@
 import { createHash } from "node:crypto"
 import {
     chmodSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -133,6 +140,13 @@ try {
     )
     rmSync(join(lib, "package.json"), { force: true })
     const installed = join(lib, "node_modules")
+    // The builder's own sandhold, if the registry had it: right for one target, so none keep it.
+    for (const entry of readdirSync(installed)) {
+        if (entry.startsWith("sandhold-")) rmSync(join(installed, entry), { recursive: true })
+    }
+    const sandhold = flag("sandhold")
+    if (sandhold === undefined)
+        process.stdout.write("no --sandhold: the archives carry no sandbox\n")
     const version = (
         JSON.parse(readFileSync(join(installed, SLUG, "package.json"), "utf8")) as {
             version: string
@@ -187,6 +201,20 @@ try {
         renameSync(join(nodeDir, "LICENSE"), join(stage, "node", "LICENSE"))
         rmSync(nodeDir, { recursive: true })
         run("cp", ["-R", lib, join(stage, "lib")], work)
+        if (sandhold !== undefined) {
+            const wrapper = resolve(sandhold, target)
+            const binary = join(wrapper, "bin", "sandhold")
+            if (!existsSync(binary)) throw new Error(`--sandhold: no binary at ${binary}`)
+            chmodSync(binary, 0o755)
+            run(
+                "cp",
+                ["-R", wrapper, join(stage, "lib", "node_modules", `sandhold-${target}`)],
+                work,
+            )
+            const alone = `sandhold-${target}.tar.gz`
+            run("tar", ["-czf", join(out, alone), "-C", join(wrapper, "bin"), "sandhold"], work)
+            written.push(alone)
+        }
         writeFileSync(join(stage, "bin", SLUG), LAUNCHER)
         chmodSync(join(stage, "bin", SLUG), 0o755)
         writeFileSync(join(stage, "VERSION"), `${version}\n`)
@@ -198,6 +226,20 @@ try {
             if (!said.includes(version))
                 throw new Error(`${name}: --version printed "${said}", expected ${version}`)
             process.stdout.write(`  ${name}: ran it, ${said}\n`)
+            if (sandhold !== undefined) {
+                const bin = join(
+                    stage,
+                    "lib",
+                    "node_modules",
+                    `sandhold-${target}`,
+                    "bin",
+                    "sandhold",
+                )
+                const box = run(bin, ["--version"], work).trim()
+                if (box !== `sandhold ${version}`)
+                    throw new Error(`${name}: sandhold says "${box}", expected ${version}`)
+                process.stdout.write(`  ${name}: ${box}\n`)
+            }
         }
 
         const archive = `${name}.tar.gz`

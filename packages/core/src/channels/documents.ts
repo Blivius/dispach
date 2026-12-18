@@ -8,8 +8,9 @@
  * file is still saved and the input says its text was not read.
  */
 
-import { mkdir, realpath, writeFile } from "node:fs/promises"
+import { realpath } from "node:fs/promises"
 import { extname, join, sep } from "node:path"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 
 /** Telegram's own download limit for a bot, and so the cap for every channel. */
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -83,10 +84,12 @@ export async function saveInbound(
     receivedAt: string,
     name: string,
     bytes: Uint8Array,
+    /** `Agent.files`. Absent is `node:fs`. */
+    files: AgentFiles = plainFiles,
 ): Promise<string> {
     const day = /^\d{4}-\d{2}-\d{2}/.exec(receivedAt)?.[0] ?? new Date().toISOString().slice(0, 10)
     const dir = join(workspaceDir, INBOX_DIR, day)
-    await mkdir(dir, { recursive: true })
+    files.mkdirSync(dir)
     // A folder on the way that is a link out of the workspace would put the file somewhere else.
     const [root, real] = await Promise.all([realpath(workspaceDir), realpath(dir)])
     if (real !== root && !real.startsWith(`${root}${sep}`)) {
@@ -97,7 +100,7 @@ export async function saveInbound(
     for (let n = 1; n <= 1000; n += 1) {
         const candidate = n === 1 ? name : `${stem} (${n})${ext}`
         try {
-            await writeFile(join(real, candidate), bytes, { flag: "wx" })
+            await files.writeFile(join(dir, candidate), bytes, { flag: "wx" })
             return `${INBOX_DIR}/${day}/${candidate}`
         } catch (cause) {
             if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause

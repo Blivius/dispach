@@ -6,13 +6,24 @@
 
 import { describe, expect, test } from "bun:test"
 import { generateKeyPairSync, sign } from "node:crypto"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+    agentFiles,
     BRAND,
     type ChannelHost,
     type ChatChunk,
+    commandReach,
+    type ErrorDetail,
+    isLinkRefusal,
     type ModelTransport,
     type RawInbound,
     Runtime,
@@ -25,6 +36,7 @@ import {
     plainText,
     type TeamsActivity,
     TeamsTransport,
+    teamsChannel,
     toInbound,
 } from "../src/index.ts"
 
@@ -460,5 +472,86 @@ describe("plain text", () => {
         expect(
             plainText({ type: "message", text: "<p>hi <b>there</b></p>" } as TeamsActivity),
         ).toBe("hi there")
+    })
+})
+
+describe("where replies go, when a command swapped the file for another agent's", () => {
+    const SECRET = { theirs: "https://theirs.example/" }
+
+    /** Another agent whose services file holds `SECRET`, written where the transport keeps it. */
+    async function withServices() {
+        const { deliver, bearer, dir: other, host, transport } = setup()
+        await transport.start(host)
+        await deliver(PERSONAL, bearer())
+        const state = readdirSync(other)[0] ?? ""
+        const name = readdirSync(join(other, state))[0] ?? ""
+        writeFileSync(join(other, state, name), JSON.stringify(SECRET))
+        return { other, state, name }
+    }
+
+    test("it is not read at start", async () => {
+        const { other, state, name } = await withServices()
+        const own = mkdtempSync(join(tmpdir(), "teams-own-"))
+        mkdirSync(join(own, state))
+        symlinkSync(join(other, state, name), join(own, state, name))
+        const auth = new BotFrameworkAuth({ appId: APP, password: "pw" })
+        const files = agentFiles(commandReach({ confine: "agent" }, own))
+        let code: unknown
+        try {
+            new TeamsTransport({ id: "teams", dir: own, auth, files })
+        } catch (error) {
+            code = isLinkRefusal(error)
+        }
+        expect(code).toBe(true)
+        // The factory hands it the agent's files. Without them the link is followed, as it always was.
+        const build = (confined: boolean) =>
+            teamsChannel({
+                id: "teams",
+                agentId: "a",
+                dir: own,
+                env: { TEAMS_APP_PASSWORD: "pw" },
+                config: { appId: APP },
+                ...(confined ? { files } : {}),
+            })
+        expect(() => build(true)).toThrow("link")
+        expect(build(false)).toBeInstanceOf(TeamsTransport)
+    })
+
+    test("it is not written while running: reported, and the message still answered", async () => {
+        const { other, state, name } = await withServices()
+        const own = mkdtempSync(join(tmpdir(), "teams-own-"))
+        const key = keyPair("k1")
+        const ms = microsoft([key.jwk])
+        const transport = new TeamsTransport({
+            id: "teams",
+            dir: own,
+            auth: new BotFrameworkAuth({
+                appId: APP,
+                password: "pw",
+                tenantId: TENANT,
+                fetch: ms.fetch,
+            }),
+            fetch: ms.fetch,
+            files: agentFiles(commandReach({ confine: "agent" }, own)),
+        })
+        const received: RawInbound[] = []
+        const errors: ErrorDetail[] = []
+        await transport.start({
+            receive: (message: RawInbound) => received.push(message),
+            status: () => {},
+            error: (detail: ErrorDetail) => errors.push(detail),
+        } as unknown as ChannelHost)
+        symlinkSync(join(other, state), join(own, state))
+        const authorization = `Bearer ${jwt(key.privateKey, "k1", {
+            iss: ISSUER,
+            aud: APP,
+            exp: Math.floor(Date.now() / 1000) + 600,
+            nbf: Math.floor(Date.now() / 1000) - 10,
+            serviceUrl: SERVICE,
+        })}`
+        await transport.webhook({ body: PERSONAL, headers: { authorization } })
+        expect(received).toHaveLength(1)
+        expect(errors.map((error) => error.code)).toEqual(["link_leads_outside"])
+        expect(JSON.parse(readFileSync(join(other, state, name), "utf8"))).toEqual(SECRET)
     })
 })

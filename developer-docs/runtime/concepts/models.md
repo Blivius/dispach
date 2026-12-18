@@ -67,6 +67,23 @@ Capabilities never choose the tool dialect. They drive reasoning replay, cache-b
 - `family <pattern>`: a net under a narrower row matched, so the registry knows the vendor and not this exact model.
 - `fallback`: nothing matched. The 8,192 is a floor, not a measurement.
 
+### A local server's loaded size
+
+A local server loads a model with a context of its own choosing, often far below what the model was trained for, and that is the window that binds. `init` reads the loaded size (Ollama's `/api/ps`, llama.cpp's `/props`, LM Studio's `/api/v0/models`, vLLM's `/models`) and writes it to `context.window`. It never writes the model's maximum. A custom endpoint is read the same way.
+
+Ollama reports a size only while the model is loaded. The wizard's check of the model you pick loads it, and so does the console's. With flags nothing is checked, so load it first (`ollama run <model>`) and pass `--measure-window`, or no size is written and there is no warning.
+
+`init` warns when the loaded size is under 16,384 tokens, because a new agent's instructions alone take about 4,300. Ollama defaults to 4,096 on a machine with under 24 GiB of VRAM and cuts a longer prompt with no error: a 6,037-token prompt was read as 2,050 tokens and answered wrongly. llama.cpp and vLLM refuse it with an error; what LM Studio does depends on its context overflow setting. Load the model with more:
+
+| Server | Setting |
+| --- | --- |
+| Ollama | `OLLAMA_CONTEXT_LENGTH=32768` for the server, then restart it, or the context length in the app's settings |
+| llama.cpp | `llama-server -c 32768`, multiplied by `--parallel` if you set it: the slots share `-c`, and one conversation gets one slot |
+| LM Studio | `lms load --context-length 32768`, or the context length when loading in the app |
+| vLLM | `--max-model-len 32768` |
+
+The written number does not follow the server. After changing the size, set `context.window` to the new one, and raise `context.reserveOutput` with it, up to 8,192. Left at 4,096, the tool definitions take most of it and the agent drops the earlier conversation on every turn, with a `prompt_over_window` warning each time; left above the loaded size, Ollama cuts the prompt again and nothing reports it.
+
 ### Floors, ceilings and `model probe`
 
 A request that succeeds at 100,000 tokens proves the window is at least that: a floor. A request refused with an error naming a number proves the window is that number: a ceiling. The two are different claims, and a registry that records floors as facts stays wrong. One shipped row sat at 393,216 tokens, a recorded floor, until a probe saw a larger prompt refused naming 1,048,576, the real window; the agent had been budgeting against 37.5% of it.
@@ -81,7 +98,7 @@ The derivation reads the parameter count from the id (a mixture such as `8x7b` r
 
 ## Output limits and reasoning
 
-Two settings sound alike and answer different questions. `context.reserveOutput` (default <!-- fact:default:context.reserveOutput -->4096<!-- /fact -->) is how much of the window the prompt must leave free; it budgets the prompt. `model.<role>.maxTokens` is the cap on what the endpoint may generate. `max_tokens` is absent from the request unless `maxTokens` is set, and when set it is bounded by `maxOutput` and by the window. Unset, the endpoint applies its own default.
+Two settings sound alike and answer different questions. `context.reserveOutput` (default <!-- fact:default:context.reserveOutput -->4096<!-- /fact -->) is how much of the window the prompt must leave free; it budgets the prompt. `init` writes 8192, or a quarter of the window when that is smaller. `model.<role>.maxTokens` is the cap on what the endpoint may generate. `max_tokens` is absent from the request unless `maxTokens` is set, and when set it is bounded by `maxOutput` and by the window. Unset, the endpoint applies its own default.
 
 They were once wired together, and that is the failure to avoid. A reasoning model bills its thinking to the output budget, and it thinks harder the more it is constrained: on qwen3.5:9b, reasoning grew from 151 tokens unconstrained to 1,778 under six rules, at which point it consumed a 2,000-token ceiling and returned empty content. A budgeting figure used as an output cap becomes a hard truncation that lands on the thinking.
 

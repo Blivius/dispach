@@ -48,8 +48,12 @@
         "prepack": "cp ../../README.md ./README.md"
     },
     "optionalDependencies": {
-        "ink": "7.1.1",
-        "react": "19.2.8"
+        "ink": "8.0.0",
+        "react": "19.3.1",
+        "sandhold-darwin-arm64": "0.4.3",
+        "sandhold-darwin-x64": "0.4.3",
+        "sandhold-linux-arm64": "0.4.3",
+        "sandhold-linux-x64": "0.4.3"
     },
     "publishConfig": {
         "access": "public"
@@ -71,7 +75,7 @@
         "@dispach/tools-system": "workspace:*",
         "@dispach/tools-web": "workspace:*",
         "@dispach/trace-otlp": "workspace:*",
-        "@types/react": "19.2.18",
+        "@types/react": "19.3.3",
         "dts-bundle-generator": "9.5.1",
         "ink-testing-library": "4.0.0",
         "react-devtools-core": "6.1.5",

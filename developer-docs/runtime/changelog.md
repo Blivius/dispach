@@ -4,7 +4,85 @@
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- `auth` saves API keys once per machine: `auth add <provider>` (a hidden prompt, checked against the provider), `auth list`, `auth remove`. A model role uses one with `credential: <provider>[@label]` instead of `apiKeyEnv`.
+- `auth openrouter login` creates an OpenRouter key on your account through its sign-in, with a paste mode for SSH and containers.
+- `auth bedrock` checks the AWS chain or a profile in a region; `auth bedrock --api-key` saves a Bedrock API key, which `bedrock-converse` then uses instead of the chain.
+- `auth openai status` lists the models your ChatGPT plan can use.
+- `GET /v1/providers`, `POST /v1/providers/:id/models` and `/v1/auth/openrouter*` for onboarding from the console. The client gains `providers()`, `providerModels()` and `openrouter*()`.
+- `init` asks for the provider from the full models.dev list (type to filter), how to reach it (sign in, a saved key, a new key, the AWS chain or a profile), then lists the models it serves and checks the one you pick with a short turn. A fallback model, on the same provider or another, is written as `model.main.fallbacks`. Flags: `--provider`, `--auth`, `--profile`, `--credential`, `--fallback-provider`, `--fallback-model`, `--fallback-base-url`, `--fallback-region`.
+- `run` asks before a risky call. A card replaces the composer: Yes, Yes and don't ask again for the command's prefix (saved to `tools.policy.allow` and granted for the rest of the session), No, or No and tell it why (Tab), whose reason reaches the model. Esc is No. It rings the bell and sets the window title, queues several questions, and works embedded and attached; the console can answer a question the terminal is showing. `run --plain` at a terminal asks `[y/N]` on stderr.
+- New agents from `init` get a shell and files and ask before anything risky: `mode: ask` with reads, workspace edits and read-only commands (`ls`, `cat`, `grep`, …) allowed, and `untrusted.onMutate: confirm`. `--approvals allow` runs everything above the floor.
+- `channels pair <agent> telegram` (or `whatsapp`) adds the channel to an agent that has none, asking who may message it and the token (or the number), then pairs it.
+- `POST /v1/agents/:id/approvals/:approvalId` takes an optional `note`, and `POST …/messages` an optional `unattended`. The client's `approve()` takes the note and `send()` the flag.
+- The console's new-agent form follows the provider you pick: its endpoint, key and model defaults come from the same walk `init` uses, the model field lists what the provider serves, and both models are checked with a short turn before the agent is written. A fallback can be added there too. New routes: `POST /v1/provision/steps`, `/v1/provision/models`, `/v1/provision/verify`; the client gains `provisionSteps()`, `provisionModels()` and `provisionVerify()`.
+- `tools.providers.system.confine` runs commands under sandhold where it is installed, on macOS as well as Linux. New under `confine`: `network` (`none`, or `allow`/`deny` lists of domains) and `limits` (`memoryMb`, `processes`, `cpuSeconds`, `wallSeconds`, `fileSizeMb`). `DISPACH_SANDHOLD` names the binary. sandhold needs Linux 6.2: on an older kernel it refuses, and the message says how to choose the Python launcher instead (`DISPACH_SANDHOLD=""`), which there cannot stop a command emptying files outside the agent's places.
+- sandhold ships with every install: `npm i -g dispach` installs the build for its platform (`sandhold-darwin-arm64`, `-darwin-x64`, `-linux-x64`, `-linux-arm64`), and the standalone archives, the brew formula and the image carry it. Linux builds are static and run on glibc and Alpine alike. The binaries are also attached to the GitHub Release, and the crate is on crates.io (`cargo install sandhold`).
+- An approval says which directory the command runs in when that is not the agent's workspace: on the card, in `run --plain`, in the console, and as `workdir` on `approval.requested` and `GET /v1/agents/:id/approvals`. Tools supply it through `Tool.workdirOf`.
+- Pending approvals carry `turnId`, and `parentTurnId` and `parentSessionKey` when a subagent is asking.
+- The console's "waiting on you" is a button that opens the conversation that is asking.
+- `POST /v1/agents` returns `secretsFromEnv`: the keys left empty that the server's environment already sets, by name.
+- `tools.policy.onNoApprover: wait` keeps the approver on channel, schedule and stand-in turns: an `ask` there waits for an answer from the console or the API, as it did in 0.4.3, instead of being refused at once.
+- `init` and the console warn when a local model server (Ollama, llama.cpp, LM Studio, vLLM) loaded the model with under 16,384 tokens of context, and say how to raise it. `POST /v1/agents` returns it in `warnings`.
+
+### Changed
+
+- New agents from `init` ask before `git status`: git runs programs a repository's config names, and the agent's file tools can write that config.
+- "Yes, don't ask again" no longer offers a rule for a whole tool such as `exec(git:*)` when an option comes before the subcommand (`git -C repo status`); it offers no rule there. A bare `make` saves `exec(make)`, which allows only `make`.
+- `exec(man:*)` and `exec(less:*)` no longer cover `man -P`/`--pager`, `-H`/`--html`, `-C`/`--config-file`, `less -o`/`-O`/`--log-file`, or `less -k`/`--lesskey-src`/`--lesskey-content`, including when less finds them later in one argument (`-j5kkeys`); those calls ask, and so does a quoted or escaped less option.
+- **May stop an existing agent from loading:** a `tools.policy` rule that cannot be read, such as `exec(command:rm *)` or `exec()`, is refused at load. It used to be skipped in silence, so a deny written that way denied nothing. Write `exec(rm *)`.
+- **May stop an existing agent from loading:** a `deny` rule that no call can match is refused too. A command is checked part by part, so `exec(curl * | sh)` denied nothing. The error names the rule to write instead.
+- Command output too long to show is kept in `~/.dispach/output/` (under `DISPACH_HOME` when set), instead of the temp directory, or the agent's `.tmp/spill` under `confine`. With `confine`, keep that folder out of `writeRoots`: under sandhold in a default Docker container, every command is then refused.
+- The file tools follow links before they check a path. If an agent wrote to an outside folder through a link in its workspace, add that folder to `tools.providers.system.writeRoots`.
+- **May stop an existing agent from loading:** with `confine`, a link inside a place the agent's commands can write is followed only to another such place, by the runtime as well as the tools. A link a person made there to an outside folder needs that folder in `tools.providers.system.writeRoots`; a `.env` or `agent.yaml` linking out, or a write root reached through such a link, refuses the load (`link_leads_outside`).
+- A command rule for `env` or `xargs` covers the program it starts only when the rule names it: `exec(xargs grep:*)`, not `exec(xargs:*)`.
+- Turns from a channel, a schedule (timed or run by hand) or a stand-in no longer wait for an approval: nobody there could answer, so an `ask` is settled by `tools.policy.onNoApprover` at once instead of holding the turn until it times out. Subagents and handoffs inherit their parent's. `onNoApprover: wait` keeps the old behaviour.
+- A command rule such as `exec(git push:*)` no longer covers a command that redirects output (`>`, except to `/dev/null`) or substitutes one (`$(…)`, backticks); it asks. A bare `exec` rule still covers everything.
+- A command rule also no longer covers a command carrying an option that runs a program or writes a file (`rg --pre`, `git diff --output`, `find -exec`, `-delete`); it asks.
+- A compound command is allowed when each part is covered by some allow rule, not only when one rule covers them all: `exec(cd:*)` and `exec(npm test:*)` together allow `cd app && npm test`.
+- `init` names the key after the provider (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) instead of `MODEL_API_KEY`, and saves a key typed in the wizard on this machine (`credential:` in the manifest) instead of in the agent's `.env`. `--api-key-env` still chooses the name; `--preset` still works.
+- `POST /v1/agents` accepts any provider in the catalogue, not only the ten presets, and `GET /v1/provision` offers them all.
+- `init` asks only for you, the agent and its models. What it may touch, the web, other apps, Telegram, WhatsApp, skills, running in the background and where it lives take defaults (a shell that asks first, no web, the starter skill, the service, the sandbox) and keep their flags. The console's new-agent form asks the same; `POST /v1/agents` without `system` or `web` still gives none, and `GET /v1/provision` lists fewer steps.
+- `init`'s default DeepSeek model is `deepseek-flash`; `deepseek-v4-flash` still works.
+- The terminal UI runs on Ink 8 and React 19.3. It asks the kitty keyboard protocol for unambiguous keys only, no longer for key releases; cmd+← still moves to the start of the line.
+- Sign in with ChatGPT is `auth openai`, `options.auth: openai`, `/v1/auth/openai*` and the client's `openai*()` methods. Every `chatgpt` name still works, and an existing `credentials/chatgpt.json` stays where it is.
+
+### Fixed
+
+- Security: with `confine`, a command could make the runtime write the next command's output into another agent's directory. Output is kept where no confined command can write.
+- Security: with `confine`, a command could replace one of its agent's files with a link and have the runtime read, send or change another agent's file through it. Every file the runtime opens in an agent's directory now goes through one check that the open cannot outrun.
+- Security: on Linux, one confined agent could swap another's write root for a link before that agent's sandbox started. Places now reach the sandbox as open handles.
+- The never-allowed list (`rm -rf /` or `~`, `mkfs`, `dd` to a disk) now catches them quoted, behind `sudo` or `sh -c`, after `&&`, piped into `sh` or run by `find -exec`. `dd` to `/dev/null` and similar is no longer refused.
+- Security: on Linux, sandhold could grant a write root wherever a link put above it led. It now checks the place it opens, and a place that moved stops the command with exit 125 and a `sandhold:` line.
+- sandhold refuses a write or read root that Landlock cannot reach, such as a folder bind-mounted from the host on Docker Desktop, with exit 125 and a line naming it. Every command touching it used to fail with a bare `Permission denied`; a command that never touches it is now refused too. Use a named Docker volume for that folder (#89).
+- Security: `deny` rules could be passed with `sudo`, `env`, `nice`, `timeout -s`, `VAR=1`, `/bin/rm`, `sh -c`, quotes, and other spellings of a path. Deny rules now see through them; allow rules are unchanged.
+- A pipe at `agent.yaml` or `.env` no longer hangs the runtime.
+- With `confine` and no sandhold, Python 3.14 printed a `DeprecationWarning` from the launcher into every command's output.
+- Security: `file_write` and `file_edit` followed a symlink out of the write roots and onto protected files (`.env`, `agent.yaml`, `SOUL.md`), and `grep` searched a credential folder through a link. Protected and secret names now match as a Mac's disk does: in any case (`ſ` and ligatures too) and either Unicode form, in every folder of the path, not only the last name.
+- Security: a command rule meant for reading also covered options that write a file or start a program when they were short or quoted: `sort -o`, `tree -o`, `git grep -O`, `sed -i`, `curl -o`. They ask.
+- "Yes, don't ask again" on a skill's script had no effect. Rules can name `skill.<skill>.<script>`.
+- In terminals that speak the kitty keyboard protocol (kitty, Ghostty, WezTerm), every key acted twice outside the chat's message box: one arrow moved two rows in `init`, the pickers and the settings editor, and each letter typed twice. A mouse click on a pane above the message box was typed in as text. Both are gone, and so is a stale key record that could turn a later arrow in the message box into nothing.
+- Dragging over text in `run` copies the characters under the pointer at both ends. A drag from the first letter to the full stop left the full stop out.
+- `status`, with a service installed and a separate `serve` running, named only the service's process. It names both.
+- "Yes, don't ask again" on a command like `if …; then …; fi` saved rules for `if`, `then` and `fi`, which then allowed any command written after `then`, past deny rules. Shell keywords are no longer part of what a rule matches, so a rule like that covers nothing.
+- After a web page or command output reached a turn, `config_set` still ran on its allow rule. It now asks, or is refused where nobody can answer.
+- `file_read` and the `grep` tool no longer read keys saved under `credentials/`.
+- `sessions` and `tools` failed with `model_credential_missing` on an agent whose key `auth` saved.
+- In a container started with an exported API token, `init` of an agent whose key was not set yet could not hand it to the server.
+- The console's new-agent form sent OpenAI's endpoint and `gpt-5-6-sol` whatever provider was picked, so a DeepSeek agent was written pointing at OpenAI.
+- Saving a model in the console's Models panel erased `api: openai-responses`, `anthropic-messages`, `options.auth` and `credential`: a signed-in ChatGPT role moved to an API key it did not have.
+- `init` wrote agents that could not load when the model was unknown or its window small, which was every llama.cpp model and some on Ollama. The reply reserve now fits the window, and the window a llama.cpp, LM Studio or Ollama server loaded is written.
+- `init` asks for a local fallback's address instead of assuming `localhost`, and for a key when a local server refuses to list its models.
+- `init` uses whichever of a provider's key variables is set (`GEMINI_API_KEY` as well as `GOOGLE_API_KEY`), takes Bedrock's region from `AWS_REGION`, and no longer lists Bedrock's embedding models.
+- After you refused a call, the agent was told a standing rule had blocked it, and sometimes did the same thing with another tool. It is told that you said no.
+- The agent asked again for a call you had just refused, because "I'll hold off" read as a promise to act. Nothing pushes it now, and a model that says nothing after a refusal ends the turn as an error (`no_reply_after_refusal`).
+- A window set in `context.window` is no longer called "a conservative floor, not a measured limit".
+- Empty placeholders in an agent's `.env` were reported as overridden by the environment.
+- The console shows a running turn live however its conversation is opened, so a question queued from another client can be answered there.
+- In the console, a message could be lost or land in another conversation: the first one after "+ new conversation" on an agent with no owner, one sent while another client's turn was waiting, and one that failed after you moved on. Sending again after a lost response no longer runs it twice.
+- `file_write` can write an empty file and `file_edit` can delete text. Both were refused as "required but was not given".
+- `file_edit` put back `$$` and `$&` changed. With the `nlt` dialect, a tool call the endpoint sends as structured data keeps its arguments exactly.
 
 ## 0.4.3 — 2026-12-09
 

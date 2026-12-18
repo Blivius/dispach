@@ -1,0 +1,18 @@
+{
+    "date": "2026-12-15",
+    "opentui": "0.9.17",
+    "node": "26.13.0",
+    "functional": { "checks": 14, "passed": [14, 14], "model": "deepseek-flash" },
+    "linuxArm64": {
+        "ink": { "firstFrameMs": [256, 258, 259], "rssKb": [146580, 149504, 149508] },
+        "opentui": { "firstFrameMs": [209, 208, 209], "rssKb": [122376, 122424, 122400] },
+        "note": "medians of 7 runs, three separate runs; ink with run --ephemeral in the last two"
+    },
+    "macosArm64": {
+        "ink": { "firstFrameMs": [361, 257, 265, 269, 260], "rssKb": [161520, 161280, 157216, 158128, 160608] },
+        "opentui": { "firstFrameMs": [776, 177, 168, 163, 175], "rssKb": [136448, 137536, 136464, 135024, 135568] }
+    },
+    "spikeMarksMs": { "runtime": 94, "imported": 137, "renderer": 143, "frame": 155 },
+    "importMs": { "ink": [83, 94], "opentui": [47, 52] },
+    "installKb": { "inkReact": 24196, "opentuiReactDefault": 74712, "opentuiReactOmitPeer": 29560 }
+}

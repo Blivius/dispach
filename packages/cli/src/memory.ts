@@ -34,6 +34,7 @@ import {
 } from "#lib/providers"
 import { keyValue } from "#lib/render"
 import { pluginRoot, storePath } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
 import type { MemoryOptions } from "#lib/schema"
 
 /** Enough of a passage to recognize it, on one line. */
@@ -46,6 +47,8 @@ export async function memoryCommand(options: MemoryOptions): Promise<number> {
         store: options.store ?? storePath(),
         toolProviders: TOOL_PROVIDERS,
         modelTransports: MODEL_TRANSPORTS,
+        // Keys saved with `auth add`, for a role that names one (decision 21.5).
+        credentials: savedKeySource(),
         mediaProviders: MEDIA_PROVIDERS,
         builtInPlugins: BUILT_IN_PLUGINS,
         pluginRoot: pluginRoot(),

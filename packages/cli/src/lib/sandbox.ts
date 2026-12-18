@@ -15,12 +15,21 @@
  * real home directory when that is set.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    statSync,
+    writeFileSync,
+} from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
-import { BRAND, HarnessError, nearest, readManifestHeader } from "@dispach/core"
+import { BRAND, HarnessError, nearest, plainFiles } from "@dispach/core"
 import { readDotEnv } from "#lib/ambient"
 import { readEnv } from "#lib/env"
+import { headerOf } from "#lib/manifest-header"
 
 export function sandboxRoot(
     env: Readonly<Record<string, string | undefined>> = process.env,
@@ -261,7 +270,10 @@ export function listAgents(
         }
 
         try {
-            const header = readManifestHeader(manifestPath)
+            // Only a link has to be followed by the agent's own rule, and a listing reads every agent.
+            const header = lstatSync(manifestPath).isSymbolicLink()
+                ? headerOf(manifestPath)
+                : headerOf(manifestPath, plainFiles)
             agents.push({
                 ref,
                 dir: agentDir,

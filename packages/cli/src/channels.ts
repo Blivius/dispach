@@ -26,13 +26,16 @@ import { dirname } from "node:path"
 import { BRAND, HarnessError } from "@dispach/core"
 import { announce } from "#lib/bootstrap"
 import {
+    type AddableChannel,
+    addableChannel,
+    addChannel,
     type ChannelEntry,
     channelsOf,
     setChannelCredential,
     setChannelEnabled,
     unpairChannel,
 } from "#lib/channel-actions"
-import { askSecret } from "#lib/confirm"
+import { askLine, askSecret } from "#lib/confirm"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
 import {
     adoptOnHost,
@@ -41,6 +44,7 @@ import {
     reloadOnHost,
     waitForPairing,
 } from "#lib/host-actions"
+import { telegramHandle, whatsappNumber } from "#lib/init-flow"
 import { pairWhatsApp } from "#lib/init-whatsapp"
 import { agentIdFor } from "#lib/lifecycle"
 import { keyValue, type Row } from "#lib/render"
@@ -79,7 +83,7 @@ async function list(options: ChannelsOptions): Promise<number> {
     }
     if (channels.length === 0) {
         process.stdout.write(
-            `No channels. This agent is reached through the CLI and the HTTP API only.\nAdd one with \`${BRAND.slug} config set <agent> channels\`, or answer the channel questions in \`${BRAND.slug} init\`.\n`,
+            `No channels. This agent is reached through the CLI and the HTTP API only.\nAdd one with \`${BRAND.slug} channels pair <agent> telegram\` (or \`whatsapp\`).\n`,
         )
         return EXIT_OK
     }
@@ -177,7 +181,13 @@ function pairingNote(channel: ChannelEntry): string {
  * shown and the command waits for the phone. If nothing is running, this pairs on its own — the
  * same interlude `init` uses — and the result is on disk for the next `serve`.
  */
-async function pair(options: ChannelsOptions): Promise<number> {
+async function pair(given: ChannelsOptions): Promise<number> {
+    const adding = toAdd(given)
+    if (adding !== undefined) return await addAndPair(given, adding)
+    // A type name reaches the channel of that type, so the line `init` prints still works on the second run,
+    // after "run this again". Rewritten once here, because `credential` and `flip` read the id again.
+    const byType = declaredByType(given)
+    const options = byType === undefined ? given : { ...given, channelId: byType }
     const channelId = channelIdOf(options)
     const channel = channelsOf(options.manifestPath).find((entry) => entry.id === channelId)
     if (channel === undefined)
@@ -270,9 +280,101 @@ async function pair(options: ChannelsOptions): Promise<number> {
     return EXIT_OK
 }
 
+/**
+ * Which channel type to add, when `pair` names one the agent does not have (decision 21.35).
+ *
+ * `init` no longer asks about channels, so `channels pair <agent> telegram` is the way in, and the agent usually
+ * has no channel at all. A type name (`telegram`, `whatsapp`) or the id `init` would give it (`tg`, `wa`) that
+ * matches a declared channel is that channel, so the command means the same thing before and after the first run.
+ */
+function toAdd(options: ChannelsOptions): AddableChannel | undefined {
+    const given = options.channelId
+    const type = given === undefined ? undefined : addableChannel(given)
+    if (type === undefined) return undefined
+    const declared = channelsOf(options.manifestPath)
+    if (declared.some((entry) => entry.id === given || entry.type === type)) return undefined
+    return type
+}
+
+/** The id of the one declared channel a type name (`telegram`, `whatsapp`) means, when no channel has that id. */
+function declaredByType(options: ChannelsOptions): string | undefined {
+    const given = options.channelId
+    const type = given === undefined ? undefined : addableChannel(given)
+    if (type === undefined) return undefined
+    const declared = channelsOf(options.manifestPath)
+    if (declared.some((entry) => entry.id === given)) return undefined
+    const sameType = declared.filter((entry) => entry.type === type)
+    return sameType.length === 1 ? sameType[0]?.id : undefined
+}
+
+/**
+ * Add the channel, then pair it.
+ *
+ * Asked at a terminal and nowhere else: who may message it and the token are a person's answers, and a pipe
+ * that cannot be asked writes nothing rather than a channel that fails the next load. Telegram takes its token
+ * **before** the entry is written, because a declared bot with a blank token is reported broken on every boot;
+ * WhatsApp has no token, and a declared but unpaired channel only waits for its code, so it pairs as any other.
+ */
+async function addAndPair(options: ChannelsOptions, type: AddableChannel): Promise<number> {
+    if (process.stdin.isTTY !== true) {
+        throw new HarnessError({
+            code: "cli_channel_add_needs_terminal",
+            message: `This agent has no ${type} channel, and adding one asks questions only a terminal can answer.`,
+            hint: `Run \`${BRAND.slug} channels pair <agent> ${type}\` at a terminal, or write the channel with \`${BRAND.slug} config set <agent> channels\`.`,
+        })
+    }
+    const nothing = (why: string): number => {
+        process.stdout.write(`${why} Nothing was written.\n`)
+        return EXIT_FAILURE
+    }
+
+    if (type === "telegram") {
+        const raw =
+            (await askLine("Your Telegram handle, who may message it (enter for nobody yet):")) ??
+            ""
+        const handle = raw.trim() === "" ? undefined : telegramHandle(raw)
+        if (handle !== undefined && !handle.ok) return nothing(`${raw.trim()} ${handle.reason}`)
+        const token = await askSecret("Bot token, from @BotFather with /newbot:")
+        if (token === undefined || token === "") return nothing("No token was read.")
+        const { id } = await addChannel(
+            options.manifestPath,
+            "telegram",
+            handle === undefined ? {} : { allowFrom: handle.value },
+        )
+        const written = setChannelCredential(options.manifestPath, id, token)
+        process.stdout.write(
+            `Added channel "${id}". ${written.note}\n` +
+                (handle === undefined
+                    ? "Nobody may message it yet: message the bot and the log prints the line to add.\n"
+                    : "") +
+                `${await reloadNote(options.manifestPath)}\n`,
+        )
+        return EXIT_OK
+    }
+
+    const raw =
+        (await askLine("Your WhatsApp number in digits, no +, the account it links to:")) ?? ""
+    const number = whatsappNumber(raw)
+    if (!number.ok) return nothing(`${raw.trim()}: ${number.reason}`)
+    if (number.value === "") return nothing("Pairing by code needs the number.")
+    const { id } = await addChannel(options.manifestPath, "whatsapp", { pairWith: number.value })
+    // A host already serving the agent adopts nothing new, so it must rebuild it to start the channel, or the
+    // wait below never sees a code. With no host, `pair` starts one from the file as written.
+    const reloaded = await reloadOnHost(options.manifestPath)
+    const live = reloaded.kind === "no-host" ? "" : ` ${reloadText(reloaded, options.manifestPath)}`
+    process.stdout.write(`Added channel "${id}", linked to ${number.value} once paired.${live}\n`)
+    return await pair({ ...options, channelId: id })
+}
+
 /** One line on whether the host holding this agent picked the change up. */
 async function reloadNote(manifestPath: string): Promise<string> {
-    const reloaded = await reloadOnHost(manifestPath)
+    return reloadText(await reloadOnHost(manifestPath), manifestPath)
+}
+
+function reloadText(
+    reloaded: Awaited<ReturnType<typeof reloadOnHost>>,
+    manifestPath: string,
+): string {
     switch (reloaded.kind) {
         case "reloaded":
             return `pid ${reloaded.pid} reloaded it — the change is live.`

@@ -314,19 +314,28 @@ function push(block: Block, key: string, value: string): void {
     else existing.push(value)
 }
 
-function closeHeredoc(state: ParseState): void {
+/**
+ * `terminated` is false when something other than `>>>` ended it. With nothing inside, that is a value
+ * cut short before it began, so it is left as a bare field and not as an empty value: see `parseNlt`.
+ */
+function closeHeredoc(state: ParseState, terminated: boolean): void {
     if (state.block === undefined || state.heredocKey === undefined) return
     // One trailing blank line is an artefact of writing `>>>` on its own line, not content.
     const lines = [...state.heredocLines]
     if (lines[lines.length - 1] === "") lines.pop()
-    push(state.block, state.heredocKey, lines.join("\n"))
-    state.block.wrapped.add(state.heredocKey)
+    const value = lines.join("\n")
+    const given = terminated || value.trim() !== ""
+    push(state.block, state.heredocKey, given ? value : "")
+    if (given) state.block.wrapped.add(state.heredocKey)
+    // Closed with nothing inside, then prose, then another closer: the `>>>` came too early and the prose
+    // was the value. Same verdict as a blank line's cut, and cleared the same way by a field or `END`.
+    if (terminated && value.trim() === "") state.severedKey = state.heredocKey
     state.heredocKey = undefined
     state.heredocLines = []
 }
 
 function closeBlock(state: ParseState): void {
-    closeHeredoc(state)
+    closeHeredoc(state, false)
     if (state.block !== undefined) state.blocks.push(state.block)
     state.block = undefined
     state.openKey = undefined
@@ -367,7 +376,7 @@ function consumeLine(state: ParseState, line: string, fenceIsDecoration: () => b
     // formatting has to survive byte for byte, so only a lone terminator ends it.
     if (state.heredocKey !== undefined) {
         if (trimmed === HEREDOC_CLOSE) {
-            closeHeredoc(state)
+            closeHeredoc(state, true)
             return
         }
         // A forgotten `>>>` would otherwise swallow the rest of the output into one field.
@@ -443,14 +452,17 @@ function consumeLine(state: ParseState, line: string, fenceIsDecoration: () => b
             return
         }
         /**
-         * An **orphan `END`** — a closer with no block open, which settles a pending severance.
+         * An **orphan `END`** or `>>>` — a closer with no block open, which settles a pending severance.
          *
          * It can only mean the model believed it was still inside the block this prose interrupted,
          * so the prose was the rest of a value rather than a reply. That is the one fact that
          * separates the two identical-looking shapes, and it arrives here because the fall-through
          * already closed the block.
          */
-        if (END_LINE.test(trimmed) && state.severedPending !== undefined) {
+        if (
+            (END_LINE.test(trimmed) || trimmed === HEREDOC_CLOSE) &&
+            state.severedPending !== undefined
+        ) {
             state.severedPending.block.severed.add(state.severedPending.key)
             state.severedPending = undefined
             return
@@ -611,9 +623,26 @@ function damageError(field: string, kind: "unwrapped" | "unterminated" | "severe
                   ? "opens a heredoc whose terminator never arrived, so the value was cut short."
                   : // Says what happened to the *rest*, because that is the part the model cannot see:
                     // from its side the field was written in full.
-                    "was cut short by a blank line, and everything after it was read as the reply rather than as part of the value.",
+                    "was cut short by a blank line or an early >>>, and everything after it was read as the reply rather than as part of the value.",
         hint: `Write a value that spans lines between ${HEREDOC_OPEN} and ${HEREDOC_CLOSE}, each on its own line: \`${field}: ${HEREDOC_OPEN}\`, then the value exactly as it should be, then \`${HEREDOC_CLOSE}\`. Everything between them is kept byte for byte, blank lines and indentation included. Nothing was executed, so writing the call again is safe.`,
     }
+}
+
+/**
+ * The same block written several times in a row is one call. GPT-6 Luna wrote an identical
+ * lookup six times in one reply while "waiting" for its result, and all six ran — a write would
+ * have happened six times. Only *consecutive* identical blocks collapse: a call repeated after a
+ * different one is a deliberate sequence. Call ids are renumbered so they stay contiguous.
+ */
+function collapseRepeats(intents: readonly ToolIntent[]): readonly ToolIntent[] {
+    return intents
+        .filter(
+            (intent, index) =>
+                index === 0 ||
+                intent.slug !== intents[index - 1]?.slug ||
+                JSON.stringify(intent.args) !== JSON.stringify(intents[index - 1]?.args),
+        )
+        .map((intent, index) => ({ ...intent, callId: `c${index + 1}` }))
 }
 
 /**
@@ -640,6 +669,11 @@ export function parseNlt(output: string): ParsedOutput {
                 if (kind !== undefined) damaged.push(damageError(key, kind))
             }
         }
+        // `content: ""` on one line. Reported, not decided: only `coerce` knows which fields may be empty,
+        // and everywhere else, as in `find: ""`, it is two quote marks.
+        const quotedEmpty = [...block.fields]
+            .filter(([key, values]) => values.join() === '""' && !block.wrapped.has(key))
+            .map(([key]) => key)
         return {
             // Deterministic, so a parser test can assert one. Uniqueness comes from the step id in
             // the event envelope, which is where a call is actually identified.
@@ -648,25 +682,21 @@ export function parseNlt(output: string): ParsedOutput {
             args: Object.fromEntries(
                 [...block.fields].map(([key, values]) => [
                     key,
-                    values.length === 1 ? values[0] : values,
+                    // A bare `content:` has no value rather than an empty one: it may have been cut
+                    // short, and writing it would empty a file.
+                    values.length > 1
+                        ? values
+                        : values[0] === "" && !block.wrapped.has(key)
+                          ? undefined
+                          : values[0],
                 ]),
             ),
+            ...(quotedEmpty.length === 0 ? {} : { quotedEmpty }),
         }
     })
 
     const text = state.text.join("\n").trim()
-    // The same block written several times in a row is one call. GPT-6 Luna wrote an identical
-    // lookup six times in one reply while "waiting" for its result, and all six ran — a write would
-    // have happened six times. Only *consecutive* identical blocks collapse: a call repeated after a
-    // different one is a deliberate sequence. Call ids are renumbered so they stay contiguous.
-    const collapsed = intents
-        .filter(
-            (intent, index) =>
-                index === 0 ||
-                intent.slug !== intents[index - 1]?.slug ||
-                JSON.stringify(intent.args) !== JSON.stringify(intents[index - 1]?.args),
-        )
-        .map((intent, index) => ({ ...intent, callId: `c${index + 1}` }))
+    const collapsed = collapseRepeats(intents)
     // Reported *alongside* the intents rather than instead of them. The loop reads `malformed` first
     // and makes the step all-or-nothing, so a damaged value stops the call it belongs to — and
     // carrying the intents means the repair names the tool the model was reaching for. Dropping them
@@ -1007,55 +1037,45 @@ function renderObservationText(result: ToolResult): string {
     return `OBSERVATION ${result.slug} — ${state}\n${renderTrusted(result)}`
 }
 
+/** A structured argument as NLT reads every value: text, kept exactly as it was sent. */
+function asText(value: unknown): string {
+    return typeof value === "string" ? value : JSON.stringify(value)
+}
+
 /**
- * A step's text with any structured calls appended as the NLT blocks they stand for.
+ * A step's text with any structured calls appended as the NLT blocks they stand for, for the replay.
  *
  * An NLT request declares no tools, and some endpoints return `tool_calls` anyway: Mistral's API
  * turns the model's own call tokens into structured calls whatever the request said. Read as text
  * only, the call was dropped and the turn ended as an empty reply with nothing reported — Mistral
  * Large 4 scored 18/125 on the harness benchmark that way, with the right tool and arguments in
  * nearly every one. Writing the calls as blocks keeps the protocol text: the replay shows the model
- * an ACTION block, never a call shape it was not taught. Arguments are read by `parseNative`, so a
- * document that is not JSON earns the repair instead of running a tool with nothing.
+ * an ACTION block, never a call shape it was not taught.
  *
- * `text` is what the parser reads and holds only the readable calls; `replay` also writes an
- * unreadable one, its arguments verbatim. The repair follows the replayed call, and a call with
- * nothing in it was an empty assistant message, which Mistral refuses with a 400 ("must have either
- * content or tool_calls") — the turn failed on the repair meant to rescue it.
+ * Only shown, never parsed: a value holding a line `>>>` or `end` cannot be written in a block and read
+ * back whole, so `parse` takes the arguments from the call itself.
+ *
+ * An unreadable call is written too, its arguments verbatim. The repair follows the replayed call, and a
+ * call with nothing in it was an empty assistant message, which Mistral refuses with a 400 ("must have
+ * either content or tool_calls") — the turn failed on the repair meant to rescue it.
  */
-function withStructuredCalls(output: StepOutput): {
-    readonly text: string
-    readonly replay: string
-    readonly malformed?: readonly FieldError[]
-} {
-    if (output.calls.length === 0) return { text: output.text, replay: output.text }
-    const blocks: string[] = []
-    const replayed: string[] = []
-    const malformed: FieldError[] = []
-    for (const call of output.calls) {
-        const read = parseNative({ text: "", calls: [call] })
-        const intent = read.intents[0]
+function withStructuredCalls(output: StepOutput): string {
+    if (output.calls.length === 0) return output.text
+    const blocks = output.calls.map((call) => {
+        const intent = parseNative({ text: "", calls: [call] }).intents[0]
         if (intent === undefined) {
-            malformed.push(...(read.malformed ?? []))
-            replayed.push(
-                `ACTION: ${call.name.trim() || "(unnamed)"}\narguments: ${HEREDOC_OPEN}\n${call.arguments}\n${HEREDOC_CLOSE}\nEND`,
-            )
-            continue
+            return `ACTION: ${call.name.trim() || "(unnamed)"}\narguments: ${HEREDOC_OPEN}\n${call.arguments}\n${HEREDOC_CLOSE}\nEND`
         }
         const fields = Object.entries(intent.args).map(([key, value]) => {
-            const text = typeof value === "string" ? value : JSON.stringify(value)
-            return text.includes("\n")
-                ? `${key}: ${HEREDOC_OPEN}\n${text}\n${HEREDOC_CLOSE}`
-                : `${key}: ${text}`
+            const text = asText(value)
+            // Wrapped whenever the plain line would not say the same: a line break, spaces at either
+            // end, or the difference between empty, missing and two quote marks.
+            const plain = text === text.trim() && !text.includes("\n") && !/^(?:"")?$/.test(text)
+            return plain ? `${key}: ${text}` : `${key}: ${HEREDOC_OPEN}\n${text}\n${HEREDOC_CLOSE}`
         })
-        const block = [`ACTION: ${intent.slug}`, ...fields, "END"].join("\n")
-        blocks.push(block)
-        replayed.push(block)
-    }
-    const join = (parts: readonly string[]) =>
-        [output.text.trimEnd(), ...parts].filter((part) => part !== "").join("\n\n")
-    const written = { text: join(blocks), replay: join(replayed) }
-    return malformed.length === 0 ? written : { ...written, malformed }
+        return [`ACTION: ${intent.slug}`, ...fields, "END"].join("\n")
+    })
+    return [output.text.trimEnd(), ...blocks].filter((part) => part !== "").join("\n\n")
 }
 
 export const nltDialect: ToolDialect = {
@@ -1078,20 +1098,36 @@ export const nltDialect: ToolDialect = {
     // text-dialect body is byte-for-byte what it was before native existed.
     requestTools: () => undefined,
 
-    // `parseNlt` keeps its string signature: it is a text parser. Structured calls reach it as the
-    // blocks they stand for (`withStructuredCalls`), so the parse and the replay read the same text.
+    // `parseNlt` keeps its string signature: it is a text parser. Structured calls the endpoint sent
+    // unasked (`withStructuredCalls`) follow the text's own, read by `parseNative`, so a document that is
+    // not JSON earns the repair instead of running a tool with nothing.
     parse(output) {
-        const written = withStructuredCalls(output)
-        const parsed = parseNlt(written.text)
-        if (written.malformed === undefined) return parsed
-        return { ...parsed, malformed: [...(parsed.malformed ?? []), ...written.malformed] }
+        const parsed = parseNlt(output.text)
+        if (output.calls.length === 0) return parsed
+        const read = parseNative({ text: "", calls: output.calls })
+        const called = read.intents.map((intent) => ({
+            ...intent,
+            slug: cleanSlug(intent.slug),
+            args: Object.fromEntries(
+                Object.entries(intent.args).map(([key, value]) => [key, asText(value)]),
+            ),
+        }))
+        // With no block in the text, its `malformed` says the prose looks like a failed call. A call that
+        // did arrive answers that.
+        const inText = parsed.intents.length > 0 || called.length === 0
+        const malformed = [...(inText ? (parsed.malformed ?? []) : []), ...(read.malformed ?? [])]
+        return {
+            intents: collapseRepeats([...parsed.intents, ...called]),
+            text: parsed.text,
+            ...(malformed.length === 0 ? {} : { malformed }),
+        }
     },
 
     createStreamFilter: createNltStreamFilter,
 
     // The *raw* text, blocks and all, so the next call sees the call it made rather than a
     // cleaned-up version that no longer explains the observation following it.
-    renderCall: (output) => ({ role: "assistant", content: withStructuredCalls(output).replay }),
+    renderCall: (output) => ({ role: "assistant", content: withStructuredCalls(output) }),
 
     renderObservation(results) {
         const body = results.map(renderObservationText).join("\n\n")

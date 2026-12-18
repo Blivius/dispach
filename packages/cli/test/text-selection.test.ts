@@ -44,7 +44,7 @@ describe("bounds", () => {
         })
         expect(textBounds(selection)).toEqual({
             start: { row: 0, column: 3 },
-            end: { row: 2, column: 5 },
+            end: { row: 2, column: 6 },
         })
     })
 
@@ -71,7 +71,7 @@ describe("bounds", () => {
         )
         const wider = extendSelection(first, { row: 2, column: 4 })
         expect(textBounds(wider)?.start).toEqual({ row: 0, column: 2 })
-        expect(textBounds(wider)?.end).toEqual({ row: 2, column: 4 })
+        expect(textBounds(wider)?.end).toEqual({ row: 2, column: 5 })
     })
 })
 
@@ -81,7 +81,7 @@ describe("rowSelection", () => {
     test("the first and last rows are partial, the middle is whole", () => {
         expect(rowSelection(selection, 0, 13)).toEqual({ from: 4, to: 13 })
         expect(rowSelection(selection, 1, 11)).toEqual({ from: 0, to: 11 })
-        expect(rowSelection(selection, 2, 11)).toEqual({ from: 0, to: 5 })
+        expect(rowSelection(selection, 2, 11)).toEqual({ from: 0, to: 6 })
     })
 
     test("rows outside the range have nothing selected", () => {
@@ -128,6 +128,23 @@ describe("selectedText", () => {
         const rows = [row("alpha  "), row("beta  ", 0, true)]
         const all = dragSelection(beginSelection({ row: 0, column: 0 }), { row: 1, column: 6 })
         expect(selectedText(rows, all)).toBe("alpha  beta")
+    })
+
+    test("both cells under the pointer are copied, whichever way the drag went", () => {
+        // A drag from `D` to `.` copied `Done`: the release cell was treated as a caret before it.
+        const rows = [row("Done.")]
+        const forward = endSelection(
+            dragSelection(beginSelection({ row: 0, column: 0 }), { row: 0, column: 4 }),
+        )
+        const backward = endSelection(
+            dragSelection(beginSelection({ row: 0, column: 4 }), { row: 0, column: 0 }),
+        )
+        expect(selectedText(rows, forward)).toBe("Done.")
+        expect(selectedText(rows, backward)).toBe("Done.")
+        // A word is a range, not two cells, so a double-click does not take the space after it.
+        expect(
+            selectedText([row("Done. ok")], wordAt([row("Done. ok")], { row: 0, column: 1 })),
+        ).toBe("Done.")
     })
 
     test("nothing selected copies nothing", () => {
