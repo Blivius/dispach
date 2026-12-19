@@ -67,7 +67,7 @@ jobs:
           chmod 0755 "$dir/bin/sandhold"
           version=$(node -p "require('./$dir/package.json').version")
           case "${{ matrix.platform }}" in
-            linux-*) file "$dir/bin/sandhold" | grep -q "statically linked" || { file "$dir/bin/sandhold"; echo "::error::sandhold is not static"; exit 1; } ;;
+            linux-*) file "$dir/bin/sandhold" | grep -qE "statically linked|static-pie linked" || { file "$dir/bin/sandhold"; echo "::error::sandhold is not static"; exit 1; } ;;
           esac
           if [ "${{ matrix.test }}" = true ]; then
             said=$("$dir/bin/sandhold" --version)
