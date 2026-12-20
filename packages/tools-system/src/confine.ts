@@ -114,7 +114,7 @@ function heldPlaces(confinement: Confinement): {
     const named = (path: string): string[] => {
         const real = files.real(path)
         const fd = holdPlace(real)
-        if (fd === undefined) return process.platform === "linux" ? [] : [real]
+        if (fd === undefined) return []
         held.push(fd)
         return [`/proc/self/fd/${2 + held.length}`]
     }

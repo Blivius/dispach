@@ -164,12 +164,11 @@ test.if(confineUnsupported() === undefined)(
             `cat ${join(other, "workspace", "notes.md")}`,
             `echo x > ${join(other, "workspace", "x")}`,
             `cat ${join(root, "store.db")}`,
-            ...(process.platform === "linux" ? [`cat /proc/${process.pid}/environ`] : []),
+            `cat /proc/${process.pid}/environ`,
         ]
         for (const probe of probes) {
             for (const out of [await run(probe), await script(probe)]) {
-                // Landlock says EACCES; Seatbelt says EPERM.
-                expect(out).toMatch(/Permission denied|Operation not permitted/)
+                expect(out).toContain("Permission denied")
             }
         }
         // The environment is scrubbed; temp and home are the agent's own.
@@ -188,12 +187,8 @@ test.if(confineUnsupported() === undefined)(
         const { dir, run } = await silo({ confine: "workspace" })
         writeFileSync(join(dir, ".env"), "TELEGRAM_BOT_TOKEN=secret")
         expect(await run("echo hi > own.txt && cat own.txt")).toContain("hi")
-        expect(await run(`cat ${join(dir, ".env")}`)).toMatch(
-            /Permission denied|Operation not permitted/,
-        )
-        expect(await run(`echo x > ${join(dir, "agent.yaml")}`)).toMatch(
-            /Permission denied|Operation not permitted/,
-        )
+        expect(await run(`cat ${join(dir, ".env")}`)).toContain("Permission denied")
+        expect(await run(`echo x > ${join(dir, "agent.yaml")}`)).toContain("Permission denied")
         expect(await run("echo t > $TMPDIR/t && cat $TMPDIR/t")).toContain("t")
     },
 )
@@ -245,7 +240,7 @@ ln -s ${join(root, "secret")} "\${f%.log}.status" 2>/dev/null; done; exec true`
             const stranger = await silo({ confine })
             for (const at of [path, skill]) {
                 for (const reader of [run, script]) {
-                    // The end only: macOS's shell first says it cannot read the directory it starts in.
+                    // The last line only: the shell may say something first.
                     expect((await reader(`tail -n 1 ${at}`)).trimEnd()).toMatch(/(?:^|\n)LAST$/)
                 }
                 expect(await tool("file_read", { path: at, offset: 901 })).toContain("LAST")
@@ -494,10 +489,9 @@ test.if(confineUnsupported() === undefined)(
 )
 
 // Landlock only adds, so a writeRoot covering the state folder opens it to a command.
-test.if(process.platform === "linux")(
+test.if(confineUnsupported() === undefined)(
     "under the launcher, a link at an output file is not written through when writeRoots cover it",
     async () => {
-        if (confineUnsupported() !== undefined) return
         const temp = mkdtempSync(join(tmpdir(), "confine-launcher-"))
         process.env.TMPDIR = temp
         process.env.DISPACH_HOME = temp
