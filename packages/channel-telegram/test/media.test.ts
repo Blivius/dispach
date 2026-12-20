@@ -3,11 +3,12 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { ChannelHost, RawInbound } from "@dispach/core"
+import { agentFiles, type ChannelHost, commandReach, type RawInbound } from "@dispach/core"
 import { TelegramApi } from "../src/api.ts"
+import { telegramChannel } from "../src/index.ts"
 import { TelegramTransport } from "../src/transport.ts"
 
 const TOKEN = "123456:AAtest-token-never-real"
@@ -203,5 +204,53 @@ describe("Telegram media", () => {
         const form = call?.body as FormData
         expect((form.get("voice") as File).name).toBe("reply.ogg")
         expect(transport.limits.voiceNotes).toBe(true)
+    })
+})
+
+describe("an attachment that became a link", () => {
+    test("is sent only where the agent's commands are not confined", async () => {
+        const own = mkdtempSync(join(tmpdir(), "tg-own-"))
+        const secret = join(mkdtempSync(join(tmpdir(), "tg-other-")), "secret.png")
+        writeFileSync(secret, "theirs")
+        const path = join(own, "cube.png")
+        symlinkSync(secret, path)
+        const sent: string[] = []
+        const send = (confine: boolean, mimeType: string) =>
+            telegramChannel({
+                id: "tg",
+                agentId: "a",
+                dir: own,
+                env: { T: TOKEN },
+                config: { tokenEnv: "T" },
+                ...(confine ? { files: agentFiles(commandReach({ confine: "agent" }, own)) } : {}),
+            }).send({
+                channelId: "tg",
+                recipient: "42",
+                text: "",
+                attachment: { path, mimeType },
+                idempotencyKey: "k",
+                chunkIndex: 0,
+                chunkTotal: 1,
+            })
+        const real = globalThis.fetch
+        globalThis.fetch = (async (url: string) => {
+            sent.push(url)
+            return Response.json({ ok: true, result: { message_id: 9, chat: { id: 1 }, date: 0 } })
+        }) as unknown as typeof fetch
+        try {
+            for (const mimeType of ["image/png", "audio/ogg"]) {
+                const result = await send(true, mimeType)
+                expect(result).toMatchObject({
+                    ok: false,
+                    retryable: false,
+                    error: { code: "link_leads_outside" },
+                })
+            }
+            expect(sent).toEqual([])
+            expect((await send(false, "image/png")).ok).toBe(true)
+            expect(sent).toHaveLength(1)
+        } finally {
+            globalThis.fetch = real
+        }
     })
 })

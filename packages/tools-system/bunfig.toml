@@ -1,0 +1,3 @@
+[test]
+# A sandbox of its own for every run, so no test writes command output into the real one (21.64).
+preload = ["../cli/test/helpers/isolate.ts"]

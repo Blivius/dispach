@@ -24,10 +24,10 @@ import {
     type LeaseStore,
     loadManifest,
     processAlive,
-    readManifestHeader,
     SqliteStore,
 } from "@dispach/core"
 import { ambientEnv } from "#lib/ambient"
+import { headerOf } from "#lib/manifest-header"
 import { agentsDir, insideSandbox, listAgents, readHostToken, storePath } from "#lib/sandbox"
 
 /** An agent the sandbox holds, with the durable switch resolved. */
@@ -69,7 +69,7 @@ export async function hostableAgents(
             // The header, not a full load: reading a manifest to learn its id must not depend on
             // the agent's credentials being present, which is the whole reason
             // `readManifestHeader` exists and why the picker is built on it.
-            const header = readManifestHeader(manifestPath)
+            const header = headerOf(manifestPath)
             found.push({ agentId: header.id ?? "", manifestPath })
         }
     }
@@ -241,7 +241,7 @@ export async function liveHosts(store?: string): Promise<readonly LeaseRecord[]>
 export function agentIdFor(manifestPath: string | undefined): string {
     return manifestPath === undefined || manifestPath === ""
         ? ""
-        : (readManifestHeader(manifestPath).id ?? "")
+        : (headerOf(manifestPath).id ?? "")
 }
 
 /**
@@ -269,7 +269,10 @@ export function hostToken(manifestPath: string): string | undefined {
         const configured = loaded.env[tokenEnv]
         return configured === undefined || configured === "" ? fallback : configured
     } catch {
-        return shared ?? (fallback === "" ? undefined : fallback)
+        // The manifest cannot say which variable it names, so the default one: exported, it wins here
+        // as it does above. A container's host serves with the exported token, and an `init` whose key
+        // is not set yet sent the sandbox file's instead and was refused (21.36).
+        return fallback !== undefined && fallback !== "" ? fallback : shared
     }
 }
 

@@ -40,38 +40,22 @@ export interface KeyProbeProps {
     readonly asked: boolean
     readonly terminal: string
     /**
-     * The next unread stdin chunk, or `undefined`.
+     * Every stdin chunk since the last keystroke, joined, or `undefined`.
      *
      * Injected rather than read here for the usual reason — a component that attached its own stdin
      * listener would have to care about registration order relative to Ink's, which is the host's
      * business. `undefined` is a real answer: it means nothing was queued, and the row says so.
      */
     readonly takeRaw?: () => string | undefined
-    /**
-     * The same modifier correction the chat applies.
-     *
-     * Without it the probe would report Ink's raw reading and the chat would act on a corrected one, so a
-     * chord could show `meta` here and resolve as a cmd chord there — a diagnostic disagreeing with the
-     * thing it is diagnosing, which is worse than no diagnostic.
-     */
-    readonly correctKeys?: (key: KeyState, input: string) => KeyState
     readonly onDone: () => void
 }
 
-export function KeyProbe({
-    columns,
-    asked,
-    terminal,
-    takeRaw,
-    correctKeys,
-    onDone,
-}: KeyProbeProps) {
+export function KeyProbe({ columns, asked, terminal, takeRaw, onDone }: KeyProbeProps) {
     const [seen, setSeen] = useState<readonly Recorded[]>([])
 
     useInput((input, reported) => {
         const raw = takeRaw?.()
-        const inkState = reported as KeyState
-        const state = correctKeys === undefined ? inkState : correctKeys(inkState, input)
+        const state = reported as KeyState
         // `q` on its own leaves. Every other key — ^C included — is recorded rather than acted on, which
         // is the one place in this CLI where ^C must not cancel: a probe that exits on the chord being
         // probed cannot report it.

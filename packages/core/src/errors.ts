@@ -211,6 +211,14 @@ export function manifestUnreadable(path: string, cause: unknown): ConfigError {
     })
 }
 
+export function manifestNotAFile(path: string): ConfigError {
+    return new ConfigError({
+        code: "manifest_unreadable",
+        message: `Cannot read manifest at ${path}: it is not a file.`,
+        hint: "It is a folder, a pipe or a device. Delete it and put the manifest back. One of the agent's own commands may have replaced it.",
+    })
+}
+
 export function manifestNotYaml(path: string, cause: unknown): ConfigError {
     return new ConfigError({
         code: "manifest_not_yaml",
@@ -305,6 +313,48 @@ export function extendsUnresolved(path: string, field: string, cause: unknown): 
     })
 }
 
+// ─── Links in an agent's directory ───────────────────────────────────────────────────────
+
+/**
+ * Did the link rule refuse this path (`files/links.ts`), or was it impossible to tell? For a caller that
+ * otherwise treats a file it cannot read as a missing one: this is never that, and has to be said.
+ */
+export function isLinkRefusal(error: unknown): error is HarnessError {
+    return (
+        isHarnessError(error) &&
+        (error.code === "link_leads_outside" || error.code === "file_link_unresolved")
+    )
+}
+
+export function linkLeadsOutside(link: string, target: string, folder: string): HarnessError {
+    return new HarnessError({
+        code: "link_leads_outside",
+        message: `${link} is a link to ${target}, outside every place this agent's commands can write, so it was not followed.`,
+        hint: `A command could have made that link. If a person did, and the agent may change what is there, they can add the real folder ${folder} to tools.providers.system.writeRoots. Otherwise delete ${link}.`,
+    })
+}
+
+export function linkUnresolved(
+    path: string,
+    why: string,
+    hint = "Nothing was read or changed. Links on the way are followed before a file is opened, and one of them could not be: it goes in a circle, its target is not plain text, the full path is too long, or a directory on the way may not be entered. Use the file's own path, without links.",
+): HarnessError {
+    return new HarnessError({
+        code: "file_link_unresolved",
+        message: `${path} was not opened: where it leads cannot be checked (${why}).`,
+        hint,
+    })
+}
+
+/** Under `confine`, what a command can put where the runtime expects a file. */
+export function notAFile(path: string): HarnessError {
+    return new HarnessError({
+        code: "file_link_unresolved",
+        message: `${path} was not opened: it is not a file.`,
+        hint: "It is a folder, a pipe or a socket. Use the path of a file, or delete what is there.",
+    })
+}
+
 // ─── Model ───────────────────────────────────────────────────────────────────────────────
 
 export function apiKeyMissing(envName: string, field: string): ConfigError {
@@ -331,9 +381,13 @@ export function modelHttpError(
         hint:
             status === 401 || status === 403
                 ? "Check the API key named by model.main.apiKeyEnv, and that baseUrl points at the right provider."
-                : status === 404
-                  ? "baseUrl must end at the version segment, e.g. https://api.example.com/v1 — the runtime appends /chat/completions itself."
-                  : "Retried on 429 and 5xx already. If this persists, the endpoint is genuinely unavailable or the model id is not served there.",
+                : status === 404 && /\bmodel/i.test(body)
+                  ? // The path was right and the id was not: Ollama says "model 'x' not found", OpenAI
+                    // "The model `x` does not exist". Blaming the URL there sent people to fix a correct one.
+                    "The endpoint does not serve this model id. Check the spelling against the provider's model list (an Ollama model needs `ollama pull` first)."
+                  : status === 404
+                    ? "baseUrl must end at the version segment, e.g. https://api.example.com/v1 — the runtime appends /chat/completions itself."
+                    : "Retried on 429 and 5xx already. If this persists, the endpoint is genuinely unavailable or the model id is not served there.",
     })
 }
 

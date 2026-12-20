@@ -56,8 +56,7 @@ export async function keysCommand(options: KeysCommandOptions = {}): Promise<num
 
     // Before `render`, for the reason `lib/stdin-tap.ts` gives: `useInput` reports `input: ""` for a
     // special key, so a probe built on `input` alone shows no bytes for any arrow, Home, or cmd chord —
-    // exactly the keys it exists to diagnose. The same tap also corrects the modifiers, so the probe
-    // reports what the chat will actually resolve rather than what Ink said in isolation.
+    // exactly the keys it exists to diagnose.
     const tap = openTap()
     onExit(() => {
         tap.close()
@@ -73,7 +72,6 @@ export async function keysCommand(options: KeysCommandOptions = {}): Promise<num
             asked,
             terminal,
             takeRaw: tap.takeRaw,
-            correctKeys: tap.correct,
             onDone: finish,
         }),
         { exitOnCtrlC: false, ...keyboard },

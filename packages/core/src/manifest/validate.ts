@@ -7,11 +7,12 @@
  * alternative is three edit-run cycles.
  */
 
-import { accessSync, constants, statSync } from "node:fs"
+import { accessSync, constants } from "node:fs"
 import { isAbsolute, resolve } from "node:path"
 import { BRAND } from "../brand.ts"
 import { STAGE_ORDER, type StageName } from "../context/compaction/stages.ts"
-import { apiVersionMismatch, type ErrorDetail, HarnessError } from "../errors.ts"
+import { apiVersionMismatch, type ErrorDetail, HarnessError, isLinkRefusal } from "../errors.ts"
+import { type AgentFiles, plainFiles } from "../files/agent-files.ts"
 import { IMAGE_GENERATE } from "../media/image-tool.ts"
 import { resolveCapabilities } from "../model/capabilities.ts"
 import { nearest } from "../nearest.ts"
@@ -19,6 +20,7 @@ import { parseSchedule } from "../schedule/kinds.ts"
 import { ASK_AGENT } from "../team/ask.ts"
 import { DELEGATE } from "../team/delegate.ts"
 import { HANDOFF } from "../team/supervisor.ts"
+import { parsePolicy } from "../tools/policy.ts"
 import { normaliseSlug } from "../tools/slug.ts"
 import { planWorkspace, type WorkspaceFileRef } from "../workspace/load.ts"
 import { planSoul } from "../workspace/soul.ts"
@@ -308,6 +310,7 @@ function validateWorkspaceFiles(
     manifest: AgentManifest,
     dir: string,
     resolvedWindow: number,
+    files: AgentFiles,
 ): ErrorDetail[] {
     const found: ErrorDetail[] = []
 
@@ -341,7 +344,7 @@ function validateWorkspaceFiles(
 
     for (const ref of refs) {
         try {
-            const stat = statSync(ref.path)
+            const stat = files.statSync(ref.path)
             if (stat.isDirectory()) {
                 found.push({
                     code: "manifest_context_file_not_readable",
@@ -352,7 +355,9 @@ function validateWorkspaceFiles(
                 continue
             }
             accessSync(ref.path, constants.R_OK)
-        } catch {
+        } catch (error) {
+            // Left out of the prompt with a warning, not a failed load: `loadWorkspace` says it.
+            if (isLinkRefusal(error)) continue
             found.push({
                 code: "manifest_context_file_missing",
                 message: `${ref.field} is not readable: ${ref.path}`,
@@ -375,14 +380,20 @@ function rethrow(error: unknown): never {
  * of the check to disagree; the directory's existence is checked here so it lands in the same
  * aggregated report as a missing workspace file.
  */
-function validateKnowledgeDir(manifest: AgentManifest, dir: string): ErrorDetail[] {
+function validateKnowledgeDir(
+    manifest: AgentManifest,
+    dir: string,
+    files: AgentFiles,
+): ErrorDetail[] {
     const knowledge = manifest.knowledge
     if (knowledge === undefined) return []
 
     const path = isAbsolute(knowledge.dir) ? knowledge.dir : resolve(dir, knowledge.dir)
     try {
-        if (statSync(path).isDirectory()) return []
-    } catch {
+        if (files.statSync(path).isDirectory()) return []
+    } catch (error) {
+        // `loadKnowledge` says it, as a warning.
+        if (isLinkRefusal(error)) return []
         // fall through to the finding
     }
     return [
@@ -998,6 +1009,8 @@ export interface ValidateOptions {
     dir: string
     /** The window after capability resolution, used by rule 11. */
     resolvedWindow: number
+    /** The agent's files. Absent is `node:fs`. */
+    files?: AgentFiles
     /** Resolved capabilities for `model.main`, used by the dialect-support rule. */
     capabilities: { readonly nativeTools: boolean }
     /** Environment to check `apiKeyEnv` presence against. */
@@ -1033,15 +1046,40 @@ export function validateChannelRoles(manifest: AgentManifest): ErrorDetail[] {
     )
 }
 
+/**
+ * Every `tools.policy` rule can be read. One that cannot used to be collected and dropped, so a deny
+ * such as `exec(command:rm *)` was a file that said no and an agent that ran the command. Allow rules
+ * fail the same way: a rule that does nothing is a setting somebody believes they made.
+ *
+ * Exported because `prepareManifestEdit` has to run it too. It holds the file before `${VAR}` is
+ * expanded, where a rule whose tool name is a variable cannot be judged yet: `unexpanded` leaves that
+ * one to the load.
+ */
+export function policyRuleFailures(
+    manifest: AgentManifest,
+    options: { readonly unexpanded?: true } = {},
+): ErrorDetail[] {
+    return parsePolicy(manifest.tools.policy)
+        .rejected.filter(({ source }) => options.unexpanded !== true || !/^[^(]*\$\{/.test(source))
+        .map(({ list, index, source, why, instead }) => ({
+            code: "policy_rule_unreadable",
+            message: `tools.policy.${list}[${index}] is ${JSON.stringify(source)}, and that rule cannot be used: ${why}.`,
+            hint: `Rewrite the rule or take it out: one that was skipped would look the same as one that works. ${instead}`,
+            field: `tools.policy.${list}[${index}]`,
+        }))
+}
+
 /** Every rule this build can enforce. Returns all failures; the caller decides how to report. */
 export function validateManifest(manifest: AgentManifest, options: ValidateOptions): ErrorDetail[] {
+    const files = options.files ?? plainFiles
     return [
         ...validateThresholds(manifest),
         ...validateToolBudget(manifest),
         ...validateToolGroups(manifest),
+        ...policyRuleFailures(manifest),
         ...validateContextBudget(manifest, options.resolvedWindow),
-        ...validateWorkspaceFiles(manifest, options.dir, options.resolvedWindow),
-        ...validateKnowledgeDir(manifest, options.dir),
+        ...validateWorkspaceFiles(manifest, options.dir, options.resolvedWindow, files),
+        ...validateKnowledgeDir(manifest, options.dir, files),
         ...validateBaseUrls(manifest),
         ...validateApiKeyEnv(manifest, options.env),
         ...validateDialectSupport(manifest, options.capabilities),

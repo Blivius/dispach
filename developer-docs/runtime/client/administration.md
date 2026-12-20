@@ -15,7 +15,7 @@ A scoped key holds some of `read`, `chat`, `write` and `admin` ([Scopes and capa
 | [Configuration](#configuration) | `config`, `setConfig`, `setConfigs`, `removeConfig`, `workspaceFiles`, `workspaceFile`, `putWorkspaceFile`, `setChannel`, `unpairChannel` | `admin` |
 | [Secrets and template variables](#secrets-and-template-variables) | `secrets`, `setSecrets`, `vars`, `setVars` | `admin` |
 | [Creating agents](#creating-agents) | `provision`, `templates` | `read` |
-| | `createAgent`, `createAgentFromTemplate`, `chatgptPlan`, `chatgptSignIn`, `chatgptSignOut` | `admin` |
+| | `createAgent`, `createAgentFromTemplate`, `openaiPlan`, `openaiSignIn`, `openaiSignOut`, `openrouterStatus`, `openrouterSignIn`, `openrouterSignOut`, `providers`, `providerModels` | `admin` |
 | [Keys](#keys) | `keys`, `createKey`, `revokeKey` | `admin` |
 | [Sessions](#sessions) | `sessions`, `session`, `messages`, `turns`, `context` | `read` |
 | | `clearSession`, `setPhase`, `setRecall`, `compactSession` | `write` |
@@ -207,12 +207,14 @@ billing-helper [ 'agent.yaml', '.env' ] [ 'billing-helper' ]
 `provision()` describes the question flow and whether this caller may use it:
 
 ```text
-true true true 20
+true true true 15
 ```
 
-That is `available`, `local`, `allowed` and the number of `steps` on a loopback server. Branch on `allowed`, which is about this request; `local` is about the bind. `createAgent(answers)` takes a subset of the step answers, defaults the rest as `init --yes` would, and reports a bad answer as `400` with `field` naming the step. Without a provisioner the server answers `available: false`, and `createAgent` answers `501`.
+That is `available`, `local`, `allowed` and the number of `steps` on a loopback server. Branch on `allowed`, which is about this request; `local` is about the bind. `createAgent(answers)` takes a subset of the step answers, defaults the rest as `init --yes` would, except `system`, which is `none` here (send `system: full` for what `init` writes), and reports a bad answer as `400` with `field` naming the step. Without a provisioner the server answers `available: false`, and `createAgent` answers `501`.
 
-`chatgptPlan()`, `chatgptSignIn()` and `chatgptSignOut()` manage a ChatGPT plan sign-in, which only a loopback server started by the CLI offers (`available: false` elsewhere). `chatgptSignIn()` returns a URL for a person to open.
+`openaiPlan()`, `openaiSignIn()` and `openaiSignOut()` manage a ChatGPT plan sign-in, which only a loopback server started by the CLI offers (`available: false` elsewhere). `openaiSignIn()` returns a URL for a person to open. The `chatgpt*` methods are the same calls under their older names. `openrouterSignIn()` does the same for OpenRouter, which creates a key on the person's account and saves it on the server's machine.
+
+`providers()` lists every model provider the server's catalogue knows, and `providerModels(id, { credential })` lists one provider's models live. A refused key is an answer there (`ok: false` with a `hint`), not a thrown error.
 
 ## Keys
 

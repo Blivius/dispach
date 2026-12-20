@@ -28,7 +28,13 @@
  * and a silent one.
  */
 
-import type { ProvisionedAgentLike, ProvisionOfferLike, ProvisionStepLike } from "@dispach/client"
+import type {
+    ModelCheckLike,
+    ModelListingLike,
+    ProvisionedAgentLike,
+    ProvisionOfferLike,
+    ProvisionStepLike,
+} from "@dispach/client"
 import { DEFAULT_BRAND } from "@dispach/core/wire"
 import type React from "react"
 import { type Answers, blankSecrets, missingAnswers, visibleSteps } from "./lib/provision-form.ts"
@@ -73,16 +79,76 @@ function refusal(offer: ProvisionOfferLike): React.ReactElement | undefined {
     return undefined
 }
 
+/** Which of the two models a field is, by its step. */
+export type ModelSlot = "main" | "fallback"
+const SLOT_OF: Readonly<Record<string, ModelSlot>> = { model: "main", fallbackModel: "fallback" }
+
+/**
+ * What the page knows about one model field: its live listing and its check (42b). `key` is the
+ * `roleKey` the listing was made for, so a changed provider or key lists again.
+ */
+export interface ModelState {
+    readonly key?: string
+    readonly listing?: ModelListingLike | "loading"
+    /** `undefined` as well as absent, so an answer that changes the role can clear it. */
+    readonly check?: ModelCheckLike | "checking" | undefined
+}
+
+/** The line under a model field: what the listing found, then what the check said. */
+function ModelNote(props: { readonly state: ModelState | undefined }): React.ReactElement | null {
+    const { listing, check } = props.state ?? {}
+    const listed =
+        listing === undefined ? null : listing === "loading" ? (
+            <div className="sub">listing models…</div>
+        ) : listing.ok ? (
+            <div className="sub">
+                {listing.models.length} models from the provider · type to filter
+                {listing.hidden > 0
+                    ? ` · ${listing.hidden} hidden that cannot be an agent's model`
+                    : ""}
+            </div>
+        ) : (
+            <div className="sub error">
+                could not list: {listing.reason} {listing.hint} Type the model id.
+            </div>
+        )
+    const checked =
+        check === undefined ? null : check === "checking" ? (
+            <div className="sub">checking: one short turn with a tool…</div>
+        ) : check.ok ? (
+            <div className="sub ok">
+                ✓ answered in {check.elapsedMs} ms
+                {check.toolCall ? " and called the tool" : ", without calling the tool"}
+            </div>
+        ) : (
+            <div className="sub error">
+                ✗ {check.error?.message ?? "the check failed"}
+                {check.error?.hint === undefined ? null : ` ${check.error.hint}`}
+            </div>
+        )
+    return listed === null && checked === null ? null : (
+        <>
+            {listed}
+            {checked}
+        </>
+    )
+}
+
 /** One field, drawn from what the wire said about it. */
 function Field(props: {
     readonly step: ProvisionStepLike
     readonly value: string
     readonly invalid: boolean
     readonly disabled: boolean
+    readonly model?: ModelState
     readonly onChange: (value: string) => void
+    readonly onFocus?: () => void
 }): React.ReactElement {
     const { step, value } = props
     const id = `provision-${step.step}`
+    const listing = props.model?.listing
+    const listed =
+        listing !== undefined && listing !== "loading" && listing.ok ? listing : undefined
     return (
         <div className={props.invalid ? "field invalid" : "field"}>
             <label htmlFor={id}>
@@ -102,6 +168,8 @@ function Field(props: {
                     disabled={props.disabled}
                     autoComplete={step.secret ? "new-password" : "off"}
                     spellCheck={false}
+                    {...(listed === undefined ? {} : { list: `${id}-models` })}
+                    {...(props.onFocus === undefined ? {} : { onFocus: props.onFocus })}
                     onChange={(event) => props.onChange(event.target.value)}
                 />
             ) : (
@@ -121,6 +189,17 @@ function Field(props: {
                     ))}
                 </select>
             )}
+            {/* A native datalist: the browser filters it as you type, and any other id is still accepted. */}
+            {listed === undefined ? null : (
+                <datalist id={`${id}-models`}>
+                    {listed.models.map((model) => (
+                        <option key={model.id} value={model.id}>
+                            {typeof model.name === "string" ? model.name : undefined}
+                        </option>
+                    ))}
+                </datalist>
+            )}
+            <ModelNote state={props.model} />
             {props.invalid ? <div className="sub error">needs an answer</div> : null}
         </div>
     )
@@ -164,6 +243,12 @@ export function Created(props: {
                     )}
                 </p>
             )}
+            {props.result.warnings?.map((warning) => (
+                <div key={warning.code} className="warning">
+                    <p className="warning-message">{warning.message}</p>
+                    <p className="hint">{warning.hint}</p>
+                </div>
+            ))}
             {props.blank.length === 0 ? null : (
                 <div className="blank-secrets">
                     <p>
@@ -201,7 +286,15 @@ export function Onboarding(props: {
     readonly touched: boolean
     readonly error?: string
     readonly result?: ProvisionedAgentLike
+    /** Each model field's listing and check, by slot. */
+    readonly models?: Readonly<Partial<Record<ModelSlot, ModelState>>>
+    /** A check failed, so the next submit creates without checking again. */
+    readonly unverified?: boolean
     readonly onAnswer: (step: string, value: string) => void
+    /** Run the checks again, after one failed. */
+    readonly onCheck?: () => void
+    /** A model field was focused: list what its provider serves. */
+    readonly onList?: (slot: ModelSlot) => void
     readonly onSubmit: () => void
     readonly onOpen: (id: string) => void
 }): React.ReactElement {
@@ -209,7 +302,7 @@ export function Onboarding(props: {
         return (
             <Created
                 result={props.result}
-                blank={blankSecrets(props.offer.steps, props.answers)}
+                blank={blankSecrets(props.offer.steps, props.answers, props.result.secretsFromEnv)}
                 onOpen={props.onOpen}
             />
         )
@@ -232,23 +325,47 @@ export function Onboarding(props: {
         >
             <p className="sub">
                 The same questions <code>{DEFAULT_BRAND.slug} init</code> asks, served from the same
-                walk. What you leave alone takes its default. The agent is adopted into this server
-                as it is created — there is no second command.
+                walk. What you leave alone takes its default. It can read and write files and run
+                commands, and asks you before anything risky; channels and the rest are added once
+                it exists. The agent is adopted into this server as it is created — there is no
+                second command.
             </p>
-            {visible.map((step) => (
-                <Field
-                    key={step.step}
-                    step={step}
-                    value={props.answers[step.step] ?? ""}
-                    invalid={props.touched && missingSteps.has(step.step)}
-                    disabled={props.busy}
-                    onChange={(value) => props.onAnswer(step.step, value)}
-                />
-            ))}
+            {visible.map((step) => {
+                const slot = SLOT_OF[step.step]
+                const model = slot === undefined ? undefined : props.models?.[slot]
+                const onList = props.onList
+                return (
+                    <Field
+                        key={step.step}
+                        step={step}
+                        value={props.answers[step.step] ?? ""}
+                        invalid={props.touched && missingSteps.has(step.step)}
+                        disabled={props.busy}
+                        {...(model === undefined ? {} : { model })}
+                        {...(slot === undefined || onList === undefined
+                            ? {}
+                            : { onFocus: () => onList(slot) })}
+                        onChange={(value) => props.onAnswer(step.step, value)}
+                    />
+                )
+            })}
             {props.error === undefined ? null : <p className="error">{props.error}</p>}
             <button type="submit" disabled={props.busy}>
-                {props.busy ? "creating…" : "create agent"}
+                {props.busy ? "creating…" : props.unverified ? "create anyway" : "check and create"}
             </button>
+            {props.unverified ? (
+                <>
+                    {props.onCheck === undefined ? null : (
+                        <button type="button" disabled={props.busy} onClick={props.onCheck}>
+                            check again
+                        </button>
+                    )}
+                    <p className="sub">
+                        A model did not pass its check. Check again, pick another model, or create
+                        the agent anyway.
+                    </p>
+                </>
+            ) : null}
             {props.touched && missing.length > 0 ? (
                 <p className="sub error">
                     {missing.map((step) => step.prompt).join(", ")} — still needed.

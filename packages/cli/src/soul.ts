@@ -11,9 +11,16 @@
  * purpose: an unedited scaffold keeps reporting itself until a person has written every section.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { basename, dirname, join } from "node:path"
-import { HarnessError, parseWorkspaceFile } from "@dispach/core"
+import { existsSync } from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
+import {
+    type AgentFiles,
+    HarnessError,
+    isLinkRefusal,
+    manifestFiles,
+    parseWorkspaceFile,
+    plainFiles,
+} from "@dispach/core"
 import { EXIT_OK } from "#lib/const"
 
 export interface SoulOptions {
@@ -36,10 +43,12 @@ export function soulCommand(options: SoulOptions): number {
         })
     }
 
+    const files = filesFor(options.file)
     let raw: string
     try {
-        raw = readFileSync(options.file, "utf8")
-    } catch {
+        raw = files.readFileSync(options.file, "utf8")
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         throw new HarnessError({
             code: "cli_soul_file_missing",
             message: `${options.file} is not readable.`,
@@ -51,7 +60,7 @@ export function soulCommand(options: SoulOptions): number {
     const out =
         options.out ?? join(dirname(options.file), `${source.replace(/\.md$/i, "")}.compact.md`)
 
-    if (existsSync(out)) {
+    if (files.existsSync(out)) {
         throw new HarnessError({
             code: "cli_soul_out_exists",
             message: `${out} already exists, and a scaffold must not overwrite a file someone has edited.`,
@@ -64,7 +73,7 @@ export function soulCommand(options: SoulOptions): number {
     const { body } = parseWorkspaceFile(source, raw)
     const scaffold = buildScaffold(source, body)
 
-    writeFileSync(out, scaffold, "utf8")
+    files.writeFileSync(out, scaffold)
     process.stdout.write(
         `wrote ${out}\n` +
             `\n` +
@@ -75,6 +84,15 @@ export function soulCommand(options: SoulOptions): number {
             `  2. Name the file in context.soul.distilled.\n`,
     )
     return EXIT_OK
+}
+
+/** The files of the agent this document belongs to: the nearest agent.yaml above it, or none. */
+function filesFor(file: string): AgentFiles {
+    for (let dir = dirname(resolve(file)); ; dir = dirname(dir)) {
+        const manifest = join(dir, "agent.yaml")
+        if (existsSync(manifest)) return manifestFiles(manifest)
+        if (dirname(dir) === dir) return plainFiles
+    }
 }
 
 /**

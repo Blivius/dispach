@@ -69,9 +69,9 @@ export const COMMANDS: readonly CommandSpec[] = [
         name: "init",
 
         inSession: "hidden",
-        // Not the bootstrap's: `init` asks whether to keep a server running, and a bootstrap that
-        // installed one before the question was asked made the answer decorative. `init` starts
-        // the host itself, after the files exist, when the answer is `service`.
+        // Not the bootstrap's: `init` starts the host itself, after the files exist, so the service it
+        // adopts the agent onto is one that agent can already load. Always, unless `--daemon none`
+        // (decision 21.34): running in the background is what this is.
         needsServer: false,
         summary: "create a new agent: manifest, workspace, and env files",
         // No positional. It used to be the target *directory*, which read as the agent's name and
@@ -97,8 +97,58 @@ export const COMMANDS: readonly CommandSpec[] = [
                 // ollama | custom" while `PRESETS` had grown to nine — a hand-kept copy beside a
                 // real table, which is the drift this repo keeps paying for and which `--help`
                 // exists to be the authority on.
-                help: `model endpoint: ${PRESETS.map((preset) => preset.id).join(" | ")}`,
+                help: `the old name for --provider: ${PRESETS.map((preset) => preset.id).join(" | ")}`,
                 defaultHelp: "openai",
+            },
+            {
+                name: "provider",
+                kind: "string",
+                placeholder: "id",
+                help: "model provider: a catalogue id (openai, anthropic, deepseek, ollama…) or custom",
+                defaultHelp: "openai",
+            },
+            {
+                name: "auth",
+                kind: "string",
+                placeholder: "how",
+                help: "how it reaches the provider: key | saved | signin | chain | profile",
+            },
+            {
+                name: "profile",
+                kind: "string",
+                placeholder: "name",
+                help: "AWS profile, with --auth profile",
+            },
+            {
+                name: "credential",
+                kind: "string",
+                placeholder: "name",
+                help: "a key saved with `auth add` (openrouter, openrouter@work)",
+            },
+            {
+                name: "fallback-provider",
+                kind: "string",
+                placeholder: "id",
+                help: "the fallback model's provider, or none",
+                defaultHelp: "none",
+            },
+            {
+                name: "fallback-model",
+                kind: "string",
+                placeholder: "id",
+                help: "the fallback model id",
+            },
+            {
+                name: "fallback-base-url",
+                kind: "string",
+                placeholder: "url",
+                help: "the fallback's endpoint, for a custom or a local one",
+            },
+            {
+                name: "fallback-region",
+                kind: "string",
+                placeholder: "aws-region",
+                help: "AWS region, for a Bedrock fallback",
             },
             { name: "model", kind: "string", placeholder: "id", help: "model id" },
             { name: "base-url", kind: "string", placeholder: "url", help: "endpoint base URL" },
@@ -106,21 +156,29 @@ export const COMMANDS: readonly CommandSpec[] = [
                 name: "region",
                 kind: "string",
                 placeholder: "aws-region",
-                help: "AWS region, with --preset bedrock (credentials come from the AWS chain)",
+                help: "AWS region, with --provider amazon-bedrock",
             },
             {
                 name: "api-key-env",
                 kind: "string",
                 placeholder: "VAR",
-                help: "env var that will hold the key; omitted for ollama",
-                defaultHelp: "MODEL_API_KEY",
+                help: "env var that will hold the key; omitted for a local server",
+                defaultHelp: "the provider's own, e.g. OPENAI_API_KEY",
             },
             {
                 name: "system",
                 kind: "string",
                 placeholder: "level",
                 help: "what it may touch on this machine: none | read | write | full",
-                defaultHelp: "none",
+                // Not asked since 21.34: the approval card asks before anything risky instead.
+                defaultHelp: "full, asking before anything risky",
+            },
+            {
+                name: "approvals",
+                kind: "string",
+                placeholder: "mode",
+                help: "with --system full: ask before risky commands, or allow everything above the floor",
+                defaultHelp: "ask",
             },
             {
                 name: "web",
@@ -755,7 +813,7 @@ export const COMMANDS: readonly CommandSpec[] = [
             {
                 name: "channel",
                 required: false,
-                help: "which channel — its id, not its type. Optional when the agent has exactly one",
+                help: "which channel — its id, not its type, or `telegram` / `whatsapp` for pair to add one. Optional when the agent has exactly one",
             },
         ],
         flags: [JSON_FLAG],
@@ -971,42 +1029,64 @@ export const COMMANDS: readonly CommandSpec[] = [
     },
     {
         /**
-         * Sign in with ChatGPT (decision 18.3). `inSession: "hidden"`: a sign-in opens a browser and
-         * waits for it, which a pane would sit on. Not `credential`: that mints keys *for* this server,
-         * and this signs in *to* someone else's.
+         * Credentials this machine's agents use: saved keys and the sign-ins providers allow
+         * (decisions 18.3, 21.3–21.7). `inSession: "hidden"`: a sign-in opens a browser and waits,
+         * and a key is typed at a hidden prompt — a pane would sit on both. Not `credential`: that
+         * mints keys *for* this server, and this signs in *to* someone else's.
          */
         name: "auth",
         inSession: "hidden",
-        // Signs in to OpenAI, not to a host: no server is involved.
+        // Signs in to providers and saves keys on this machine: no server is involved.
         needsServer: false,
-        summary: "sign in with ChatGPT so your own agents can use your ChatGPT plan",
+        summary: "save API keys and sign in to OpenAI or OpenRouter for your agents",
         args: [
             {
                 name: "provider",
-                required: true,
-                help: "who to sign in with",
+                required: false,
+                help: "a provider, or what to do (list is the default)",
                 choices: [
-                    { value: "chatgpt", help: "your ChatGPT plan, through OpenAI's Responses API" },
+                    { value: "list", help: "what is saved on this machine" },
+                    { value: "add", help: "save a provider's API key: auth add <provider>" },
+                    { value: "remove", help: "forget a saved key: auth remove <provider>[@label]" },
+                    { value: "openai", help: "Sign in with ChatGPT (also: chatgpt)" },
+                    { value: "openrouter", help: "sign in to OpenRouter, which creates a key" },
+                    {
+                        value: "bedrock",
+                        help: "check AWS access to Bedrock, or save a Bedrock API key",
+                    },
                 ],
             },
             {
                 name: "action",
-                required: true,
-                help: "what to do",
+                required: false,
+                help: "for a sign-in, what to do (status is the default); for add and remove, the provider",
                 choices: [
-                    { value: "login", help: "sign in in the browser and save the account" },
-                    { value: "logout", help: "revoke and forget the active account" },
-                    { value: "status", help: "which accounts are signed in" },
+                    { value: "login", help: "sign in in the browser and save it" },
+                    { value: "logout", help: "sign out, or forget the key a sign-in created" },
+                    { value: "status", help: "what is signed in, and the plan's models" },
                 ],
             },
         ],
         flags: [
             {
+                name: "label",
+                kind: "string",
+                help: "save under <provider>@<label>, to keep several keys",
+            },
+            {
+                name: "device",
+                kind: "boolean",
+                help: "no browser on this machine (SSH, a container): paste the result back instead",
+            },
+            { name: "region", kind: "string", help: "bedrock: the AWS region" },
+            { name: "profile", kind: "string", help: "bedrock: a named AWS profile" },
+            { name: "api-key", kind: "boolean", help: "bedrock: save a Bedrock API key instead" },
+            {
                 name: "no-open",
                 kind: "boolean",
                 help: "print the sign-in link instead of opening a browser",
             },
-            { name: "json", kind: "boolean", help: "status as JSON" },
+            { name: "json", kind: "boolean", help: "output as JSON" },
         ],
     },
     {

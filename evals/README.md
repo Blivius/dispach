@@ -18,6 +18,7 @@ comes from. Negative results are listed with the positive ones.
 | [`history-cache`](history-cache/) | History cache marks: does the next turn read the conversation from the cache? | [`results.json`](history-cache/results.json) | not recorded |
 | [`memory`](memory/) | Memory retrieval | [`results.json`](memory/results.json) | 2026-10-20 |
 | [`nlt-heredoc`](nlt-heredoc/) | evals/nlt-heredoc — multi-line values through the NLT parser | [`results.json`](nlt-heredoc/results.json) | 2026-09-13 |
+| [`opentui-spike`](opentui-spike/) | OpenTUI spike (decision 21.31) | [`results.json`](opentui-spike/results.json) | not recorded |
 | [`phases`](phases/) | Phase-scoped tool visibility, measured — and the number is negative | [`results.json`](phases/results.json) | not recorded |
 | [`prompt-style`](prompt-style/) | promptStyle — the two open questions, measured | [`results.json`](prompt-style/results.json) | 2026-08-14 |
 | [`rules`](rules/) | `perRuleSuccess`, measured | [`results.json`](rules/results.json) | not recorded |

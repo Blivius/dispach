@@ -109,6 +109,10 @@ export async function serve(options: ServeOptions): Promise<RunningServer> {
         // nothing. `serve.test.ts` walks this literal against `HandlerOptions` now.
         ...(options.channels === undefined ? {} : { channels: options.channels }),
         ...(options.chatgptPlan === undefined ? {} : { chatgptPlan: options.chatgptPlan }),
+        ...(options.openrouterSignIn === undefined
+            ? {}
+            : { openrouterSignIn: options.openrouterSignIn }),
+        ...(options.providers === undefined ? {} : { providers: options.providers }),
         ...(options.remover === undefined ? {} : { remover: options.remover }),
         ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
         ...(options.home === undefined ? {} : { home: options.home }),

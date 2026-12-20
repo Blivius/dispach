@@ -25,7 +25,7 @@ import {
     type ModelTransport,
     type RetryPolicy,
 } from "@dispach/core"
-import { containerCredentials } from "./credentials.ts"
+import { bearerAuth, containerCredentials } from "./credentials.ts"
 import { classify } from "./errors.ts"
 import { cachesPrompts, converseInput, roleWarnings, thinkingStyle } from "./request.ts"
 import { toChunks } from "./stream.ts"
@@ -41,8 +41,17 @@ export type ConverseSend = (
     signal: AbortSignal,
 ) => Promise<AsyncIterable<ConverseStreamOutput>>
 
+/**
+ * What a sender is built from: the manifest's options plus, when the role names a key (`apiKeyEnv`
+ * or a saved `credential:`), a Bedrock API key read from the role's environment. Never a manifest
+ * field: `optionsSchema` refuses one.
+ */
+export interface SenderOptions extends BedrockOptions {
+    readonly bearerToken?: string
+}
+
 /** Builds a sender for a region and profile. The default imports the SDK lazily. */
-export type SenderFactory = (options: BedrockOptions) => Promise<ConverseSend>
+export type SenderFactory = (options: SenderOptions) => Promise<ConverseSend>
 
 export const sdkSender: SenderFactory = async (options) => {
     const sdk = await import("@aws-sdk/client-bedrock-runtime")
@@ -54,6 +63,7 @@ export const sdkSender: SenderFactory = async (options) => {
         maxAttempts: 1,
         ...(options.profile === undefined ? {} : { profile: options.profile }),
         ...(container === undefined ? {} : { credentials: container }),
+        ...bearerAuth(options.bearerToken),
     })
     return async (input, signal) => {
         const response = await client.send(new sdk.ConverseStreamCommand(input), {
@@ -173,11 +183,21 @@ export function bedrockTransport(senderFactory: SenderFactory = sdkSender): Mode
             }
             const policy = context.retry ?? DEFAULT_RETRY
             let sender: Promise<ConverseSend> | undefined
+            // A Bedrock API key, when the role names one. Read at load like every other transport's
+            // key name; the value itself is the role's environment's, which is where a saved
+            // `credential:` puts it (decision 21.4).
+            const keyEnv = context.config.apiKeyEnv
+            const bearerToken =
+                keyEnv === undefined ? undefined : (context.env ?? process.env)[keyEnv]
+            const senderOptions: SenderOptions =
+                bearerToken === undefined || bearerToken === ""
+                    ? options
+                    : { ...options, bearerToken }
 
             return {
                 id: context.id,
                 async *chat(request, signal): AsyncIterable<ChatChunk> {
-                    sender ??= senderFactory(options)
+                    sender ??= senderFactory(senderOptions)
                     const send = await sender
                     let input = converseInput(request, context.config)
                     let stripped = false

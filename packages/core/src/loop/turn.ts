@@ -29,14 +29,16 @@ import {
 } from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
 import type { EventContext, TurnEndReason } from "../events/types.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import { imageReference } from "../media/image-input.ts"
 import type { ChatMessage, ImageInput, ToolDefinition } from "../model/provider.ts"
 import { type ResolvedRole, requestParamsFor } from "../model/roles.ts"
 import { compose, type Middleware } from "../plugins/middleware.ts"
+import { isChildSession } from "../team/child-session.ts"
 import type { ParsedOutput, StepOutput, ToolDialect } from "../tools/dialect/dialect.ts"
 import { nativeWireTokens } from "../tools/dialect/native.ts"
 import type { EventDetail } from "../tools/event-detail.ts"
-import { type ApprovalRequest, type ExecuteInput, executeIntents } from "../tools/execute.ts"
+import { type Approver, type ExecuteInput, executeIntents } from "../tools/execute.ts"
 import {
     missedSetNote,
     reachableGroups,
@@ -111,6 +113,7 @@ export interface ToolRuntime {
     readonly wireTokens: number
     /** The agent's directory. A tool touching the filesystem resolves against it, not the cwd. */
     readonly dir: string
+    readonly files: AgentFiles
     /** Routed slugs whose subagent declares its own `timeoutMs`, used instead of the tool bound. */
     readonly timeoutFor?: ReadonlyMap<string, number>
     /** Where `memory_write` lands, resolved from the workspace at load. Absent means no workspace
@@ -143,7 +146,7 @@ export interface ToolRuntime {
      * channel, an HTTP surface — and absent for an unattended run, which is what makes
      * `tools.policy.onNoApprover` the answer there rather than an indefinite wait.
      */
-    readonly approve?: (request: ApprovalRequest) => Promise<boolean>
+    readonly approve?: Approver
     /** Injected so a tool that reads the clock is testable. */
     readonly now?: () => Date
 }
@@ -257,6 +260,8 @@ export interface TurnInput {
     readonly from?: TurnSender
     /** Who the turn acts for, handed to every tool as `ToolContext.actingParticipant`. Absent: nobody. */
     readonly participant?: ActingParticipant
+    /** Nobody can answer an approval (decision 21.23). Handed to every tool as `ToolContext.unattended`. */
+    readonly unattended?: boolean
     /**
      * A sentence the runtime puts before the input, outside any fence around it: a stand-in's
      * instructions. Runtime-authored, so it is not the sender's text and is not framed as theirs.
@@ -637,6 +642,14 @@ export function unloadedReachable(
     return reachableGroups(groups, available).filter((group) => !loaded.has(group.name))
 }
 
+/**
+ * The refusals a delegated run shares with the turn that delegated it, by the run's session. One count
+ * for the whole request, so a no given on either side is known on both: a child is not told to make the
+ * call its parent was just refused, and the parent is not told to make the one its child was. The session
+ * key is minted for one run, and the delegating turn removes it when it ends.
+ */
+const delegatedRefusals = new Map<string, { count: number }>()
+
 async function runTurnCore(input: TurnInput): Promise<TurnResult> {
     const turnId = input.turnId ?? newTurnId()
     const context: EventContext = {
@@ -674,6 +687,28 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
     const inputTrust = trustOfSender(input.from)
 
     const link = linkSignals(input.signal, input.limits.turnTimeoutMs)
+
+    /**
+     * Once a person has said no, no nudge is sent: every note asks for the call or for more looking, so
+     * sending one is the runtime arguing with the person. `approval.resolved` with `by: "approver"` is
+     * the signal that means it: a policy deny asks nobody, and a crashed or abandoned approver decided
+     * nothing. The count is shared with the runs this turn delegates (`delegatedRefusals`).
+     */
+    const refusals = delegatedRefusals.get(input.sessionKey) ?? { count: 0 }
+    /** How many of those refusals had happened when the model last wrote something visible. */
+    let refusalsAnswered = 0
+    const delegated: string[] = []
+    const unwatch = [
+        input.bus.on("handoff.start", (event) => {
+            if (event.type !== "handoff.start" || event.turnId !== turnId) return
+            delegated.push(event.data.sessionKey)
+            delegatedRefusals.set(event.data.sessionKey, refusals)
+        }),
+        input.bus.on("approval.resolved", (event) => {
+            if (event.type !== "approval.resolved" || event.turnId !== turnId) return
+            if (!event.data.granted && event.data.by === "approver") refusals.count += 1
+        }),
+    ]
 
     let text = ""
     let reasoning = ""
@@ -1267,6 +1302,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
             if (parsed.text !== "") text = text === "" ? parsed.text : `${text}\n\n${parsed.text}`
             if (parsed.text !== "") finalText = parsed.text
             if (parsed.text !== "") withdrawnUnanswered = false
+            if (parsed.text.trim() !== "") refusalsAnswered = refusals.count
             pendingProse = parsed.text
 
             if (step.aborted) break
@@ -1402,7 +1438,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                 // A step that ends the turn without doing what it needs (nothing visible after a tool
                 // result, or a promise to act with no call) gets one framed note and one more step.
                 const silence =
-                    tools === undefined || nudged
+                    tools === undefined || nudged || refusals.count > 0
                         ? undefined
                         : silenceOf(parsed.text, trace, sideEffects)
                 // Decision 18.2's backstop: a reply that says it has nothing, cannot see or check
@@ -1424,6 +1460,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     silence === undefined &&
                     tools !== undefined &&
                     !nudged &&
+                    refusals.count === 0 &&
                     !looked &&
                     notLoaded.length > 0 &&
                     tools.registry.has(TOOLS_LOAD) &&
@@ -1489,6 +1526,23 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                         message:
                             "The reply was withdrawn as wrong, and the model then ended the turn without writing another, so the person has no answer.",
                         hint: "The model was sent back once to check its work and stopped without a word. Asking again usually gets an answer; if it keeps happening on this model, the task may need a more capable one.",
+                    }
+                    error = detail
+                    input.bus.emit("agent.warning", detail, context)
+                    break
+                }
+                // Nothing after the person's no. Not nudged, and not `final` either: an empty reply
+                // recorded as a clean answer is the silent ending rule 8 forbids. Prose beside a later
+                // call is a reply; prose from before the refusal is not. Except in a delegated
+                // run: its answer is the artifact it submitted, an error here would throw that away, and
+                // a run that submitted nothing is already reported to the turn that delegated it.
+                if (refusals.count > refusalsAnswered && !isChildSession(input.sessionKey)) {
+                    reason = "error"
+                    const detail: ErrorDetail = {
+                        code: "no_reply_after_refusal",
+                        message:
+                            "A person refused a tool call in this turn, so that call did not run, and the model then ended the turn without writing a reply.",
+                        hint: "The refusal was kept and the model was not asked to try again. Send another message to say what you want instead; if the model often stops without a word, the task may need a more capable one.",
                     }
                     error = detail
                     input.bus.emit("agent.warning", detail, context)
@@ -1619,6 +1673,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                               sessionKey: input.sessionKey,
                               turnId,
                               dir: tools.dir,
+                              files: tools.files,
                               ...(tools.writeTarget === undefined
                                   ? {}
                                   : { writeTarget: tools.writeTarget }),
@@ -1697,6 +1752,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                               deadlineMs: input.limits.toolTimeoutMs,
                               now: tools.now ?? (() => new Date()),
                               actingParticipant: input.participant ?? null,
+                              unattended: input.unattended === true,
                               attach: (file) => {
                                   attachments.push(file)
                               },
@@ -1735,6 +1791,9 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                       })
 
             if (outcome.results.some((result) => result.ok)) looked = true
+            // `approvalMiddleware` asks a person too, and a middleware has no bus to say so on.
+            if (outcome.results.some((result) => result.error?.code === "denied_by_approval"))
+                refusals.count += 1
 
             transientFailed =
                 outcome.results.length > 0 && outcome.results.every(failedTransiently)
@@ -1857,6 +1916,8 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
         }
     } finally {
         link.dispose()
+        for (const off of unwatch) off()
+        for (const key of delegated) delegatedRefusals.delete(key)
     }
 
     const durationMs = Math.round(performance.now() - started)
@@ -1877,8 +1938,10 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
     // If a mutating tool succeeded, that happened — the email left, the row was written — and
     // discarding the record would let the next turn cheerfully do it again. So a turn that both
     // acted and failed keeps its trace, and the failure itself is on the turn row and in the pinned
-    // error slot next turn.
-    const appended: ChatMessage[] = reason !== "error" || sideEffects ? trace : []
+    // error slot next turn. A person's refusal is kept for the same reason: without it the next turn
+    // has no record that they said no, or of the note saying why, and asks again.
+    const appended: ChatMessage[] =
+        reason !== "error" || sideEffects || refusals.count > 0 ? trace : []
 
     input.bus.emit(
         "turn.end",

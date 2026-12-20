@@ -10,7 +10,6 @@
  * that reliably degrades a small model.
  */
 
-import { appendFile, mkdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
     artifactNotFound,
@@ -21,6 +20,7 @@ import {
     phaseUnknown,
     workspaceNotEditable,
 } from "../errors.ts"
+import { plainFiles } from "../files/agent-files.ts"
 import { PHASE_SET } from "../loop/phases.ts"
 import { appendNote, injectedTokens } from "../memory/writer.ts"
 import { artifactTrust } from "./trust.ts"
@@ -171,6 +171,7 @@ async function savePrivately(
     context: ToolContext,
 ): Promise<string> {
     const target = context.writeTarget
+    const files = context.files ?? plainFiles
 
     // A workspace that declares a memory file and makes it read-only is refused out loud. The
     // tempting alternative — quietly falling back to the default file — would put the note
@@ -201,6 +202,7 @@ async function savePrivately(
                 text,
                 tags,
                 now: context.now(),
+                files,
             })
             // The shortfall is surfaced to the model, not swallowed. It means the *next load* will
             // fail on this file, and the model is the only participant here who can stop writing
@@ -213,12 +215,12 @@ async function savePrivately(
             return `Saved to ${result.file}. Moved ${result.evicted} older ${result.evicted === 1 ? "note" : "notes"} into ${result.archives.join(", ")}, still searchable.`
         }
 
-        await appendFile(target.path, line, "utf8")
+        await files.writeFile(target.path, line, { flag: "a" })
         // Over budget with no eviction declared is reported here, because the thing that fails is
         // the *next load* — and by then nobody is looking at this observation. Hard rule 8: the
         // agent is told now, while it can stop writing to the file.
         if (target.budget !== undefined) {
-            const over = injectedTokens(await readFile(target.path, "utf8")) - target.budget
+            const over = injectedTokens(await files.readFile(target.path, "utf8")) - target.budget
             if (over > 0) {
                 return `Saved to ${target.name}, which is now ${over} tokens over its ${target.budget}-token budget. The agent will not load until that is fixed: add \`eviction: oldest\` to its frontmatter so older notes move to the memory directory, or raise the budget.`
             }
@@ -231,8 +233,8 @@ async function savePrivately(
     // No workspace declared anywhere to write. The agent's own directory it is — the same place
     // the memory subsystem will index when it lands.
     const dir = join(context.dir, MEMORY_DIR)
-    await mkdir(dir, { recursive: true })
-    await appendFile(join(dir, MEMORY_FILE), line, "utf8")
+    files.mkdirSync(dir)
+    await files.writeFile(join(dir, MEMORY_FILE), line, { flag: "a" })
 
     return `Saved to ${MEMORY_DIR}/${MEMORY_FILE}.`
 }
@@ -503,6 +505,7 @@ export function toolContext(overrides: Partial<ToolContext> = {}): ToolContext {
         sessionKey: overrides.sessionKey ?? "local:default",
         turnId: overrides.turnId ?? "t_none",
         dir: overrides.dir ?? process.cwd(),
+        ...(overrides.files === undefined ? {} : { files: overrides.files }),
         signal: overrides.signal ?? new AbortController().signal,
         deadlineMs: overrides.deadlineMs ?? 120_000,
         now: overrides.now ?? (() => new Date()),

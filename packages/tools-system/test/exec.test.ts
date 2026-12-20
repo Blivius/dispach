@@ -11,7 +11,21 @@
  */
 
 import { expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import {
+    chmodSync,
+    chownSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs"
+import { open } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { toolContext } from "@dispach/core"
@@ -20,18 +34,21 @@ import {
     EXEC_SPEC,
     effectiveTimeout,
     execHandler,
+    execTool,
     MAX_TIMEOUT_MS,
 } from "../src/exec.ts"
 import { INLINE_CAP, readOutput, stripLeadingEcho } from "../src/output.ts"
+import { spillDir } from "../src/paths.ts"
 import { SystemProvider } from "../src/provider.ts"
-import { resolveRoots } from "../src/root.ts"
+import { outputDir, resolveRoots } from "../src/root.ts"
 import {
     backgroundable,
     backgroundedCommands,
-    buildWrapper,
     commandLine,
     MAX_BACKGROUNDED,
+    readStatus,
     reapBackgrounded,
+    WRAPPER,
 } from "../src/run.ts"
 import { ShellSessions } from "../src/session.ts"
 
@@ -368,7 +385,7 @@ test("small output leaves nothing behind in the spill directory", async () => {
     const output = await handler(dir)({ command: "echo tidy" }, toolContext({ dir }))
     expect(output).toBe("tidy")
     // No path is offered, so keeping the file would be litter nobody will ever open.
-    expect(output.includes(tmpdir())).toBe(false)
+    expect(output.includes(spillDir())).toBe(false)
 })
 
 test("readOutput reports the size before the preview was taken", async () => {
@@ -383,35 +400,191 @@ test("readOutput reports the size before the preview was taken", async () => {
 
 // ─── the wrapper and the terminal ────────────────────────────────────────────────────────
 
-test("the wrapper captures the exit code on the line after the command", () => {
-    const wrapper = buildWrapper("echo hi", "/tmp/s")
-    const lines = wrapper.split("\n")
-    expect(lines[0]).toBe("echo hi")
-    // On the very next line, before anything else can overwrite `$?` — and on its own line, because
-    // a command may legitimately end in a comment, a `&`, or a here-document.
-    expect(lines[1]).toBe("__code=$?")
+/** `/bin/sh` is bash on macOS and several Linux systems, dash on the rest, so both are named here. */
+const SHELLS = ["bash", "dash"].filter((shell) => Bun.which(shell) !== null)
+
+test("in bash and dash, a command may use any descriptor and the status still arrives", async () => {
+    const commands = ["exec 3>mine; echo hi >&3; cat mine"]
+    // dash has no descriptors of two digits; bash keeps its own copy of 3 at 10.
+    const high = ["exec 10>mine; echo hi >&10; cat mine", "exec 200>mine; echo hi >&200; cat mine"]
+    for (const shell of SHELLS) {
+        // As it runs when it is `/bin/sh`.
+        const start = [...(shell === "bash" ? ["--posix"] : []), "-c", WRAPPER, shell]
+        for (const command of shell === "bash" ? [...commands, ...high] : commands) {
+            const dir = realpathSync(tempDir())
+            const status = await open(join(dir, "status"), "w+")
+            const ran = spawnSync(shell, [...start, `cd ${dir}; ${command}; echo $#; (exit 4)`], {
+                stdio: ["ignore", "pipe", "pipe", status.fd],
+                encoding: "utf8",
+            })
+            const reported = await readStatus(status)
+            await status.close()
+            expect(ran.stderr).toBe("")
+            expect(ran.stdout).toBe("hi\n0\n")
+            expect(readFileSync(join(dir, "mine"), "utf8")).toBe("hi\n")
+            expect(reported).toEqual({ code: 4, cwd: dir })
+        }
+        // With no descriptor to report on, the command still runs and ends as itself.
+        const bare = spawnSync(shell, [...start, "echo hi; (exit 4)"], {
+            encoding: "utf8",
+        })
+        expect([bare.stdout, bare.status]).toEqual(["hi\n", 4])
+    }
 })
 
-test("a status path containing a quote is escaped rather than breaking the wrapper", () => {
-    const wrapper = buildWrapper("true", "/tmp/it's here")
-    expect(wrapper.includes(`'/tmp/it'\\''s here'`)).toBe(true)
+test("a status the wrapper did not write is not believed", async () => {
+    const dir = tempDir()
+    for (const [text, read] of [
+        ["DATA\n0\n/tmp\n", {}],
+        ["0 files\n/tmp\n", {}],
+        ["7\n0\n/tmp\n", { code: 7 }],
+        ["", {}],
+    ] as const) {
+        writeFileSync(join(dir, "status"), text)
+        const status = await open(join(dir, "status"), "r")
+        const reported = await readStatus(status)
+        await status.close()
+        expect(reported).toEqual(read)
+    }
 })
 
-test("the two script conventions are both argv, so nothing is quoted twice", () => {
-    const linux = commandLine("echo hi", true, "linux")
+test("a long command full of quotes starts, with and without a terminal", async () => {
+    const dir = tempDir()
+    // One argument holds 128 KB on Linux, and a terminal's is quoted, which makes it longer.
+    for (const [size, pty] of [
+        [100_000, false],
+        [60_000, true],
+    ] as const) {
+        const text = "x = 'a' + 'b'\n".repeat(size / 14)
+        const command = `cat > big <<'EOF'\n${text}EOF\nwc -c < big`
+        const output = await handler(dir)({ command, pty }, toolContext({ dir }))
+        expect(output.trim()).toBe(String(text.length))
+    }
+})
+
+test("the output folder is used only when it is this user's own", async () => {
+    const before = process.env.DISPACH_HOME
+    const temp = tempDir()
+    process.env.DISPACH_HOME = temp
+    try {
+        const shared = spillDir()
+        const run = (confineReads: boolean) =>
+            execHandler({
+                sessions: new ShellSessions(),
+                env: process.env,
+                roots: resolveRoots(temp, [], confineReads),
+            })({ command: "echo hi" }, toolContext({ dir: temp }))
+        expect(await run(true)).toBe("hi")
+        expect(statSync(shared).mode & 0o777).toBe(0o700)
+
+        const elsewhere = tempDir()
+        for (const at of [outputDir(temp), shared]) {
+            rmSync(at, { recursive: true })
+            symlinkSync(elsewhere, at)
+            await expect(run(true)).rejects.toThrow(/it is a link/)
+            rmSync(at)
+            mkdirSync(at)
+            chmodSync(at, 0o777)
+            await expect(run(true)).rejects.toThrow(/other users can write/)
+            chmodSync(at, 0o700)
+            // Only root can give a folder away.
+            if (process.geteuid?.() === 0) {
+                chownSync(at, 12345, 12345)
+                await expect(run(true)).rejects.toThrow(/another user owns it/)
+                chownSync(at, 0, 0)
+            }
+        }
+        expect(readdirSync(elsewhere)).toEqual([])
+        expect(await run(true)).toBe("hi")
+        expect(await run(false)).toBe("hi")
+    } finally {
+        if (before === undefined) delete process.env.DISPACH_HOME
+        else process.env.DISPACH_HOME = before
+    }
+})
+
+test("spilled output is kept in the runtime's state folder, not the temp directory (21.64)", async () => {
+    // A container's /tmp is often memory: one long output there took down a 300 MB runtime, and a
+    // restart emptied it while the model still held the path.
+    const before = { home: process.env.DISPACH_HOME, temp: process.env.TMPDIR }
+    const state = tempDir()
+    const temp = tempDir()
+    const dir = tempDir()
+    process.env.DISPACH_HOME = state
+    process.env.TMPDIR = temp
+    try {
+        for (const confineReads of [false, true]) {
+            const output = await execHandler({
+                sessions: new ShellSessions(),
+                env: process.env,
+                roots: resolveRoots(dir, [], confineReads),
+            })(
+                { command: "awk 'BEGIN { while (i++ < 2000) print \"0123456789\" }'" },
+                toolContext({ dir }),
+            )
+            const path = /(\/[^\s]+\.log)/.exec(output)?.[1] ?? ""
+            expect(path.startsWith(`${join(state, "output")}/`)).toBe(true)
+            expect(readdirSync(temp)).toEqual([])
+        }
+    } finally {
+        for (const [key, value] of [
+            ["DISPACH_HOME", before.home],
+            ["TMPDIR", before.temp],
+        ] as const) {
+            if (value === undefined) delete process.env[key]
+            else process.env[key] = value
+        }
+    }
+})
+
+test("a command may end in a comment, a here-document or &, and use descriptor 3 itself", async () => {
+    const dir = realpathSync(tempDir())
+    mkdirSync(join(dir, "sub"))
+    for (const pty of [false, true]) {
+        const endings: [string, string][] = [
+            ["echo hi # a comment", "hi"],
+            ["cat <<END\nhi\nEND", "hi"],
+            ["cat <<END\nhi", "hi"],
+            ["# nothing else", ""],
+            ["sleep 0.1 &", ""],
+            // The shell's own two lines must not land in a file the command opened.
+            ["exec 3>mine.txt; echo hi >&3; cat mine.txt", "hi"],
+            ["exec 3>&-", ""],
+        ]
+        for (const [ending, said] of endings) {
+            const run = handler(dir)
+            const output = await run({ command: `cd sub\n${ending}`, pty }, toolContext({ dir }))
+            expect(output).toContain(`The working directory is now ${join(dir, "sub")}`)
+            expect(output).toContain(said)
+            expect(output).not.toContain("exit code")
+        }
+        expect(readFileSync(join(dir, "sub", "mine.txt"), "utf8")).toBe("hi\n")
+    }
+})
+
+test("a command with no status of its own to report still ends with its exit code", async () => {
+    const dir = tempDir()
+    for (const command of ["exec sh -c 'exit 5'", "echo 'unclosed", "exit 5"]) {
+        expect(await handler(dir)({ command }, toolContext({ dir }))).toContain("exit code")
+    }
+})
+
+test("the command is an argument of its own, and only util-linux script needs it quoted", () => {
+    const linux = commandLine("echo it's", true, "linux")
     expect(linux.file).toBe("script")
-    expect(linux.args.includes("-qec")).toBe(true)
+    expect(linux.args[0]).toBe("-qec")
+    expect(linux.args[1]?.endsWith(` 'echo it'\\''s'`)).toBe(true)
     // util-linux hands its command string to $SHELL, and an interactive fish would parse it under
     // different rules than the one the wrapper was written for.
     expect(linux.env.SHELL).toBe("/bin/sh")
 
-    const bsd = commandLine("echo hi", true, "darwin")
+    const bsd = commandLine("echo it's", true, "darwin")
     expect(bsd.args[0]).toBe("-q")
-    expect(bsd.args.includes("echo hi")).toBe(true)
+    expect(bsd.args.at(-1)).toBe("echo it's")
 
-    const plain = commandLine("echo hi", false, "darwin")
+    const plain = commandLine("echo it's", false, "darwin")
     expect(plain.file).toBe("/bin/sh")
-    expect(plain.args).toEqual(["-c", "echo hi"])
+    expect(plain.args).toEqual(["-c", WRAPPER, "/bin/sh", "echo it's"])
 })
 
 test("a command under a terminal reports its own exit code, not the wrapper's", async () => {
@@ -479,4 +652,38 @@ test("two provider instances do not share a working directory", async () => {
     // Session state on the instance rather than the module: two agents in one runtime must not
     // inherit each other's directory, which module state would silently arrange.
     expect(String(output).endsWith("/inner")).toBe(false)
+})
+
+// ─── the directory an approval names ─────────────────────────────────────────────────────────
+
+test("an approval names the directory a command would run in, and nothing at the workspace root", async () => {
+    const dir = realpathSync(tempDir())
+    const inside = join(dir, "sub")
+    mkdirSync(inside)
+    symlinkSync(inside, join(dir, "link"))
+    const tool = execTool({
+        sessions: new ShellSessions(),
+        env: process.env,
+        roots: resolveRoots(dir),
+    })
+    const context = toolContext({ dir })
+    const where = (args: Record<string, unknown>) => tool.workdirOf?.(args, context)
+
+    expect(where({ command: "pwd" })).toBeUndefined()
+    expect(where({ command: "pwd", workdir: dir })).toBeUndefined()
+    expect(where({ command: "pwd", workdir: "." })).toBeUndefined()
+    expect(where({ command: "pwd", workdir: "sub" })).toBe(inside)
+    expect(where({ command: "pwd", workdir: "link" })).toBe(inside)
+    // A directory that is not there is still the one asked for; the call itself is what refuses it.
+    expect(where({ command: "pwd", workdir: join(dir, "gone") })).toBe(join(dir, "gone"))
+
+    // The remembered case: the call says nothing about a directory, and it does not run in the root.
+    await tool.handler({ command: "cd sub" }, context)
+    expect(where({ command: "touch notes.md" })).toBe(inside)
+    expect(await tool.handler({ command: "pwd" }, context)).toContain(inside)
+    expect(where({ command: "pwd", workdir: dir })).toBeUndefined()
+    // Another conversation has its own memory.
+    expect(
+        tool.workdirOf?.({ command: "pwd" }, toolContext({ dir, sessionKey: "api:other" })),
+    ).toBeUndefined()
 })

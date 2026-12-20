@@ -30,8 +30,9 @@
  * `config_set` can add to `tools.policy.allow` and pin new tools. That is privilege escalation, it
  * persists across restarts, and it is exactly what makes the tool useful. Three things bound it:
  *
- * - It is `mutating`, so the write gate applies: a turn that has read untrusted content cannot call it
- *   without a rule or an approval.
+ * - It is `mutating` and `escalates`, so the write gate applies and a rule does not satisfy it: a turn
+ *   that has read untrusted content cannot call it without a person's approval, even with
+ *   `config_set` in `policy.allow`, which `init` writes (decision 21.36).
  * - A `deny` rule can put the security fields out of reach entirely.
  * - **The floor below.** Some edits are refused whatever the policy says (`floorRefusal`): the ones that
  *   disable a guard (replacing `tools.policy.deny`, setting `tools.untrusted.onMutate` to `allow`) and the
@@ -45,7 +46,6 @@
  * arXiv 2610.06274) measure it: with the floor, 0 of 167 protected writes were saved.
  */
 
-import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
     AGENT_SETTABLE_PATHS,
@@ -53,7 +53,9 @@ import {
     decidePolicy,
     editManifest,
     isHarnessError,
+    isLinkRefusal,
     type MediaProviderFactory,
+    manifestFiles,
     parseSettingValue,
     SETTINGS,
     type Tool,
@@ -284,6 +286,7 @@ export const CONFIG_SET_SPEC: Tool["spec"] = {
     whenNotToUse:
         "on your own initiative. Say what you would change and why, and let them ask — and never to remove a restriction someone set, which is refused anyway. The change takes effect when the agent next starts, not in this conversation",
     mutating: true,
+    escalates: true,
     trust: "trusted",
     trustReason:
         "It reports the old and new value of one setting the runtime just validated, and nothing else.",
@@ -323,12 +326,16 @@ export function parseValue(raw: string): unknown {
 }
 
 export function configReadHandler(options: ConfigOptions): ToolHandler {
-    return async (args) => {
+    return async (args, context) => {
         const file = manifestPath(options)
+        // The running agent's files. Worked out from the path they would be another agent's, where a
+        // command has replaced this file with a link to that agent's.
+        const files = context.files ?? manifestFiles(file)
         let source: string
         try {
-            source = await readFile(file, "utf8")
+            source = await files.readFile(file, "utf8")
         } catch (cause) {
+            if (isLinkRefusal(cause)) throw cause
             throw configReadFailed(file, String(cause))
         }
 
@@ -482,12 +489,14 @@ export function configSetHandler(options: ConfigOptions): ToolHandler {
                 file,
                 path: path.split("."),
                 value,
+                ...(context.files === undefined ? {} : { files: context.files }),
                 ...(options.providers === undefined ? {} : { providers: options.providers }),
                 ...(options.mediaProviders === undefined
                     ? {}
                     : { mediaProviders: options.mediaProviders }),
             })
         } catch (cause) {
+            if (isLinkRefusal(cause)) throw cause
             // `isHarnessError`, not `instanceof`: this package and core are separate copies in a
             // bundle, and a class check across them fails silently (CLAUDE.md).
             if (isHarnessError(cause) && cause.code === "manifest_edit_unreadable") {

@@ -10,9 +10,10 @@
  * rendering fault.
  */
 
-import { Box, Text, useInput } from "ink"
+import { Box, Text } from "ink"
 import { useState } from "react"
 import { SelectList } from "#components/SelectList"
+import { useKeys } from "#hooks/useKeys"
 import { keyToListIntent } from "#keymap"
 import { moveSelect, type SelectState } from "#lib/select"
 import { type SessionRow, type SessionRowSource, sessionRows } from "#lib/sessions-view"
@@ -43,7 +44,7 @@ export function SessionPicker({
     const rows: readonly SessionRow[] = sessionRows(sessions, { now, columns })
     const [select, setSelect] = useState<SelectState>({ index: 0, count: rows.length })
 
-    useInput(
+    useKeys(
         (input, key) => {
             const intent = keyToListIntent(input, key)
             switch (intent.kind) {

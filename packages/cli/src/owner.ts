@@ -8,9 +8,10 @@
  */
 
 import { readFileSync } from "node:fs"
-import { BRAND, editManifest, HarnessError, readManifestHeader, SqliteStore } from "@dispach/core"
+import { BRAND, editManifest, HarnessError, SqliteStore } from "@dispach/core"
 import { EXIT_OK } from "#lib/const"
 import { reloadOnHost } from "#lib/host-actions"
+import { headerOf } from "#lib/manifest-header"
 import { claimManifest, ownerPath } from "#lib/owner"
 import { agentsDir, storePath } from "#lib/sandbox"
 
@@ -48,7 +49,7 @@ export async function ownerCommand(options: OwnerCommandOptions): Promise<number
             hint: `Name one: \`${BRAND.slug} owner adopt milo\`, or a path to its agent.yaml.`,
         })
     }
-    const agentId = readManifestHeader(manifestPath).id ?? ""
+    const agentId = headerOf(manifestPath).id ?? ""
 
     const store = await SqliteStore.open({ path: options.store ?? storePath() })
     let claimed: Awaited<ReturnType<typeof claimManifest>>

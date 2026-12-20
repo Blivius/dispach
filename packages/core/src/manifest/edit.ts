@@ -29,17 +29,22 @@
  * place that knows how an agent is named, and the id-versus-directory split has already cost a round.
  */
 
-import { readFileSync, writeFileSync } from "node:fs"
-import { readFile, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { isMap, isSeq, parseDocument } from "yaml"
-import { HarnessError, isHarnessError } from "../errors.ts"
+import { HarnessError, isHarnessError, isLinkRefusal } from "../errors.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import { type MediaProviderFactory, resolveMedia } from "../media/provider.ts"
 import type { ToolProviderFactory } from "../tools/types.ts"
+import { manifestFiles } from "./load.ts"
 import { resolveProviders } from "./providers.ts"
 import { type AgentManifest, AgentManifestSchema } from "./schema.ts"
-import { validateChannelRoles, validateSchedules, validateSubagents } from "./validate.ts"
+import {
+    policyRuleFailures,
+    validateChannelRoles,
+    validateSchedules,
+    validateSubagents,
+} from "./validate.ts"
 import { removeInSource, setInSource, uncommentInSource } from "./yaml-edit.ts"
 
 export interface ManifestEdit {
@@ -79,6 +84,11 @@ export interface ManifestEdit {
      * through: enabling a provider and then filling its secret is the intended order.
      */
     readonly mediaProviders?: Readonly<Record<string, MediaProviderFactory>>
+    /**
+     * The agent's files, from whoever has it loaded. Absent, they are worked out from the file itself,
+     * which is the wrong file when one of the agent's commands has replaced it with a link.
+     */
+    readonly files?: AgentFiles
 }
 
 export interface ManifestEditResult {
@@ -178,12 +188,23 @@ export function prepareManifestEdit(
     // Subagents too (pilot.15): `subagents` became settable, and a child naming a slug the parent does
     // not pin is refused at load, so a writer that skipped this would report success on a manifest the
     // next boot refuses. Run on every edit, because unpinning a slug a child uses is the same failure.
-    const firstSchedule =
+    // And the policy's rules, for a person's `config set` as for "don't ask again": a rule the loader
+    // refuses must not be written and reported as saved.
+    const first =
         scheduleFindings[0] ??
         validateChannelRoles(parsed.data)[0] ??
-        validateSubagents(parsed.data)[0]
-    if (firstSchedule !== undefined) {
-        throw manifestEditInvalid(dotted, `${firstSchedule.message} ${firstSchedule.hint}`)
+        validateSubagents(parsed.data)[0] ??
+        policyRuleFailures(parsed.data, { unexpanded: true })[0]
+    if (first !== undefined) {
+        // The finding may be about a setting this edit did not touch: both policy lists hold a bad rule,
+        // and neither can be fixed alone.
+        throw manifestEditInvalid(
+            dotted,
+            `${first.message} ${first.hint}`,
+            first.field === undefined || first.field.startsWith(dotted)
+                ? "Nothing was written. Change the value as the message says."
+                : `Nothing was written. The message is about ${first.field}, not the setting you changed: fix that one first, or edit the file by hand when each is waiting for the other.`,
+        )
     }
 
     // The schema alone is not the whole load. Writing `tools.providers` into a manifest that still
@@ -212,7 +233,7 @@ export function prepareManifestEdit(
  * so a surface that applies its whole configuration every time can skip the reload.
  */
 export async function editManifest(edit: ManifestEdit): Promise<ManifestEditResult> {
-    const { edits } = await editManifestChanges(edit.file, [edit])
+    const { edits } = await editManifestChanges(edit.file, [edit], edit.files)
     return edits[0] as ManifestEditResult
 }
 
@@ -224,19 +245,20 @@ export async function editManifest(edit: ManifestEdit): Promise<ManifestEditResu
  * is not a guarantee. Every check is `prepareManifestEdit`'s, so the two cannot drift.
  */
 export function editManifestSync(edit: ManifestEdit): ManifestEditResult {
+    const files = edit.files ?? manifestFiles(edit.file)
     let source: string
     try {
-        source = readFileSync(edit.file, "utf8")
+        source = files.readFileSync(edit.file, "utf8")
     } catch (cause) {
         throw manifestEditUnreadable(edit.file, cause)
     }
-    const applied = applyChanges(source, edit.file, [edit])
-    if (applied.next !== source) writeFileSync(edit.file, applied.next, "utf8")
+    const applied = applyChanges(source, edit.file, [edit], files)
+    if (applied.next !== source) files.writeFileSync(edit.file, applied.next)
     return applied.edits[0] as ManifestEditResult
 }
 
 /** One edit of several to one file: `ManifestEdit` without the file, which they share. */
-export type ManifestChange = Omit<ManifestEdit, "file">
+export type ManifestChange = Omit<ManifestEdit, "file" | "files">
 
 /**
  * Several edits to one file, applied in order, validated, and written **once** (pilot.15:
@@ -246,16 +268,18 @@ export type ManifestChange = Omit<ManifestEdit, "file">
 export async function editManifestChanges(
     file: string,
     changes: readonly ManifestChange[],
+    /** As `ManifestEdit.files`. */
+    files: AgentFiles = manifestFiles(file),
 ): Promise<{ readonly edits: readonly ManifestEditResult[]; readonly written: boolean }> {
     let source: string
     try {
-        source = await readFile(file, "utf8")
+        source = await files.readFile(file, "utf8")
     } catch (cause) {
         throw manifestEditUnreadable(file, cause)
     }
-    const applied = applyChanges(source, file, changes)
+    const applied = applyChanges(source, file, changes, files)
     const written = applied.next !== source
-    if (written) await writeFile(file, applied.next, "utf8")
+    if (written) await files.writeFile(file, applied.next)
     return { edits: applied.edits, written }
 }
 
@@ -263,11 +287,12 @@ function applyChanges(
     source: string,
     file: string,
     changes: readonly ManifestChange[],
+    files: AgentFiles,
 ): { readonly next: string; readonly edits: readonly ManifestEditResult[] } {
     let current = source
     const edits: ManifestEditResult[] = []
     for (const change of changes) {
-        const edit = { ...change, file }
+        const edit = { ...change, file, files }
         const prepared = prepareManifestEdit(current, edit)
         // Compared as values, not as text: a value written in a different spelling (`"3"` for `3`'s
         // twin, a re-quoted string) that reads back the same is not a change worth a reload.
@@ -347,6 +372,7 @@ export function plain(doc: ReturnType<typeof parseDocument>, path: readonly stri
 }
 
 function manifestEditUnreadable(file: string, cause: unknown): HarnessError {
+    if (isLinkRefusal(cause)) return cause
     return new HarnessError({
         code: "manifest_edit_unreadable",
         message: `Cannot read the manifest at ${file} to change it.`,
@@ -380,6 +406,7 @@ function checkProviders(edit: ManifestEdit, manifest: AgentManifest): void {
                 env: {},
                 config: selection.config,
                 agentId: manifest.id,
+                ...(edit.files === undefined ? {} : { files: edit.files }),
             })
         } catch (cause) {
             if (isHarnessError(cause)) throw cause
@@ -413,10 +440,14 @@ function checkMedia(edit: ManifestEdit, manifest: AgentManifest): void {
     }
 }
 
-function manifestEditInvalid(path: string, detail: string): HarnessError {
+function manifestEditInvalid(
+    path: string,
+    detail: string,
+    hint = "Nothing was written. Check the value's shape — a list is [a, b], a map is {k: v} — against the field this path names.",
+): HarnessError {
     return new HarnessError({
         code: "manifest_edit_invalid",
         message: `Setting ${path} would make the manifest invalid: ${detail}`,
-        hint: "Nothing was written. Check the value's shape — a list is [a, b], a map is {k: v} — against the field this path names.",
+        hint,
     })
 }

@@ -36,11 +36,24 @@
  * not read outside one directory would be answering a different question than the one anyone asked.
  */
 
-import { existsSync, realpathSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
+import { lstat } from "node:fs/promises"
 import { homedir } from "node:os"
-import { isAbsolute, relative, resolve, sep } from "node:path"
-import type { JsonSchemaNode, ToolSpec } from "@dispach/core"
-import { fileReadOutsideRoot } from "./errors.ts"
+import { isAbsolute, join, resolve } from "node:path"
+import {
+    type AgentFiles,
+    agentFiles,
+    isLinkRefusal,
+    type JsonSchemaNode,
+    leadsTo,
+    plainFiles,
+    type Reach,
+    type ToolSpec,
+    within,
+} from "@dispach/core"
+import { execOutputUnsafe, fileReadOutsideRoot } from "./errors.ts"
+import { spillDir } from "./paths.ts"
 
 /**
  * Expand a leading `~` before anything compares the path to a root.
@@ -70,6 +83,52 @@ export interface Roots {
      * are out of reach too. `exec` is not bound by it, which its description says.
      */
     readonly confineReads: boolean
+    /**
+     * Where `primary` and `extra` really are, links followed, and what a path is compared with. Fixed
+     * when the roots are resolved: a shell confined to the agent's directory can replace `workspace/`
+     * with a link, and following that one later would make its target a root.
+     */
+    readonly real: readonly string[]
+    /** Where this agent's command output is kept, readable besides the roots. Only with confined reads. */
+    readonly output?: string
+    /** Where this agent's commands can write (core's `commandReach`). Undefined without `confine`. */
+    readonly reach?: Reach
+}
+
+/**
+ * One agent's own folder for command output, beside every other agent's. The runtime writes here
+ * unconfined, so it is never a place a confined command can write: one that could would replace the
+ * folder with a link and choose which file the runtime opens next.
+ */
+export function outputDir(agentDir: string): string {
+    const name = createHash("sha256")
+        .update(real(resolve(agentDir)))
+        .digest("hex")
+        .slice(0, 16)
+    // The last name stays as it is, so `makeOutputDir` sees a link there and refuses it.
+    return join(real(spillDir()), name)
+}
+
+/**
+ * Make the folder a command's output goes to: the agent's own where it has one, else the shared one.
+ * Its path can be guessed and `<PREFIX>HOME` may name a shared folder, so what is already there is used
+ * only when nobody else could have made it or can write in it. `files` is a confined agent's: under the
+ * Python launcher an operator's writeRoots may cover the folder.
+ */
+export async function makeOutputDir(own?: string, files: AgentFiles = plainFiles): Promise<string> {
+    for (const dir of own === undefined ? [spillDir()] : [spillDir(), own]) {
+        try {
+            files.mkdirSync(dir, { mode: 0o700 })
+        } catch (cause) {
+            if (isLinkRefusal(cause)) throw cause
+            throw execOutputUnsafe(dir, String(cause))
+        }
+        const found = await lstat(dir)
+        if (!found.isDirectory()) throw execOutputUnsafe(dir, "it is a link, not a folder")
+        if (found.uid !== process.geteuid?.()) throw execOutputUnsafe(dir, "another user owns it")
+        if ((found.mode & 0o022) !== 0) throw execOutputUnsafe(dir, "other users can write in it")
+    }
+    return own ?? spillDir()
 }
 
 /**
@@ -78,49 +137,56 @@ export interface Roots {
  * `existsSync` rather than a promise because provider construction is synchronous, and because the
  * answer cannot change while the process lives: a `workspace/` created later does not retroactively
  * become the root of a session already running under a different one.
+ *
+ * Under `confine` a root that a link in the agent's own places leads out of them is refused here as well
+ * as in `commandReach`: a command left running may have changed it in between.
  */
 export function resolveRoots(
     agentDir: string,
     writeRoots: readonly string[] = [],
     confineReads = false,
+    reach?: Reach,
 ): Roots {
     const base = resolve(agentDir)
     const workspace = resolve(base, WORKSPACE_DIR)
+    const primary = existsSync(workspace) ? workspace : base
+    const extra = writeRoots.map((entry) =>
+        isAbsolute(entry) ? resolve(entry) : resolve(base, entry),
+    )
     return {
-        primary: existsSync(workspace) ? workspace : base,
-        extra: writeRoots.map((entry) =>
-            isAbsolute(entry) ? resolve(entry) : resolve(base, entry),
-        ),
+        primary,
+        extra,
         confineReads,
+        real: [primary, ...extra].map((root) =>
+            reach === undefined ? real(root) : agentFiles(reach).real(root),
+        ),
+        ...(confineReads ? { output: outputDir(base) } : {}),
+        ...(reach === undefined ? {} : { reach }),
     }
 }
 
-/** A path with its symlinks followed, or as given when it does not exist yet. */
-function real(path: string): string {
+/**
+ * `leadsTo`, or the path as written when that cannot be followed. Only for a path nobody has to be
+ * stopped at: one a person configured, or one that is shown. A check on the model's path uses `leadsTo`.
+ */
+export function real(path: string): string {
     try {
-        return realpathSync(path)
+        return leadsTo(path)
     } catch {
         return path
     }
 }
 
 /**
- * Refuse a read outside the roots when reads are confined. Both sides are real paths: a symlink
- * inside the workspace that points at another agent's directory is that directory, and macOS's
+ * Refuse a read outside the roots when reads are confined, the agent's own command output excepted.
+ * `target` is where `path` leads, as `agentFiles` gives it to a check. Both sides are real paths: a
+ * symlink inside the workspace that points at another agent's directory is that directory, and macOS's
  * `/var` → `/private/var` would otherwise refuse every path under a temp root.
  */
-export function assertReadable(absolute: string, roots: Roots): void {
-    if (!roots.confineReads) return
-    const target = real(absolute)
-    if (writable(roots).some((root) => within(target, real(root)))) return
-    throw fileReadOutsideRoot(absolute, writable(roots))
-}
-
-/** Is `absolute` inside `root`, counting the root itself? */
-export function within(absolute: string, root: string): boolean {
-    if (absolute === root) return true
-    const rel = relative(root, absolute)
-    return rel !== "" && !rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel)
+export function assertReadable(path: string, target: string, roots: Roots): void {
+    if (!roots.confineReads || isWritable(target, roots)) return
+    if (roots.output !== undefined && within(target, roots.output)) return
+    throw fileReadOutsideRoot(path, writable(roots))
 }
 
 /** Every writable root, primary first — the order the refusal message lists them in. */
@@ -128,9 +194,9 @@ export function writable(roots: Roots): readonly string[] {
     return [roots.primary, ...roots.extra]
 }
 
-/** True when this path may be written. */
-export function isWritable(absolute: string, roots: Roots): boolean {
-    return writable(roots).some((root) => within(absolute, root))
+/** True when this real path is inside a writable root. */
+export function isWritable(target: string, roots: Roots): boolean {
+    return roots.real.some((root) => within(target, root))
 }
 
 /**
@@ -150,7 +216,7 @@ export function whereYouWork(roots: Roots, mode: "write" | "read" | "shell"): st
     const extra = roots.extra.length === 0 ? "" : ` Also writable: ${roots.extra.join(", ")}.`
     if (mode === "read") {
         return roots.confineReads
-            ? ` Relative paths are resolved against ${roots.primary}. Only ${writable(roots).join(", ")} can be read; anything elsewhere is refused.`
+            ? ` Relative paths are resolved against ${roots.primary}. Only ${writable(roots).join(", ")} and the output files exec names can be read; anything elsewhere is refused.`
             : ` Relative paths are resolved against ${roots.primary}. Reading elsewhere is allowed — give an absolute path for it.`
     }
     if (mode === "write") {

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import { containerCredentials } from "../src/credentials.ts"
+import { bearerAuth, containerCredentials } from "../src/credentials.ts"
 import { classify } from "../src/errors.ts"
 
 const URI = "http://169.254.170.23/v1/credentials"
@@ -91,5 +91,57 @@ describe("container credentials", () => {
             containerCredentials({ AWS_CONTAINER_CREDENTIALS_FULL_URI: "http://example.com/c" }),
         ).toBeUndefined()
         expect(containerCredentials({})).toBeUndefined()
+    })
+})
+
+describe("a Bedrock API key (decision 21.4)", () => {
+    test("reaches the sender when the role names one, and the chain is untouched when it does not", async () => {
+        const { bedrockTransport } = await import("../src/transport.ts")
+        const { resolveRoles, AgentManifestSchema, BRAND } = await import("@dispach/core")
+        const seen: (string | undefined)[] = []
+        const transport = bedrockTransport(async (options) => {
+            seen.push(options.bearerToken)
+            return async () => {
+                throw new Error("stop")
+            }
+        })
+        for (const credential of ["amazon-bedrock", undefined]) {
+            const manifest = AgentManifestSchema.parse({
+                apiVersion: BRAND.apiVersion,
+                id: "b",
+                model: {
+                    main: {
+                        id: "amazon.nova-lite-v1:0",
+                        api: "bedrock-converse",
+                        options: { region: "eu-west-2" },
+                        ...(credential === undefined ? {} : { credential }),
+                    },
+                },
+            })
+            const { main } = resolveRoles(manifest, {
+                env: {},
+                transports: new Map([["bedrock-converse", transport]]),
+                credentials: () => ({ key: "bedrock-key", keyEnv: "AWS_BEARER_TOKEN_BEDROCK" }),
+                retry: { attempts: 1, baseDelayMs: 0, maxDelayMs: 0 },
+            })
+            try {
+                for await (const _ of main.provider.chat(
+                    { model: "amazon.nova-lite-v1:0", messages: [] },
+                    new AbortController().signal,
+                ));
+            } catch {
+                // The sender refuses on purpose: only what it was built with matters here.
+            }
+        }
+        expect(seen).toEqual(["bedrock-key", undefined])
+    })
+
+    test("the SDK settings prefer bearer auth only when there is a key", () => {
+        expect(bearerAuth("k")).toEqual({
+            token: { token: "k" },
+            authSchemePreference: ["httpBearerAuth"],
+        })
+        expect(bearerAuth(undefined)).toEqual({})
+        expect(bearerAuth("")).toEqual({})
     })
 })

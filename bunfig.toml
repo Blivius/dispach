@@ -4,3 +4,6 @@ exact = true
 
 [test]
 root = "./packages"
+# A sandbox of its own for every run, so no test reaches the real one. Also in packages/cli/bunfig.toml,
+# because bun reads only the bunfig of the directory it runs from.
+preload = ["./packages/cli/test/helpers/isolate.ts"]

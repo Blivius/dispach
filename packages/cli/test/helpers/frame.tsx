@@ -205,14 +205,11 @@ export const KEY = {
      */
     kittyMetaR: "\u001B[114;3u",
     /**
-     * Arrows carry the `:1` event type, and that is not decoration.
+     * Arrows with the `:1` event type, the spelling a terminal sends under `reportEventTypes`.
      *
-     * Ink's kitty branch for special keys is `/^\x1b\[(\d+);(\d+):(\d+)([A-Za-z~])$/` — it **requires**
-     * the `:eventType` field. Without it, `CSI 1;9D` falls through to Ink's *legacy* branch, which folds
-     * super into meta (`modifier & 10`), and cmd+← becomes indistinguishable from ⌥← all over again. That
-     * is the whole reason `reportEventTypes` is negotiated alongside `disambiguateEscapeCodes`, and the
-     * reason this table cannot use the shorter spelling: a terminal that omits the field gives us no cmd
-     * chords, and no amount of code on this side can recover the bit Ink has already merged away.
+     * Ink 7 required that field and read the short `CSI 1;9D` as `meta`, so cmd+← word-moved like ⌥←.
+     * Ink 8 makes it optional (`parse-keypress.js:129`) and we no longer ask for it (decision 21.32); the
+     * short form is asserted in `keys-bytes.test.tsx`, and this one stays because terminals still send it.
      */
     kittySuperLeft: "\u001B[1;9:1D",
     kittySuperRight: "\u001B[1;9:1C",

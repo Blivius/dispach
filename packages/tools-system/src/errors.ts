@@ -6,7 +6,7 @@
  * not a second error vocabulary.
  */
 
-import { ConfigError, ToolError } from "@dispach/core"
+import { BRAND, ConfigError, ToolError } from "@dispach/core"
 
 export function execCommandEmpty(): ToolError {
     return new ToolError({
@@ -41,6 +41,15 @@ export function execSpawnFailed(command: string, cause: string): ToolError {
         code: "exec_spawn_failed",
         message: `The shell could not be started for: ${command}`,
         hint: `The operating system refused before the command ran, so nothing was executed: ${cause}. This is a failure of the host rather than of the command — check that /bin/sh exists and that the directory is readable.`,
+    })
+}
+
+/** The folder for command output is not safely ours, and this process would write where it leads. */
+export function execOutputUnsafe(path: string, why: string): ToolError {
+    return new ToolError({
+        code: "exec_output_unsafe",
+        message: `The command was not run: its output cannot be kept in ${path} (${why}).`,
+        hint: `Output goes there so that it can be read back, and only a folder that belongs to this user alone is used. A person on this machine removes it, or starts the runtime with ${BRAND.envPrefix}HOME set to a folder of its own.`,
     })
 }
 

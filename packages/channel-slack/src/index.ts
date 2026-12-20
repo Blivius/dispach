@@ -59,6 +59,7 @@ function token(
 export const slackChannel: ChannelFactory = (context) =>
     new SlackTransport({
         id: context.id,
+        ...(context.files === undefined ? {} : { files: context.files }),
         appToken: token(context, "appTokenEnv", "SLACK_APP_TOKEN", "xapp-", "app-level token"),
         botToken: token(context, "botTokenEnv", "SLACK_BOT_TOKEN", "xoxb-", "bot token"),
     })

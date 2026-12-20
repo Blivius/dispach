@@ -52,6 +52,7 @@ import {
     isHarnessError,
 } from "../errors.ts"
 import type { EventBus } from "../events/bus.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import { endNote } from "../loop/turn-end.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import { imageFromBytes, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "../media/image-input.ts"
@@ -75,6 +76,8 @@ export interface ChannelFactoryContext {
     readonly agentId: string
     /** The manifest's directory, never `process.cwd()`. Same reasoning as `ToolContext.dir`. */
     readonly dir: string
+    /** The agent's files, as on `ToolContext`: for anything the channel keeps or sends from `dir`. */
+    readonly files?: AgentFiles
     readonly env: EnvSource
     /** The channel's manifest entry, minus the fields core validated. */
     readonly config: Readonly<Record<string, unknown>>
@@ -956,6 +959,8 @@ export class ChannelHub {
             const result = await bound.agent.send(input, {
                 sessionKey: message.sessionKey,
                 source: transport.id,
+                // A channel cannot answer an approval, so its turn asks nobody (decision 21.23).
+                unattended: true,
                 ...(message.group === true ? { group: true } : {}),
                 ...(message.audio === undefined ? {} : { inputKind: "voice" as const }),
                 ...(role === undefined ? {} : { role }),
@@ -1258,7 +1263,13 @@ export class ChannelHub {
                 }
                 bytes = await file.fetch(AbortSignal.timeout(FILE_FETCH_MS))
                 if (bytes.byteLength > MAX_FILE_BYTES) throw fileTooLarge(name, bytes.byteLength)
-                saved = await saveInbound(workspaceDir, message.receivedAt, name, bytes)
+                saved = await saveInbound(
+                    workspaceDir,
+                    message.receivedAt,
+                    name,
+                    bytes,
+                    bound.agent.files,
+                )
             } catch (cause) {
                 const code = isHarnessError(cause) ? cause.code : "file_fetch_failed"
                 await this.#unanswered(bound, transport, message, {

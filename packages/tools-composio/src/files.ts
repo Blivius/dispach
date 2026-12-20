@@ -11,14 +11,13 @@
  *     downloaded) is passed on unchanged.
  *
  * **Confined to the workspace** (`<agentDir>/workspace`, the agent's own dir when there is none),
- * checked on the real path, so a symlink cannot send a file from elsewhere, and never a `.env`.
+ * checked on the real path, so a symlink cannot send a file from elsewhere, and never a `.env`. Under
+ * `confine` the workspace itself may be a link a command made, which `AgentFiles` refuses.
  */
 
 import { createHash } from "node:crypto"
-import { existsSync } from "node:fs"
-import { readFile, realpath, stat } from "node:fs/promises"
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import { ToolError } from "@dispach/core"
+import { type AgentFiles, isLinkRefusal, leadsTo, plainFiles, ToolError } from "@dispach/core"
 
 type Raw = Readonly<Record<string, unknown>>
 
@@ -172,23 +171,28 @@ const inside = (root: string, path: string) => {
 }
 
 /** A workspace file, read for upload. `dir` is the agent's own directory. */
-export async function readWorkspaceFile(dir: string, given: string): Promise<WorkspaceFile> {
-    const workspace = existsSync(join(dir, "workspace")) ? join(dir, "workspace") : dir
-    const root = await realpath(workspace)
+export async function readWorkspaceFile(
+    dir: string,
+    given: string,
+    files: AgentFiles = plainFiles,
+): Promise<WorkspaceFile> {
+    const workspace = files.existsSync(join(dir, "workspace")) ? join(dir, "workspace") : dir
+    const root = leadsTo(workspace)
     const wanted = given.trim().replace(/^workspace\//, "")
     const hint = "Attach a file from your own workspace, by its path, e.g. reports/q3.pdf."
     if (wanted === "") throw fileRefused(given, "no path was given.", hint)
     const path = isAbsolute(wanted) ? resolve(wanted) : resolve(root, wanted)
-    let real: string
     try {
-        real = await realpath(path)
-    } catch {
+        files.statSync(path)
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         throw fileRefused(given, "there is no such file in your workspace.", hint)
     }
+    const real = files.real(path)
     if (!inside(root, real)) throw fileRefused(given, "it is outside your workspace.", hint)
     const name = basename(real)
     if (/^\.env/i.test(name)) throw fileRefused(given, "it holds secrets.", hint)
-    const info = await stat(real)
+    const info = files.statSync(real)
     if (!info.isFile()) throw fileRefused(given, "it is not a file.", hint)
     if (info.size > MAX_UPLOAD_BYTES) {
         throw fileRefused(
@@ -197,7 +201,7 @@ export async function readWorkspaceFile(dir: string, given: string): Promise<Wor
             "Share a link to it instead, or send a smaller file.",
         )
     }
-    const bytes = new Uint8Array(await readFile(real))
+    const bytes = new Uint8Array(await files.readFile(real))
     return {
         name,
         mimetype: MIME[extname(name).toLowerCase()] ?? "application/octet-stream",

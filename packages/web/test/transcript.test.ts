@@ -10,7 +10,7 @@
 import { describe, expect, test } from "bun:test"
 import type { TurnStreamItem } from "@dispach/client"
 import type { EventDataMap, EventType } from "@dispach/core/wire"
-import { EMPTY, emptyFor, reduce, type Transcript, withUser } from "../src/lib/transcript.ts"
+import { asOwn, EMPTY, emptyFor, reduce, type Transcript, withUser } from "../src/lib/transcript.ts"
 
 /**
  * An enveloped event — and **typed against `EventDataMap`, which is the whole point.**
@@ -209,7 +209,91 @@ describe("a tool result finds its own call", () => {
     })
 })
 
+describe("a turn this page joined after it started", () => {
+    const replay = (chunks: "start" | "partial" | "none"): TurnStreamItem =>
+        ({ kind: "replay", report: { chunks, truncated: false } }) as unknown as TurnStreamItem
+    const end = (finalText: string) =>
+        event("turn.end", {
+            reason: "final",
+            steps: 1,
+            tokens: { prompt: 1, output: 1 },
+            durationMs: 1,
+            finalText,
+        })
+    const chunk = (delta: string) => event("model.chunk", { delta, kind: "text" })
+    const replies = (state: Transcript) =>
+        state.rows.flatMap((row) => (row.kind === "reply" ? [row.text] : []))
+
+    test("shows the whole reply when no token was buffered, or only its end was", () => {
+        const asked = withUser(EMPTY, "make a file")
+        expect(replies(run([replay("none"), end("All done.")], asked))).toEqual(["All done."])
+        expect(replies(run([replay("partial"), chunk("done."), end("All done.")], asked))).toEqual([
+            "All done.",
+        ])
+    })
+
+    test("repeats nothing when every token was seen", () => {
+        expect(replies(run([replay("start"), chunk("All done."), end("All done.")]))).toEqual([
+            "All done.",
+        ])
+    })
+
+    test("an earlier reply in the history is left alone", () => {
+        const history: Transcript = {
+            ...EMPTY,
+            rows: [{ kind: "reply", id: "h0", text: "All done." }],
+        }
+        const state = run([replay("none"), end("All done.")], withUser(history, "again"))
+        expect(replies(state)).toEqual(["All done.", "All done."])
+    })
+
+    test("a subagent's own conversation draws its turn, though its events name a parent", () => {
+        const call = event("tool.call", {
+            slug: "now",
+            callId: "c1",
+            argsHash: "h",
+            mutating: false,
+        })
+        const child = {
+            ...call,
+            event: { ...(call as { event: object }).event, turnId: "t_c", parentTurnId: "t_p" },
+        } as unknown as TurnStreamItem
+        expect(kinds(run([child]))).toEqual([])
+        expect(kinds(run([asOwn(child, "t_c")]))).toEqual(["tool"])
+        // Somebody else's child stays a child.
+        expect(asOwn(child, "t_p")).toBe(child)
+    })
+})
+
 describe("an approval is a row where it happened", () => {
+    test("a subagent's question gets a card too, and is settled like any other", () => {
+        const asChild = (item: TurnStreamItem) =>
+            ({
+                ...item,
+                event: { ...(item as { event: object }).event, parentTurnId: "t_p" },
+            }) as unknown as TurnStreamItem
+        const asked = asChild(
+            event("approval.requested", {
+                approvalId: "a1",
+                slug: "exec",
+                callId: "c1",
+                workdir: "/srv/other",
+                mutating: true,
+                reason: "asked",
+            }),
+        )
+        const settled = asChild(
+            event("approval.resolved", {
+                approvalId: "a1",
+                slug: "exec",
+                granted: true,
+                by: "approver",
+            }),
+        )
+        expect(run([asked]).rows[0]).toMatchObject({ kind: "approval", workdir: "/srv/other" })
+        expect(run([asked, settled]).rows).toMatchObject([{ approvalId: "a1", settled: "granted" }])
+    })
+
     test("and settles in place", () => {
         const state = run([
             event("approval.requested", {

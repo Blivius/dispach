@@ -96,6 +96,16 @@ export function missingAnswers(
 }
 
 /**
+ * What the console sends that `init` no longer asks anybody (decision 21.34): a shell that asks before anything
+ * risky, and no web (21.36: a page read with no card plus a shell that reads `.env` with none was a path out for
+ * every secret the agent holds). `POST /v1/agents` keeps `none` for a caller that leaves these out, because that caller
+ * is an embedder provisioning somebody else's agent; the console is the operator creating their own, which is
+ * `init`'s case. Under the form's own answers, so a host that still serves one of these questions gets what was
+ * chosen. `provision.test.ts` in the CLI holds these equal to `INIT_DEFAULTS`.
+ */
+export const CONSOLE_DEFAULTS: Readonly<Record<string, string>> = { system: "full", web: "none" }
+
+/**
  * What to send.
  *
  * Two omissions, and each is a decision. A **hidden** step is not sent, because an answer to a
@@ -123,13 +133,99 @@ export function payloadFor(
  * the one thing no route can fix: `.env` is a **protected path**, so neither the agent nor the API
  * can fill it in afterwards. Named by the step's own `prompt` rather than by an environment
  * variable, because a step-to-variable map here would be a second copy of the one the generated
- * `.env` already writes as comments.
+ * `.env` already writes as comments. `fromEnv` is the created agent's `secretsFromEnv`: the steps the
+ * server's own environment answers, which only the server can know and which need nothing filled in.
  */
 export function blankSecrets(
     steps: readonly ProvisionStepLike[],
     answers: Answers,
+    fromEnv: readonly string[] = [],
 ): readonly ProvisionStepLike[] {
     return visibleSteps(steps, answers).filter(
-        (step) => step.secret && (answers[step.step] ?? "").trim() === "",
+        (step) =>
+            step.secret && (answers[step.step] ?? "").trim() === "" && !fromEnv.includes(step.step),
     )
+}
+
+/**
+ * What a re-walk is sent: the visible choices made so far (`POST /v1/provision/steps`).
+ *
+ * Choices only. They are what decides which questions follow and with what defaults; a half-typed name
+ * would be refused as invalid, and a secret has no business in a request that only asks for questions.
+ */
+export function walkAnswers(
+    steps: readonly ProvisionStepLike[],
+    answers: Answers,
+): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const step of visibleSteps(steps, answers)) {
+        const value = answers[step.step] ?? ""
+        if (step.choices !== undefined && value !== "") out[step.step] = value
+    }
+    return out
+}
+
+/**
+ * The answers after a re-walk.
+ *
+ * A field still holding the old default takes the new one: that is the whole fix, a DeepSeek agent
+ * offered OpenAI's endpoint and model because the form was filled from OpenAI's walk. Anything typed
+ * stays, and a choice the new walk no longer offers (`auth: profile` after leaving Bedrock) falls back
+ * to the new default rather than being sent as an answer to a question that is not asked.
+ */
+export function carryAnswers(
+    before: readonly ProvisionStepLike[],
+    after: readonly ProvisionStepLike[],
+    answers: Answers,
+): Record<string, string> {
+    const old = new Map(before.map((step) => [step.step, step.fallback]))
+    const out: Record<string, string> = { ...answers }
+    for (const step of after) {
+        const value = answers[step.step]
+        const untouched = value === undefined || value === old.get(step.step)
+        const gone =
+            value !== undefined &&
+            step.choices !== undefined &&
+            !step.choices.some((choice) => choice.value === value)
+        if (untouched || gone) out[step.step] = step.fallback
+    }
+    return out
+}
+
+/**
+ * Check each model in turn, the main one first, and answer in that order.
+ *
+ * Never together: a local server with room for one model unloads it to load the other, and the host reads the size
+ * the main model was loaded with right after its own check.
+ */
+export async function checkInTurn<Slot, Result>(
+    slots: readonly Slot[],
+    check: (slot: Slot) => Promise<Result>,
+): Promise<readonly Result[]> {
+    const results: Result[] = []
+    for (const slot of slots) results.push(await check(slot))
+    return results
+}
+
+/**
+ * What one model's listing depends on: the answers from the provider up to that model's own field.
+ *
+ * A listing is kept while this is unchanged, so focusing the field again does not list again, and a new
+ * provider, endpoint or key does. The fallback's key leaves out the main model, which it does not depend on.
+ */
+export function roleKey(
+    steps: readonly ProvisionStepLike[],
+    answers: Answers,
+    slot: "main" | "fallback",
+): string {
+    const visible = visibleSteps(steps, answers)
+    const from = visible.findIndex((step) => step.step === "preset")
+    const to = visible.findIndex(
+        (step) => step.step === (slot === "main" ? "model" : "fallbackModel"),
+    )
+    const parts = visible
+        .slice(Math.max(from, 0), to < 0 ? visible.length : to)
+        .filter((step) => step.step !== "model")
+        .map((step) => [step.step, answers[step.step] ?? ""])
+    return JSON.stringify(parts)
 }

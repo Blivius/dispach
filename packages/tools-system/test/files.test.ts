@@ -13,12 +13,14 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
+    renameSync,
     symlinkSync,
     writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { toolContext } from "@dispach/core"
+import { type AgentFiles, agentFiles, plainFiles, toolContext } from "@dispach/core"
 import { execHandler } from "../src/exec.ts"
 import {
     DEFAULT_READ_LINES,
@@ -29,9 +31,9 @@ import {
     fileReadHandler,
     fileWriteHandler,
 } from "../src/files.ts"
-import { PROTECTED_NAMES, protectedReason } from "../src/protect.ts"
+import { PROTECTED_NAMES, protectedReason, secretReason } from "../src/protect.ts"
 import { SystemProvider } from "../src/provider.ts"
-import { resolveRoots, whereYouWork } from "../src/root.ts"
+import { real, resolveRoots, whereYouWork } from "../src/root.ts"
 import { GLOB_SPEC, GREP_SPEC, globHandler, grepHandler, MAX_GLOB_RESULTS } from "../src/search.ts"
 import { ShellSessions } from "../src/session.ts"
 import { globToRegExp, SKIPPED_DIRS, walk } from "../src/walk.ts"
@@ -40,10 +42,15 @@ function tempDir(): string {
     return mkdtempSync(join(tmpdir(), "files-test-"))
 }
 
-function tools(agentDir: string, writeRoots: readonly string[] = [], confineReads = false) {
+function tools(
+    agentDir: string,
+    writeRoots: readonly string[] = [],
+    confineReads = false,
+    protect: readonly string[] = [],
+) {
     const sessions = new ShellSessions()
     const roots = resolveRoots(agentDir, writeRoots, confineReads)
-    const options = { sessions, agentDir, roots }
+    const options = { sessions, agentDir, roots, protect }
     return {
         sessions,
         roots,
@@ -223,6 +230,16 @@ test("all: true is the way to mean every occurrence, and says how many it change
     expect(readFileSync(join(dir, "a.ts"), "utf8")).toBe("x = 2\ny = 2\n")
 })
 
+test("an edit puts back exactly the text given, dollar signs included", async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, "a.sh"), "kill PID\n")
+    await tools(dir).edit(
+        { path: "a.sh", find: "PID", replace: "$$ # $& $1" },
+        toolContext({ dir }),
+    )
+    expect(readFileSync(join(dir, "a.sh"), "utf8")).toBe("kill $$ # $& $1\n")
+})
+
 test("text that is not there fails without touching the file", async () => {
     const dir = tempDir()
     writeFileSync(join(dir, "a.ts"), "const x = 1\n")
@@ -390,6 +407,19 @@ test("file_read refuses a secret by name, through a symlink, and a process's env
     await expect(read("notes.txt")).rejects.toThrow(/holds secrets/)
     await expect(read("/proc/self/environ")).rejects.toThrow(/environment/)
     expect(await read("plain.txt")).toContain("fine")
+})
+
+test("file_read and grep refuse a key `auth` saved, which sits under the sandbox's credentials/ (21.36)", async () => {
+    const dir = tempDir()
+    mkdirSync(join(dir, "credentials"))
+    writeFileSync(join(dir, "credentials", "deepseek.json"), '{"key":"sk-saved"}\n')
+    writeFileSync(join(dir, "notes.json"), '{"key":"fine"}\n')
+    const read = (path: string) => tools(dir).read({ path }, toolContext({ dir }))
+    await expect(read("credentials/deepseek.json")).rejects.toThrow(/saved key/)
+    expect(await read("notes.json")).toContain("fine")
+    const output = await tools(dir).grep({ pattern: "key" }, toolContext({ dir }))
+    expect(output).toContain("notes.json")
+    expect(output).not.toContain("sk-saved")
 })
 
 test("grep never searches a secret file, so a match cannot quote one", async () => {
@@ -684,4 +714,387 @@ test("confineReads keeps file_read, glob and grep inside the agent's roots, a sy
     expect(String(await open.read({ path: join(theirs, "MEMORY.md") }, context))).toContain(
         "their private notes",
     )
+})
+
+// ─── links ───────────────────────────────────────────────────────────────────────────────
+
+/** An agent with a workspace, and a directory beside it that is nobody's root. */
+function linked() {
+    const base = tempDir()
+    const dir = join(base, "agent")
+    const ws = join(dir, "workspace")
+    const out = join(base, "elsewhere")
+    mkdirSync(ws, { recursive: true })
+    mkdirSync(out)
+    return { base, dir, ws, out }
+}
+
+test("a link in the workspace does not carry a write out of it", async () => {
+    const { dir, ws, out } = linked()
+    writeFileSync(join(out, "old.txt"), "before")
+    symlinkSync(out, join(ws, "d"))
+    symlinkSync(join(out, "old.txt"), join(ws, "f.txt"))
+    // Dangling: writing through it creates the target, and `realpath` cannot see it.
+    symlinkSync(join(out, "made.txt"), join(ws, "dangling.txt"))
+    // `..` after a link is the parent of where the link leads, so as text this one looks inside.
+    mkdirSync(join(out, "deep"))
+    symlinkSync(join(out, "deep"), join(ws, "deep"))
+    symlinkSync("deep/../dots.txt", join(ws, "dots.txt"))
+    const { write, edit } = tools(dir)
+    const context = toolContext({ dir })
+
+    for (const path of ["d/new.txt", "d/a/b/new.txt", "f.txt", "dangling.txt", "dots.txt"]) {
+        const refused = /leads to .*outside the directories/
+        await expect(write({ path, content: "x" }, context)).rejects.toThrow(refused)
+        await expect(write({ path, content: "x", append: true }, context)).rejects.toThrow(refused)
+    }
+    await expect(edit({ path: "f.txt", find: "before", replace: "x" }, context)).rejects.toThrow(
+        /outside the directories/,
+    )
+    expect(readFileSync(join(out, "old.txt"), "utf8")).toBe("before")
+    for (const name of ["new.txt", "a", "made.txt", "dots.txt"]) {
+        expect(existsSync(join(out, name))).toBe(false)
+    }
+})
+
+test("a link does not carry a write onto a protected file inside the roots", async () => {
+    const { base, dir, ws } = linked()
+    const files = { ".env": "KEY=1", "agent.yaml": "name: a", "workspace/SOUL.md": "# me" }
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+    symlinkSync("../.env", join(ws, "e.txt"))
+    symlinkSync("../agent.yaml", join(ws, "m.txt"))
+    symlinkSync("SOUL.md", join(ws, "s.txt"))
+    symlinkSync("../.state/new.json", join(ws, "state.txt"))
+    const refusals = async (agentDir: string) => {
+        // The whole agent directory is a root here, so only the protected set stands in the way.
+        const { write, edit } = tools(agentDir, [agentDir])
+        const context = toolContext({ dir: agentDir })
+        for (const path of ["e.txt", "m.txt", "s.txt", "state.txt"]) {
+            await expect(write({ path, content: "x" }, context)).rejects.toThrow(
+                /cannot be written/,
+            )
+        }
+        await expect(edit({ path: "e.txt", find: "1", replace: "2" }, context)).rejects.toThrow(
+            /cannot be written/,
+        )
+    }
+    await refusals(dir)
+
+    // The same agent with its directory, and then its workspace too, behind a link: the names are
+    // relative to the agent's directory, and the target no longer is.
+    symlinkSync(dir, join(base, "alias"))
+    await refusals(join(base, "alias"))
+    renameSync(ws, join(base, "volume"))
+    symlinkSync(join(base, "volume"), ws)
+    writeFileSync(join(base, "volume", "t.txt"), "")
+    for (const agentDir of [dir, join(base, "alias")]) {
+        const { write } = tools(agentDir)
+        const context = toolContext({ dir: agentDir })
+        for (const path of ["s.txt", "SOUL.md", join(base, "volume", "SOUL.md")]) {
+            await expect(write({ path, content: "x" }, context)).rejects.toThrow(
+                /this agent's own definition/,
+            )
+        }
+    }
+    for (const [name, text] of Object.entries(files)) {
+        expect(readFileSync(join(dir, name), "utf8")).toBe(text)
+    }
+})
+
+test("file_edit and a linked folder are held to the same checks as a linked file", async () => {
+    const { dir, ws, out } = linked()
+    writeFileSync(join(out, "old.txt"), "before")
+    writeFileSync(join(dir, ".env"), "KEY=1")
+    symlinkSync(out, join(ws, "d"))
+    symlinkSync(dir, join(ws, "up"))
+    const context = toolContext({ dir })
+
+    // Out of the root through a folder.
+    const { edit } = tools(dir)
+    await expect(
+        edit({ path: "d/old.txt", find: "before", replace: "x" }, context),
+    ).rejects.toThrow(/leads to .*outside the directories/)
+    // Onto a protected file through a folder. The whole agent directory is a root, so only the
+    // protected list stands in the way. `.env` is refused by name anywhere; `agent.yaml` by name
+    // anywhere under the agent's directory; `.state/` only at its top, so only the real path catches
+    // that one.
+    const open = tools(dir, [dir])
+    for (const path of ["up/.env", "up/agent.yaml", "up/.state/new.json"]) {
+        await expect(open.write({ path, content: "x" }, context)).rejects.toThrow(
+            /cannot be written/,
+        )
+    }
+    await expect(open.edit({ path: "up/.env", find: "1", replace: "2" }, context)).rejects.toThrow(
+        /cannot be written/,
+    )
+    expect(readFileSync(join(out, "old.txt"), "utf8")).toBe("before")
+    expect(readFileSync(join(dir, ".env"), "utf8")).toBe("KEY=1")
+    expect(existsSync(join(dir, "agent.yaml"))).toBe(false)
+    expect(existsSync(join(dir, ".state"))).toBe(false)
+})
+
+test("a root that is itself behind a link still works, and so does a link that stays inside", async () => {
+    const { base, dir, ws } = linked()
+    renameSync(ws, join(base, "volume"))
+    symlinkSync(join(base, "volume"), ws)
+    symlinkSync(base, join(base, "var"))
+    mkdirSync(join(base, "volume", "real"))
+    symlinkSync("real", join(base, "volume", "inner"))
+    for (const agentDir of [dir, join(base, "var", "agent")]) {
+        const { write, edit } = tools(agentDir)
+        const context = toolContext({ dir: agentDir })
+        await write({ path: "new/folders/x.txt", content: "one" }, context)
+        await edit({ path: "new/folders/x.txt", find: "one", replace: "two" }, context)
+        // Where a shell says it is after a `cd`: the same place under its real name.
+        await write({ path: join(realpathSync(ws), "y.txt"), content: "y" }, context)
+        await write({ path: "inner/z.txt", content: "z" }, context)
+        // Ordinary in a workspace, and runtime state only at the top of the agent's directory.
+        await write({ path: ".gitignore", content: "dist" }, context)
+    }
+    expect(readFileSync(join(base, "volume/new/folders/x.txt"), "utf8")).toBe("two")
+    expect(readFileSync(join(base, "volume/real/z.txt"), "utf8")).toBe("z")
+})
+
+test("a workspace replaced by a link after boot does not become a root", async () => {
+    // A shell under `confine: agent` may change the agent's whole directory, `workspace` included.
+    const { base, dir, ws, out } = linked()
+    writeFileSync(join(out, "theirs.md"), "their notes")
+    const { write, read } = tools(dir, [], true)
+    renameSync(ws, join(base, "moved"))
+    symlinkSync(out, ws)
+    const context = toolContext({ dir })
+    await expect(write({ path: "x.txt", content: "x" }, context)).rejects.toThrow(/outside/)
+    await expect(read({ path: "theirs.md" }, context)).rejects.toThrow(/outside/)
+    expect(existsSync(join(out, "x.txt"))).toBe(false)
+})
+
+test("real gives up on links that go in a circle instead of following them forever", () => {
+    const dir = tempDir()
+    symlinkSync("b", join(dir, "a"))
+    symlinkSync("a", join(dir, "b"))
+    expect(real(join(dir, "a", "x"))).toBe(join(dir, "a", "x"))
+})
+
+test("without confine a circle of links is file_link_unresolved, with its hint, as it always was", async () => {
+    const { dir, ws } = linked()
+    symlinkSync("b", join(ws, "a"))
+    symlinkSync("a", join(ws, "b"))
+    const { read, write } = tools(dir)
+    const context = toolContext({ dir })
+    for (const act of [
+        () => read({ path: "a/x" }, context),
+        () => write({ path: "a/x", content: "x" }, context),
+    ]) {
+        await expect(act()).rejects.toMatchObject({
+            code: "file_link_unresolved",
+            hint: expect.stringContaining("it goes in a circle"),
+        })
+    }
+})
+
+test("grep started at a link to a credential folder quotes nothing out of it", async () => {
+    const { base, dir, ws } = linked()
+    for (const [folder, file] of [
+        [".aws", "credentials"],
+        ["credentials", "deepseek.json"],
+    ] as const) {
+        mkdirSync(join(base, folder))
+        writeFileSync(join(base, folder, file), "token sk-live\n")
+    }
+    mkdirSync(join(base, "plain"))
+    writeFileSync(join(base, "plain", "a.txt"), "token fine\n")
+    for (const name of [".aws", "credentials", "plain"]) {
+        symlinkSync(join(base, name), join(ws, `to-${name}`))
+    }
+    const grep = (path: string) => tools(dir).grep({ pattern: "token", path }, toolContext({ dir }))
+    expect(await grep("to-.aws")).toContain("Nothing under")
+    expect(await grep("to-credentials")).toContain("Nothing under")
+    // An ordinary folder behind a link is still searched, and named the way the caller wrote it.
+    const output = await grep("to-plain")
+    expect(output).toContain("a.txt:1: token fine")
+    expect(output).toContain(join(ws, "to-plain"))
+    // Links met on the way down are skipped, which is why checking the start is enough.
+    expect(await grep(".")).toContain("Nothing under")
+    // And the other way round: a credential folder that is itself a link to an ordinary one.
+    symlinkSync(join(base, "plain"), join(base, ".docker"))
+    expect(await grep(join(base, ".docker"))).toContain("Nothing under")
+})
+
+/** Every file tool refuses `path` because it cannot tell where it leads. */
+async function unresolved(dir: string, path: string) {
+    const open = tools(dir)
+    const confined = tools(dir, [], true)
+    const context = toolContext({ dir })
+    for (const run of [
+        () => open.write({ path, content: "PWN" }, context),
+        () => open.edit({ path, find: "K", replace: "PWN" }, context),
+        () => open.read({ path }, context),
+        () => open.grep({ path, pattern: "K" }, context),
+        () => confined.read({ path }, context),
+        () => confined.grep({ path, pattern: "K" }, context),
+        () => confined.glob({ path, pattern: "*" }, context),
+    ]) {
+        await expect(run()).rejects.toThrow(/where it leads cannot be checked/)
+    }
+}
+
+test("links that add up to more than the system's path limit are refused, not taken as written", async () => {
+    // The kernel walks `h/h/h/h/h/h/x` and gets there. Followed, the same path is too long to ask about.
+    const { dir, ws, out } = linked()
+    writeFileSync(join(dir, ".env"), "K=1")
+    writeFileSync(join(out, "note.txt"), "K foreign")
+    // 4,096 characters on Linux, 1,024 on macOS, where each step must also be short enough to create.
+    const steps = process.platform === "darwin" ? 1 : 4
+    const deep = Array.from({ length: steps }, () => "a".repeat(200)).join("/")
+    let at = ws
+    for (let i = 0; i < 6; i += 1) {
+        mkdirSync(join(at, deep), { recursive: true })
+        symlinkSync(deep, join(at, "h"))
+        at = join(at, "h")
+    }
+    symlinkSync(out, join(at, "x"))
+    symlinkSync(join(dir, ".env"), join(at, "e"))
+    expect(readFileSync(join(at, "x", "note.txt"), "utf8")).toBe("K foreign")
+
+    for (const path of ["x/note.txt", "x/new.txt", "e", "x"]) await unresolved(dir, join(at, path))
+    expect(readFileSync(join(dir, ".env"), "utf8")).toBe("K=1")
+    expect(readFileSync(join(out, "note.txt"), "utf8")).toBe("K foreign")
+    expect(existsSync(join(out, "new.txt"))).toBe(false)
+})
+
+// APFS refuses to create such a name, so there is nothing to test on a Mac.
+test.skipIf(process.platform === "darwin")(
+    "a link whose target is not valid UTF-8 is refused, not read as another name",
+    async () => {
+        const { base, dir, ws, out } = linked()
+        writeFileSync(join(out, "note.txt"), "K foreign")
+        mkdirSync(join(base, ".aws"))
+        writeFileSync(join(base, ".aws", "credentials"), "K=1")
+        const raw = (text: string, byte: number, rest = "") =>
+            Buffer.concat([Buffer.from(text), Buffer.from([byte]), Buffer.from(rest)])
+        symlinkSync(out, raw(`${ws}/`, 0xff))
+        symlinkSync(raw("", 0xff, "/note.txt"), join(ws, "l.txt"))
+        symlinkSync(raw("", 0xff, "/new.txt"), join(ws, "n.txt"))
+        symlinkSync(join(base, ".aws"), raw(`${ws}/`, 0xfe))
+        symlinkSync(raw("", 0xfe), join(ws, "conf"))
+        expect(readFileSync(join(ws, "l.txt"), "utf8")).toBe("K foreign")
+
+        for (const path of ["l.txt", "n.txt", "conf"]) await unresolved(dir, path)
+        expect(readFileSync(join(out, "note.txt"), "utf8")).toBe("K foreign")
+        expect(existsSync(join(out, "new.txt"))).toBe(false)
+    },
+)
+
+test("a protected file is refused under every name it has", async () => {
+    const { base, dir, ws, out } = linked()
+    const context = toolContext({ dir })
+    // A write root behind a link, with a file in it the person listed, and a project's own `.env`.
+    symlinkSync(out, join(base, "shared"))
+    writeFileSync(join(out, "keep.txt"), "keep")
+    writeFileSync(join(out, ".env"), "keep")
+    symlinkSync("../../shared/keep.txt", join(ws, "k.txt"))
+    symlinkSync("../../elsewhere/.env", join(ws, "x.txt"))
+    // An identity file that is a link, reached by its name, through another link, and where it is kept.
+    writeFileSync(join(ws, "soul-v2.md"), "keep")
+    symlinkSync("soul-v2.md", join(ws, "SOUL.md"))
+    symlinkSync("SOUL.md", join(ws, "s.txt"))
+    const kept = join(base, "shared", "keep.txt")
+    // Listed by where the root is configured, by a part of that, and by where the file really is.
+    for (const protect of [kept, "shared/keep.txt", join(out, "keep.txt")]) {
+        const { write } = tools(dir, [join(base, "shared")], false, [protect])
+        for (const path of [kept, join(out, "keep.txt"), "k.txt"]) {
+            await expect(write({ path, content: "x" }, context)).rejects.toThrow(
+                /cannot be written/,
+            )
+        }
+        for (const path of ["x.txt", "SOUL.md", "s.txt", "soul-v2.md"]) {
+            await expect(write({ path, content: "x" }, context)).rejects.toThrow(
+                /cannot be written/,
+            )
+        }
+        await write({ path: join(out, "free.txt"), content: "x" }, context)
+    }
+    // A protected name that leads to an ordinary file, and write roots that lead to a credential folder
+    // and to the agent's own directory, where a dot means runtime state.
+    writeFileSync(join(ws, "plain.txt"), "keep")
+    symlinkSync("plain.txt", join(ws, ".env"))
+    mkdirSync(join(base, ".aws"))
+    symlinkSync(".aws", join(base, "conf"))
+    symlinkSync("agent", join(base, "alias"))
+    const { write } = tools(dir, [join(base, "conf"), join(base, "alias")])
+    for (const path of [".env", join(base, "conf", "config"), join(base, "alias", ".state/a")]) {
+        await expect(write({ path, content: "x" }, context)).rejects.toThrow(/cannot be written/)
+    }
+    for (const file of [join(out, "keep.txt"), join(out, ".env"), join(ws, "soul-v2.md")]) {
+        expect(readFileSync(file, "utf8")).toBe("keep")
+    }
+})
+
+test("where a workspace really is does not make its files protected", async () => {
+    // `protect` names what a person sees, and a dot means runtime state only in the agent's directory.
+    for (const place of ["../volume", ".data"]) {
+        const { dir, ws } = linked()
+        renameSync(ws, join(dir, place))
+        symlinkSync(place, ws)
+        const { write } = tools(dir, [], false, ["volume"])
+        await write({ path: "notes.txt", content: "fine" }, toolContext({ dir }))
+        expect(readFileSync(join(ws, "notes.txt"), "utf8")).toBe("fine")
+    }
+})
+
+test("a write root that cannot be followed does not stop the agent or its other writes", async () => {
+    const { base, dir, ws } = linked()
+    symlinkSync("loop", join(base, "loop"))
+    const { write } = tools(dir, [join(base, "loop")])
+    await write({ path: "a.txt", content: "fine" }, toolContext({ dir }))
+    expect(readFileSync(join(ws, "a.txt"), "utf8")).toBe("fine")
+})
+
+test("a folder that became a link after its parent was listed is left out, and said", async () => {
+    const { ws, out } = linked()
+    mkdirSync(join(ws, "box"))
+    writeFileSync(join(ws, "a.txt"), "")
+    writeFileSync(join(out, "theirs.txt"), "")
+    const held = agentFiles({ scope: "agent", places: [realpathSync(ws)] })
+    const files: AgentFiles = {
+        ...plainFiles,
+        reach: held.reach,
+        readdir: async (path) => {
+            const entries = await held.readdir(path)
+            if (path === ws) {
+                renameSync(join(ws, "box"), join(ws, "kept"))
+                symlinkSync(out, join(ws, "box"))
+            }
+            return entries
+        },
+    }
+    const result = await walk(ws, { limit: 10, files })
+    expect(result.files).toEqual(["a.txt"])
+    expect(result.refused.map((error) => error.code)).toEqual(["link_leads_outside"])
+})
+
+test("a protected name is refused in any case, because a Mac's disk ignores it", () => {
+    expect(secretReason("/home/me/.AWS/credentials")).toBeDefined()
+    expect(secretReason("/home/me/sandbox/Credentials/openai.JSON")).toBeDefined()
+    expect(protectedReason("/home/me/.Ssh/config", { agentDir: "/agents/a" })).toBeDefined()
+    expect(protectedReason("/agents/a/workspace/soul.md", { agentDir: "/agents/a" })).toBeDefined()
+    expect(protectedReason("/agents/a/Agent.yaml", { agentDir: "/agents/a" })).toBeDefined()
+    expect(
+        protectedReason("/agents/a/workspace/souls.md", { agentDir: "/agents/a" }),
+    ).toBeUndefined()
+})
+
+test("a protected name is refused as a Mac's disk folds it, past what toLowerCase folds", () => {
+    // `ſ` (long s) and `ﬆ` open `s` and `st` there; NFD `é` opens NFC `é`.
+    expect(secretReason("/home/me/.awſ/credentials")).toBeDefined()
+    expect(secretReason("/home/me/sandbox/credentialſ/openai.json")).toBeDefined()
+    expect(
+        protectedReason("/home/me/.ſſh/authorized_keys", { agentDir: "/agents/a" }),
+    ).toBeDefined()
+    expect(protectedReason("/agents/a/workspace/ſOUL.md", { agentDir: "/agents/a" })).toBeDefined()
+    expect(protectedReason("/agents/a/agent.yaml", { agentDir: "/agents/a" })).toBeDefined()
+    const extra = { agentDir: "/agents/a", extra: ["secret.txt", "/srv/café/keep"] }
+    expect(protectedReason("/work/SECRET.txt", extra)).toBeDefined()
+    expect(protectedReason("/srv/café/keep/x", extra)).toBeDefined()
+    expect(protectedReason("/work/secrets.txt", extra)).toBeUndefined()
 })

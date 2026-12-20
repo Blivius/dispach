@@ -107,7 +107,7 @@ describe("init makes you the owner of what it creates", () => {
             })
             expect(code).toBe(EXIT_OK)
             const manifest = join(home, "agents", "milo", "agent.yaml")
-            const loaded = await loadManifest(manifest, { env: { MODEL_API_KEY: "(pending)" } })
+            const loaded = await loadManifest(manifest, { env: { DEEPSEEK_API_KEY: "(pending)" } })
             expect(loaded.manifest.sessions?.scope).toBe("owner")
             expect(loaded.manifest.memory?.shared).toBe(true)
             // Peer ask on, and the purpose as the description the other agents see (decision 15.9).

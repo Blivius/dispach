@@ -124,13 +124,14 @@ const SECRETISH = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i
  * had just written the other one and had no reason to look.
  *
  * Only a genuine disagreement counts. A variable the ambient environment supplies and the `.env`
- * does not is the normal case and says nothing; identical values are not an override.
+ * does not is the normal case and says nothing; identical values are not an override. Nor is an
+ * empty value in the `.env`: `init` writes `KEY=` as a placeholder, and nobody set anything there.
  */
 export function envOverrides(dotEnv: Record<string, string>, real: EnvSource): EnvOverride[] {
     const out: EnvOverride[] = []
     for (const [key, mine] of Object.entries(dotEnv)) {
         const theirs = real[key]
-        if (theirs === undefined || theirs === mine) continue
+        if (mine === "" || theirs === undefined || theirs === mine) continue
         out.push(SECRETISH.test(key) ? { key } : { key, mine, theirs })
     }
     return out

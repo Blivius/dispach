@@ -194,6 +194,10 @@ export const MessageBody = z.object({
     ),
     deliver: DeliverSchema.optional(),
     from: SenderSchema.optional(),
+    unattended: annotate(
+        z.boolean().optional(),
+        "Nobody at this client can answer an approval: a script, a pipe, a bot. The turn runs with no approver, so a call the policy would ask about falls to `tools.policy.onNoApprover` at once instead of waiting for someone in another client. Channel and schedule turns are always unattended. Under `tools.policy.onNoApprover: wait` the flag is ignored and the turn waits for an answer from another client.",
+    ),
     stream: annotate(
         z.boolean().optional(),
         "Stream the turn's events inline as SSE rather than returning a handle.",
@@ -276,6 +280,12 @@ export const ApprovalBody = z.object({
         code: "approval_decision_required",
         hint: 'Send { "granted": true } or { "granted": false }. There is no default: one direction would deny a call over a typo and the other would grant one, and neither is a decision anybody made.',
         description: "Whether the blocked tool call may proceed.",
+    }),
+    note: refuse(z.string().trim().min(1).max(2000).optional(), {
+        code: "approval_note_invalid",
+        hint: 'Send note as non-empty text of at most 2000 characters, or leave it out: { "granted": false, "note": "use the staging database" }.',
+        description:
+            "Why, in the person's words. On a refusal the model reads it as the reason the call did not run, so it can do what was meant instead.",
     }),
 })
 
@@ -463,7 +473,7 @@ export const ProvisionBody = z.object({
             .optional(),
         {
             code: "provision_answers_required",
-            hint: 'Send { "answers": { "name": "milo", … } }. Every step you leave out takes its default, exactly as `init --yes` does with flags; GET /v1/provision lists them.',
+            hint: 'Send { "answers": { "name": "milo", … } }. Every step you leave out takes its default, as `init --yes` does with flags, except `system`, which is `none` here (send `system: full` for what `init` writes); GET /v1/provision lists the steps it asks.',
             description:
                 "A subset of the wizard's steps, as strings. `GET /v1/provision` lists every step with its prompt, default and choices. Send this or `template`, not both.",
         },
@@ -947,6 +957,10 @@ export const ProvisionResult = z.looseObject({
     dir: z.string(),
     files: z.array(z.string()),
     adopted: z.array(z.string()),
+    /** Secret answers left empty whose variable the server's environment already sets. Step names, never a value. */
+    secretsFromEnv: z.array(z.string()).optional(),
+    /** What will work badly though nothing failed: `model_window_small`, a local model server's small context. */
+    warnings: z.array(ErrorDetailSchema).optional(),
     /** Present when the agent was written and could not be started. */
     error: ErrorDetailSchema.optional(),
 })
@@ -1253,6 +1267,9 @@ export const ProvisionSteps = z.looseObject({
     steps: z.array(ProvisionStep),
 })
 
+/** `POST /v1/provision/steps`. */
+export const ProvisionStepList = z.looseObject({ steps: z.array(ProvisionStep) })
+
 /** `GET /v1/auth/chatgpt`. */
 export const ChatGPTPlanStatus = z.looseObject({
     available: z.boolean(),
@@ -1317,9 +1334,25 @@ export const ApprovalList = z.looseObject({
             approvalId: str,
             agentId: str,
             sessionKey: str,
+            turnId: annotate(
+                str,
+                "The turn that is waiting: follow it to see the conversation live.",
+            ),
+            parentTurnId: annotate(
+                str.optional(),
+                "When a subagent is asking: the turn that ran it, whose stream carries this question.",
+            ),
+            parentSessionKey: annotate(
+                str.optional(),
+                "When a subagent is asking: the conversation that turn is in.",
+            ),
             slug: str,
             callId: str,
             match: str.optional(),
+            workdir: annotate(
+                str.optional(),
+                "The directory the call would run in, when it is not the tool's usual one.",
+            ),
             mutating: z.boolean(),
             reason: str,
             requestedAt: str,
@@ -1696,3 +1729,125 @@ function unwrap(schema: z.ZodType | undefined): z.ZodType | undefined {
     }
     return current
 }
+
+/** `POST /v1/provision/steps`: the answers a form has so far. */
+export const ProvisionStepsBody = z.object({
+    answers: refuse(
+        z
+            .record(
+                z.string(),
+                refuse(z.string(), {
+                    code: "provision_answer_invalid",
+                    hint: "Answers are strings, as POST /v1/agents takes them.",
+                    description: "One answer.",
+                }),
+            )
+            .optional(),
+        {
+            code: "provision_answers_invalid",
+            hint: 'Send { "answers": { "preset": "deepseek" } }: the choices made so far. Secrets are not needed to re-walk.',
+            description:
+                "The answers given so far. The walk takes each where it would take a default, so what follows them is served for them.",
+        },
+    ),
+})
+
+/** `POST /v1/provision/models` and `/verify`: a form's answers, and which of its two models. */
+export const ProvisionRoleBody = z.object({
+    answers: refuse(
+        z.record(
+            z.string(),
+            refuse(z.string(), {
+                code: "provision_answer_invalid",
+                hint: "Answers are strings, as POST /v1/agents takes them.",
+                description: "One answer.",
+            }),
+        ),
+        {
+            code: "provision_answers_required",
+            hint: 'Send { "answers": { "preset": "deepseek", "apiKey": "…", "model": "deepseek-chat" } }, the same answers POST /v1/agents takes.',
+            description:
+                "The form's answers. The role is derived from them exactly as POST /v1/agents writes it; a key in them is used for this request and never stored.",
+        },
+    ),
+    slot: refuse(z.enum(["main", "fallback"]).optional(), {
+        code: "provision_slot_invalid",
+        hint: "main or fallback. Absent is main.",
+        description: "Which model: the main one or the fallback.",
+    }),
+})
+
+/** `POST /v1/provision/verify`. */
+export const ModelCheck = z.looseObject({
+    ok: z.boolean(),
+    toolCall: z.boolean(),
+    elapsedMs: z.number(),
+    error: z.looseObject({ message: str, hint: str.optional() }).optional(),
+})
+
+/** `POST /v1/providers/:id/models`: which endpoint and which key to list with. Every field optional. */
+export const ModelListingRequest = z.object({
+    baseUrl: refuse(z.string().url().optional(), {
+        code: "provider_base_url_invalid",
+        hint: "An http(s) URL ending at the version segment, e.g. https://openrouter.ai/api/v1. Omit it for the catalogue's own.",
+        description: "The endpoint to list, when it differs from the catalogue's.",
+    }),
+    apiKey: refuse(z.string().min(1).optional(), {
+        code: "provider_api_key_invalid",
+        hint: "The key itself, to try before saving it. Omit it to use a saved credential or the variable the catalogue names.",
+        description:
+            "A key to list with, used for this one request and never stored. Send it only over loopback or TLS.",
+    }),
+    credential: refuse(z.string().min(1).optional(), {
+        code: "provider_credential_invalid",
+        hint: "A saved credential's name, as `auth list` prints it: openrouter, or openrouter@work.",
+        description: "A key saved on this machine with `auth add`, by name.",
+    }),
+    region: refuse(z.string().min(1).optional(), {
+        code: "provider_region_invalid",
+        hint: "An AWS region such as eu-west-2. Bedrock only.",
+        description: "Bedrock: the region to list.",
+    }),
+    profile: refuse(z.string().min(1).optional(), {
+        code: "provider_profile_invalid",
+        hint: "A named AWS profile. Bedrock only.",
+        description: "Bedrock: a named AWS profile; absent, the default credential chain.",
+    }),
+})
+
+/** `GET /v1/providers`. */
+export const ProviderList = z.looseObject({
+    providers: z.array(
+        z.looseObject({
+            id: str,
+            name: str,
+            group: str,
+            transport: str,
+            baseUrl: z.string(),
+            keyEnv: str.optional(),
+            keyless: z.boolean(),
+            signIn: z.enum(["openai", "openrouter"]).optional(),
+            doc: str.optional(),
+        }),
+    ),
+})
+
+/** `POST /v1/providers/:id/models`. */
+export const ModelListing = z.union([
+    z.looseObject({
+        ok: z.literal(true),
+        models: z.array(z.looseObject({ id: str })),
+        hidden: z.number().int(),
+    }),
+    z.looseObject({ ok: z.literal(false), kind: str, reason: str, hint: str }),
+])
+
+/** `GET /v1/auth/openrouter`. */
+export const OpenRouterStatus = z.looseObject({
+    available: z.boolean(),
+    saved: z.boolean(),
+    keyEnding: str.optional(),
+})
+
+/** `POST /v1/auth/openrouter/logout`. */
+export const OpenRouterLogout = z.looseObject({ signedOut: z.boolean() })

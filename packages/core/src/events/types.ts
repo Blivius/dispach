@@ -175,7 +175,7 @@ export interface EventDataMap {
      * visible only to whichever front end implements it — so a second observer of a REPL session,
      * or an audit log, or the firehose, would see a turn simply stop. Core already holds the
      * `EventContext` (agent, session, turn) that a client needs to correlate the prompt with what it
-     * is showing, and an `ApprovalRequest` deliberately does not carry any of it.
+     * is showing, so the payload repeats none of it.
      *
      * Paired with exactly one `approval.resolved`. A request with no resolution is a bug, not a
      * state — the same reasoning that keeps `tool.gated` from emitting a `tool.call` it will never
@@ -187,6 +187,8 @@ export interface EventDataMap {
         callId: string
         /** The command or path a rule would match. Terminal escapes already stripped. */
         match?: string
+        /** Where the call would act, when not the tool's usual directory. One line, escapes stripped. */
+        workdir?: string
         mutating: boolean
         reason: string
     }

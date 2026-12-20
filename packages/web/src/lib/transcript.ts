@@ -81,6 +81,8 @@ export type Row =
           readonly approvalId: string
           readonly slug: string
           readonly match?: string
+          /** Where it would run, when not the agent's workspace. */
+          readonly workdir?: string
           readonly reason: string
           readonly settled?: "granted" | "denied" | "abandoned" | "error"
       }
@@ -129,6 +131,11 @@ export interface Transcript {
     readonly running: boolean
     /** Set when a replay lost its front, so the UI can say the text is incomplete. */
     readonly truncated: boolean
+    /**
+     * The replay's tokens are not the whole reply: the turn was started by a client that did not ask for
+     * them, or before this page attached. `turn.end` carries the final text, which fills the gap.
+     */
+    readonly partial?: boolean
 }
 
 /**
@@ -167,6 +174,33 @@ export function withUser(state: Transcript, text: string): Transcript {
 }
 
 /**
+ * Settle a question's card. From its event, or from the server taking this page's own answer: the card
+ * may belong to a turn this page stopped following when another message was sent.
+ */
+export function settle(
+    state: Transcript,
+    approvalId: string,
+    settled: NonNullable<Extract<Row, { kind: "approval" }>["settled"]>,
+): Transcript {
+    return {
+        ...state,
+        rows: state.rows.map((row) =>
+            row.kind === "approval" && row.approvalId === approvalId ? { ...row, settled } : row,
+        ),
+    }
+}
+
+/**
+ * An event as the stream of `turnId` sees it. A subagent's session opened on its own is followed by its
+ * own turn, whose events name a parent; folded under a row of that parent, none of them would be drawn.
+ */
+export function asOwn(item: TurnStreamItem, turnId: string): TurnStreamItem {
+    if (item.kind !== "event" || item.event.turnId !== turnId) return item
+    const { parentTurnId: _, ...event } = item.event
+    return { ...item, event: event as AnyEvent }
+}
+
+/**
  * Fold one stream item in.
  *
  * Returns the **same object** when there is nothing to do, so React can skip a render on the
@@ -180,7 +214,11 @@ export function reduce(state: Transcript, item: TurnStreamItem): Transcript {
         case "replay":
             // A hole is known *before* text is assembled from what follows, which is the whole
             // reason the preamble arrives first.
-            return item.report.truncated ? { ...state, truncated: true } : state
+            return {
+                ...state,
+                truncated: state.truncated || item.report.truncated,
+                partial: item.report.chunks !== "start",
+            }
         case "ended":
             return {
                 ...state,
@@ -271,7 +309,9 @@ function onChild(state: Transcript, event: AnyEvent): Transcript {
 }
 
 function onEvent(state: Transcript, event: AnyEvent): Transcript {
-    if (event.parentTurnId !== undefined) return onChild(state, event)
+    // A subagent's question is still this person's to answer, so it gets a card like any other.
+    const question = event.type === "approval.requested" || event.type === "approval.resolved"
+    if (event.parentTurnId !== undefined && !question) return onChild(state, event)
     switch (event.type) {
         case "handoff.start": {
             const data = event.data as EventDataMap["handoff.start"]
@@ -414,6 +454,7 @@ function onEvent(state: Transcript, event: AnyEvent): Transcript {
                         approvalId: data.approvalId,
                         slug: data.slug,
                         ...(data.match === undefined ? {} : { match: data.match }),
+                        ...(data.workdir === undefined ? {} : { workdir: data.workdir }),
                         reason: data.reason,
                     },
                 ],
@@ -422,28 +463,14 @@ function onEvent(state: Transcript, event: AnyEvent): Transcript {
 
         case "approval.resolved": {
             const data = event.data as EventDataMap["approval.resolved"]
-            const index = state.rows.findIndex(
-                (row) => row.kind === "approval" && row.approvalId === data.approvalId,
-            )
-            if (index === -1) return state
-            const row = state.rows[index]
-            if (row === undefined || row.kind !== "approval") return state
-            const rows = [...state.rows]
             // `by` rather than `granted` alone, because a UI with a prompt on screen needs the
             // three outcomes apart: `abandoned` means take it down, `error` means the approver
             // itself is broken and the denial says nothing about what a person wanted.
-            rows[index] = {
-                ...row,
-                settled:
-                    data.by === "abandoned"
-                        ? "abandoned"
-                        : data.by === "error"
-                          ? "error"
-                          : data.granted
-                            ? "granted"
-                            : "denied",
-            }
-            return { ...state, rows }
+            return settle(
+                state,
+                data.approvalId,
+                data.by === "approver" ? (data.granted ? "granted" : "denied") : data.by,
+            )
         }
 
         /**
@@ -500,7 +527,11 @@ function onEvent(state: Transcript, event: AnyEvent): Transcript {
          */
         case "turn.end": {
             const data = event.data as EventDataMap["turn.end"]
-            const committed = commit({ ...state, live: state.live + state.filter.end() })
+            const ended = commit({ ...state, live: state.live + state.filter.end() })
+            const committed =
+                state.partial === true && data.finalText !== undefined
+                    ? withFinal(ended, data.finalText)
+                    : ended
             const note = endNote(data.reason, { steps: data.steps })
             return {
                 ...committed,
@@ -523,6 +554,25 @@ function onEvent(state: Transcript, event: AnyEvent): Transcript {
         default:
             return state
     }
+}
+
+/**
+ * The final text of a turn whose tokens were not all seen: it replaces the piece of itself that was
+ * streamed, or is added when none was.
+ */
+function withFinal(state: Transcript, finalText: string): Transcript {
+    const text = finalText.trim()
+    if (text === "") return state
+    const flat = (value: string) => value.replace(/\s+/g, " ").trim()
+    const at = state.rows.findLastIndex((row) => row.kind === "reply" || row.kind === "user")
+    const last = state.rows[at]
+    if (last?.kind === "reply" && flat(text).includes(flat(last.text))) {
+        return {
+            ...state,
+            rows: state.rows.map((row, index) => (index === at ? { ...last, text } : row)),
+        }
+    }
+    return { ...state, rows: [...state.rows, { kind: "reply", id: nextId(), text }] }
 }
 
 /** Move whatever has streamed so far into rows. Identical state when there is nothing to move. */

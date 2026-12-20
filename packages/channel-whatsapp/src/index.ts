@@ -38,12 +38,13 @@
  */
 
 import { isAbsolute, resolve } from "node:path"
-// **Types only — with one exception.** A runtime import from `@dispach/core` would be *bundled
+// **Types only, with two exceptions.** A runtime import from `@dispach/core` would be *bundled
 // into this plugin* — a second copy of core inside the host that already has one, which is
 // decision 11.238's `instanceof` failure waiting to happen and 1.6 MB of duplicate code
-// measured. The exception is `ConfigError`: a config refusal must arrive as itself (code, hint,
+// measured. One exception is `ConfigError`: a config refusal must arrive as itself (code, hint,
 // field), not wrapped in `channel_factory_failed`, and Telegram already imports it the same way
-// (issue #11).
+// (issue #11). The other is `plainFiles` and `isLinkRefusal` in transport.ts, which keep no state and
+// recognise another copy's errors.
 import { type ChannelFactory, ConfigError, type Plugin } from "@dispach/core"
 import { type BaileysApi, numberOf, WhatsAppTransport } from "./transport.ts"
 
@@ -139,6 +140,7 @@ export const whatsappChannel: ChannelFactory = (context) => {
     return new WhatsAppTransport({
         id: context.id,
         authDir,
+        ...(context.files === undefined ? {} : { files: context.files }),
         ...(groups === undefined ? {} : { groups: groups as string[] }),
         ...(pairWith === undefined ? {} : { pairWith }),
         ...(deviceName === undefined ? {} : { deviceName }),

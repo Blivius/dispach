@@ -24,6 +24,12 @@ export {
 } from "./credentials.ts"
 export { classify } from "./errors.ts"
 export {
+    type BedrockModel,
+    bedrockModelsFrom,
+    type ListBedrockOptions,
+    listBedrockModels,
+} from "./models.ts"
+export {
     cachesPrompts,
     converseInput,
     roleWarnings,

@@ -25,6 +25,7 @@
         "check:deps": "bun scripts/check-deps.ts",
         "smoke:node": "node scripts/smoke-node.ts",
         "bench:boot": "bun scripts/bench-boot.ts",
+        "catalogue": "bun scripts/catalogue.ts",
         "eval:tools": "bun scripts/eval-tools.ts",
         "eval:injection": "bun scripts/eval-injection.ts",
         "eval:budget": "bun scripts/eval-budget.ts",

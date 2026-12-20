@@ -20,9 +20,9 @@
  *   it writes files, and files are what that pass enumerates.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
-import { HarnessError, isHarnessError } from "../errors.ts"
+import { HarnessError, isHarnessError, isLinkRefusal } from "../errors.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import { isSessionSource } from "../memory/conversation.ts"
 import { isScopeSource } from "../memory/scopes.ts"
 import { entriesIn, evictToBudget } from "../memory/writer.ts"
@@ -103,15 +103,18 @@ function rootsOf(agent: Agent): Roots {
 }
 
 /** Flat `.md` files, as `enumerateFiles` and `loadKnowledge` read them. A missing directory is empty. */
-function markdownIn(dir: string | undefined): string[] {
+function markdownIn(dir: string | undefined, files: AgentFiles): string[] {
     if (dir === undefined) return []
     try {
-        return readdirSync(dir)
+        return files
+            .readdirSync(dir)
+            .map((entry) => entry.name)
             .filter(
                 (name) => FILE_NAME.test(name) && !isSessionSource(name) && !isScopeSource(name),
             )
             .sort()
-    } catch {
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return []
     }
 }
@@ -143,19 +146,22 @@ export function exportBundle(
     if (
         sections.includes("MEMORY.md") &&
         roots.carried !== undefined &&
-        existsSync(roots.carried.path)
+        agent.files.existsSync(roots.carried.path)
     ) {
-        files.push({ path: "MEMORY.md", content: readFileSync(roots.carried.path, "utf8") })
+        files.push({
+            path: "MEMORY.md",
+            content: agent.files.readFileSync(roots.carried.path, "utf8"),
+        })
     }
     for (const [section, dir] of [
         ["memory/", roots.memoryDir],
         ["knowledge/", roots.knowledgeDir],
     ] as const) {
         if (!sections.includes(section) || dir === undefined) continue
-        for (const name of markdownIn(dir)) {
+        for (const name of markdownIn(dir, agent.files)) {
             files.push({
                 path: `${section}${name}`,
-                content: readFileSync(join(dir, name), "utf8"),
+                content: agent.files.readFileSync(join(dir, name), "utf8"),
             })
         }
     }
@@ -225,19 +231,25 @@ export async function importBundle(input: {
 }): Promise<ImportReport> {
     const now = input.now ?? new Date()
     const mode = input.mode ?? "skip"
-    const files = readBundle(input.bundle)
+    const { files } = input.agent
     const roots = rootsOf(input.agent)
-    const targets = files.map((file, index) => ({ file, ...destination(file, index, roots) }))
+    const targets = readBundle(input.bundle).map((file, index) => ({
+        file,
+        ...destination(file, index, roots),
+    }))
 
     // The snapshot is every file an import can change: the ones it names, and the whole archive,
     // because eviction appends to archive files whose names depend on the notes it moves.
     const snapshot = new Map<string, string | undefined>()
     const keep = (path: string) => {
         if (!snapshot.has(path))
-            snapshot.set(path, existsSync(path) ? readFileSync(path, "utf8") : undefined)
+            snapshot.set(
+                path,
+                files.existsSync(path) ? files.readFileSync(path, "utf8") : undefined,
+            )
     }
     for (const target of targets) keep(target.abs)
-    for (const name of markdownIn(roots.memoryDir)) keep(join(roots.memoryDir ?? "", name))
+    for (const name of markdownIn(roots.memoryDir, files)) keep(join(roots.memoryDir ?? "", name))
     if (roots.carried !== undefined) keep(roots.carried.path)
 
     const added: string[] = []
@@ -249,33 +261,32 @@ export async function importBundle(input: {
     try {
         for (const { file, abs, kind } of targets) {
             // A new agent has no memory/ or knowledge/ folder until something writes one.
-            mkdirSync(dirname(abs), { recursive: true })
+            files.mkdirSync(dirname(abs))
             const before = snapshot.get(abs)
             if (kind === "knowledge") {
                 if (before === file.content || (before !== undefined && mode === "skip")) {
                     skipped.push(file.path)
                     continue
                 }
-                writeFileSync(abs, file.content, "utf8")
+                files.writeFileSync(abs, file.content)
                 ;(before === undefined ? added : overwritten).push(file.path)
                 needsReload = true
                 continue
             }
             if (before === undefined) {
-                writeFileSync(abs, file.content, "utf8")
+                files.writeFileSync(abs, file.content)
                 added.push(file.path)
                 needsReload ||= kind === "carried"
                 continue
             }
-            const notes = newNotes(readFileSync(abs, "utf8"), file.content)
+            const notes = newNotes(files.readFileSync(abs, "utf8"), file.content)
             if (notes.length === 0) {
                 skipped.push(file.path)
                 continue
             }
-            writeFileSync(
+            files.writeFileSync(
                 abs,
-                `${readFileSync(abs, "utf8").trimEnd()}\n\n${notes.join("\n")}\n`,
-                "utf8",
+                `${files.readFileSync(abs, "utf8").trimEnd()}\n\n${notes.join("\n")}\n`,
             )
             merged.push({ path: file.path, notes: notes.length })
             needsReload ||= kind === "carried"
@@ -295,6 +306,7 @@ export async function importBundle(input: {
                     budget: carried.budget,
                     archiveDir: roots.memoryDir,
                     now,
+                    files,
                 })
             ).evicted
         }
@@ -302,7 +314,7 @@ export async function importBundle(input: {
         const reload = needsReload ? await input.reload() : "none"
         return { added, merged, skipped, overwritten, evicted, reload }
     } catch (error) {
-        restore(snapshot, roots.memoryDir)
+        restore(snapshot, roots.memoryDir, files)
         if (!isHarnessError(error)) throw error
         throw new HarnessError({
             code: "bundle_import_refused",
@@ -317,15 +329,16 @@ export async function importBundle(input: {
 function restore(
     snapshot: ReadonlyMap<string, string | undefined>,
     memoryDir: string | undefined,
+    files: AgentFiles,
 ): void {
     for (const [path, content] of snapshot) {
-        if (content === undefined) rmSync(path, { force: true })
-        else writeFileSync(path, content, "utf8")
+        if (content === undefined) files.removeSync(path)
+        else files.writeFileSync(path, content)
     }
     // An archive file eviction created is not in the snapshot, because it did not exist.
-    for (const name of markdownIn(memoryDir)) {
+    for (const name of markdownIn(memoryDir, files)) {
         const path = join(memoryDir ?? "", name)
-        if (!snapshot.has(path)) rmSync(path, { force: true })
+        if (!snapshot.has(path)) files.removeSync(path)
     }
 }
 

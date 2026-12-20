@@ -500,6 +500,7 @@ describe("init --skills find", () => {
         model: "gpt-5-6-sol",
         baseUrl: "https://api.example.test/v1",
         system: "none",
+        approvals: "ask",
         web: "none",
         composio: "none",
         telegram: "none",

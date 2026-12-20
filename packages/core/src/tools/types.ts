@@ -13,6 +13,7 @@
  */
 
 import type { ConfigError, ErrorDetail } from "../errors.ts"
+import type { AgentFiles } from "../files/agent-files.ts"
 import type { ActingParticipant } from "../loop/sender.ts"
 import type { MediaProviderFactory } from "../media/provider.ts"
 import type { Trust } from "./trust.ts"
@@ -99,6 +100,13 @@ export interface ToolSpec {
      */
     readonly trustReason?: string
     /**
+     * A call changes what the agent may do: its own tools, rules and settings (`config_set`). In a turn
+     * untrusted content has reached, an allow rule does not authorise it, so it asks the person or is
+     * refused (decision 21.36). A rule is a standing yes to the person's own requests, and the text that
+     * asks to widen the agent's permissions after a web page was read may be the page's.
+     */
+    readonly escalates?: true
+    /**
      * The tool acts as the agent's owner: their mail, their accounts (pilot.15). A turn acting for
      * anyone else (another member asking, a stand-in, a channel sender who is not the owner) gets
      * no such tool, and a call to one is refused with `tool_personal`. Set by the provider: Composio
@@ -120,6 +128,14 @@ export interface ToolSpec {
      * `file_read(workspace/../.env)` (pilot.4).
      */
     readonly policyArgIsPath?: true
+    /**
+     * Text arguments that may be empty: a file with nothing in it, an edit that deletes. For every other
+     * field an empty or blank value counts as not given, so `subject:` with nothing after it is refused.
+     *
+     * Named here and not as `minLength: 0` in `parameters`, which every transport sends to the endpoint
+     * as written: a schema check that refuses the keyword would refuse the whole request.
+     */
+    readonly mayBeEmpty?: readonly string[]
     /** Matched by `phases.*.allow` as `tag:<name>`. */
     readonly tags: readonly string[]
     readonly parameters: ToolParameters
@@ -141,6 +157,12 @@ export interface ToolContext {
      * process and moves depending on how they did it.
      */
     readonly dir: string
+    /**
+     * The agent's files. Use it for anything under `dir`: with `tools.providers.system.confine` it keeps
+     * the runtime from following a link one of the agent's commands planted, and without it is `node:fs`.
+     * Optional so a plugin's own fixture keeps compiling; the runtime always sets it.
+     */
+    readonly files?: AgentFiles
     /** The turn's signal. A handler that ignores it will be abandoned, not killed. */
     readonly signal: AbortSignal
     /**
@@ -173,6 +195,13 @@ export interface ToolContext {
      * a field set in one layer and dropped by the next has cost this repo six debugging rounds.
      */
     readonly actingParticipant?: ActingParticipant | null
+    /**
+     * Nobody at this turn can answer an approval: it came from a channel, a schedule or a stand-in
+     * (decision 21.23). A tool that starts another turn — a handoff, a subagent, a peer ask — passes it
+     * on, so a delegated turn does not wait on a person the delegating one could not reach. Absent
+     * reads as false; the runtime always sets it.
+     */
+    readonly unattended?: boolean
     /** The call this handler is answering, as the model announced it. Set by the executor. */
     readonly callId?: string
     /**
@@ -337,6 +366,19 @@ export interface Tool {
      * about the artifact, not about the tool. It can only lower trust; `untrusted` on the spec wins.
      */
     readonly trustOf?: (args: Readonly<Record<string, unknown>>) => Trust
+    /**
+     * The absolute directory this call would act in, when that is not where the tool acts by default;
+     * `undefined` at home. Shown beside `match` on an approval and used for nothing else: no rule
+     * matches it. Asked before the call runs and only when a person is about to be, so it must be
+     * quick, change nothing and not throw.
+     *
+     * A function rather than an argument's name, as `policyArg` is, because the argument is often not
+     * the answer: `exec` starts where the session's last command ended, with no `workdir` in the call.
+     */
+    readonly workdirOf?: (
+        args: Readonly<Record<string, unknown>>,
+        context: ToolContext,
+    ) => string | undefined
 }
 
 /**
@@ -521,6 +563,8 @@ export interface ToolUsage {
 export interface ToolProviderContext {
     /** The agent's own directory — where a resolution cache belongs, never `process.cwd()`. */
     readonly dir: string
+    /** The agent's files, as on `ToolContext`. */
+    readonly files?: AgentFiles
     /** The manifest's env, layered over the ambient one. Holds values; the manifest holds names. */
     readonly env: Readonly<Record<string, string | undefined>>
     /**
@@ -545,6 +589,11 @@ export interface ToolIntent {
     readonly slug: string
     /** Pre-coercion: NLT yields strings, `native` yields already-parsed JSON. */
     readonly args: Readonly<Record<string, unknown>>
+    /**
+     * Fields an NLT block wrote as `name: ""`, whose value in `args` is those two characters. It means
+     * empty for a field in `ToolSpec.mayBeEmpty` and two quote marks for any other.
+     */
+    readonly quotedEmpty?: readonly string[]
 }
 
 /** One field's worth of "what you sent cannot work", quoted back in the single repair step. */

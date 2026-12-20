@@ -5,6 +5,7 @@ import { BRAND } from "../src/brand.ts"
 import { HarnessError } from "../src/errors.ts"
 import type { AnyEvent } from "../src/events/types.ts"
 import type { FetchLike } from "../src/model/provider.ts"
+import { windowReport } from "../src/model/roles.ts"
 import { Runtime } from "../src/runtime/runtime.ts"
 import type { ToolProviderFactory } from "../src/tools/types.ts"
 import { describe, expect, sleep, test } from "./_harness.ts"
@@ -1037,6 +1038,36 @@ model:
         expect(warning?.message).toContain("8192")
         // Read off `agent.warnings` rather than the bus on purpose: boot finishes before anything
         // subscribes, so a warning emitted there lands in an empty room.
+        await runtime.stop()
+    })
+
+    test("a window written in context.window is the manifest's answer, not a floor", async () => {
+        // `init` writes what a local server loaded, and the agent was still told "a conservative floor,
+        // not a measured limit" with the registry's 8192 in it.
+        const dir = mkdtempSync(join(tmpdir(), "runtime-window-written-"))
+        writeFileSync(
+            join(dir, "agent.yaml"),
+            `apiVersion: ${BRAND.apiVersion}
+id: test
+model:
+  main:
+    id: some-model-nobody-listed-v9
+    baseUrl: https://api.example.com/v1
+    apiKeyEnv: MODEL_API_KEY
+context:
+  window: 16384
+`,
+        )
+        const runtime = await Runtime.create({
+            agents: [join(dir, "agent.yaml")],
+            env: { MODEL_API_KEY: "k" },
+            fetch: replyFetch,
+        })
+        const agent = runtime.agent("test")
+        expect(agent.warnings.some((entry) => entry.code === "model_window_unknown")).toBe(false)
+        const reported = windowReport(agent.manifest)[0]?.window
+        expect(reported?.source).toBe("manifest")
+        expect(reported?.contextWindow).toBe(16384)
         await runtime.stop()
     })
 

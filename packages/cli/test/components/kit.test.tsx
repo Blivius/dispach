@@ -14,6 +14,7 @@ import { describe, expect, test } from "bun:test"
 import { createElement as h } from "react"
 import { Banner } from "#components/Banner"
 import { CommandOutput } from "#components/CommandOutput"
+import { FilterList } from "#components/FilterList"
 import { HistorySearch } from "#components/HistorySearch"
 import { KeyProbe } from "#components/KeyProbe"
 import { LineCursor } from "#components/LineCursor"
@@ -76,6 +77,52 @@ describe("Spinner", () => {
         const later = harness.frame().text
         harness.unmount()
         expect(later).not.toBe(first)
+    })
+})
+
+describe("FilterList", () => {
+    test("windows a long list and counts what the filter left", () => {
+        const rows = Array.from({ length: 30 }, (_, at) => ({
+            value: `m${at}`,
+            label: `model-${at}`,
+        }))
+        const frame = renderFrame(
+            h(FilterList, {
+                prompt: "Model — 30 listed",
+                filter: applyIntent(EMPTY_EDITOR, { kind: "insert", text: "model" }),
+                rows,
+                total: 40,
+                matched: 30,
+                index: 0,
+                maxRows: 5,
+                columns: 60,
+                note: "3 hidden",
+            }),
+            { columns: 60 },
+        )
+        expect(frame.text).toContain("model-0")
+        expect(frame.text).not.toContain("model-29")
+        expect(frame.text).toContain("30 of 40")
+        expect(frame.text).toContain("3 hidden")
+        expect(overflowing(frame, 60)).toEqual([])
+    })
+
+    test("says so when nothing matches", () => {
+        const frame = renderFrame(
+            h(FilterList, {
+                prompt: "Model provider",
+                filter: applyIntent(EMPTY_EDITOR, { kind: "insert", text: "zzz" }),
+                rows: [],
+                total: 12,
+                matched: 0,
+                index: 0,
+                maxRows: 5,
+                columns: 60,
+            }),
+            { columns: 60 },
+        )
+        expect(frame.text).toContain("nothing matches")
+        expect(frame.text).toContain("0 of 12")
     })
 })
 

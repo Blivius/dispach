@@ -18,7 +18,7 @@
 import { basename, dirname, join, resolve } from "node:path"
 import { BRAND, HarnessError, isHarnessError, SqliteStore, VERSION } from "@dispach/core"
 import { installRefs } from "#browse"
-import { announce } from "#lib/bootstrap"
+import { announce, inContainer } from "#lib/bootstrap"
 import { EXIT_FAILURE, EXIT_OK } from "#lib/const"
 import { markTerminalDirty, onExit } from "#lib/exit"
 import { adoptOnHost, ensureHost, type HostPairOutcome, waitForPairing } from "#lib/host-actions"
@@ -27,18 +27,22 @@ import {
     composioEnabled,
     type InitAnswers,
     type InitStep,
+    modelKeys,
     planFiles,
+    providerFor,
     type QuestionDefaults,
     SKILLS_CHOICES,
     slugify,
     TELEGRAM_TOKEN_ENV,
     validateAnswer,
     webBackendByValue,
+    windowKey,
 } from "#lib/init-flow"
+import { initDefaults, localWindow, probeKey, saveTypedKey } from "#lib/init-live"
 import { findAndInstallSkill } from "#lib/init-skills"
 import { type PairOutcome, pairLater, pairWhatsApp } from "#lib/init-whatsapp"
 import { negotiateKeyboard } from "#lib/keyboard"
-import { measuredWindow } from "#lib/measure-window"
+import { measuredWindow, smallWindowWarning } from "#lib/measure-window"
 import { resolveModeFromProcess } from "#lib/output"
 import { claimManifest } from "#lib/owner"
 import { checkAgentLoads, complete, FLAG_FOR, fillDefaults, writeAgentFiles } from "#lib/provision"
@@ -77,8 +81,6 @@ export async function initInteractive(options: InitOptions): Promise<InitResult>
 }
 
 async function runInit(options: InitOptions): Promise<InitResult> {
-    const partial = fromFlags(options)
-
     // Interactive only when `run` would have rendered rich: both streams are terminals and
     // nothing (CI, NO_COLOR, --plain, a dumb TERM) asked for scriptable behaviour. `--yes` opts
     // out even at a terminal.
@@ -89,9 +91,11 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     })
     const interactive = decision.mode === "rich" && options.yes !== true
 
-    // The dir question defaults into the home sandbox, computed here because the flow module is
-    // pure and may not touch the filesystem or environment. An explicit [dir] still overrides.
-    const defaults = { agentDirBase: agentsDir() }
+    // The catalogue and what this machine has saved, before the first question: a flag naming a provider is checked
+    // against the same list the wizard offers. Only at a terminal is models.dev asked for a newer copy and are the
+    // local ports probed; `--yes` reads the vendored snapshot and reaches no network.
+    let defaults = await initDefaults(agentsDir(), process.env, interactive)
+    const partial = fromFlags(options, defaults)
 
     if (interactive) {
         // The Ink wizard, lazily — the renderer must never be paid for by a flag-driven run.
@@ -99,7 +103,10 @@ async function runInit(options: InitOptions): Promise<InitResult> {
         // backed out, and nothing is written.
         const collected = await runWizard(partial, defaults)
         if (collected === undefined) return { kind: "aborted" }
-        Object.assign(partial, collected)
+        Object.assign(partial, collected.answers)
+        // With what the wizard learned: a local server that refused its listing has a key now, and resolved against
+        // the defaults from before the first question its role would be keyless and the key dropped.
+        defaults = collected.defaults
     } else {
         fillDefaults(
             partial,
@@ -110,20 +117,29 @@ async function runInit(options: InitOptions): Promise<InitResult> {
 
     // Asked once, here, and never at boot: the endpoint's own window beats the registry's guess by
     // model id (decision 14.124). Unknown is fine; the registry stays in charge.
-    const completed = complete(partial, defaults)
-    const keyForProbe =
-        completed.apiKey ??
-        (completed.apiKeyEnv === undefined ? undefined : process.env[completed.apiKeyEnv])
+    const given = complete(partial, defaults)
+    const completed = await savedKeys(given)
+    // The wizard runs a sign-in itself, so only a scripted run can arrive here with one unfinished.
+    if (!interactive) refuseUnfinishedSignIn(completed, defaults)
+    // From the role before its typed key was saved: a local server started with `--api-key` answers nothing without it.
+    const main = given.roles?.main
+    const keyForProbe = main === undefined ? undefined : probeKey(main, defaults, process.env)
     // Only when someone is at the keyboard or asked for it: `init --yes` and a pipe reach no network.
     // Not probed for Bedrock: the probe speaks chat-completions, and there is no URL to ask.
-    const window =
-        (interactive || options.measureWindow === true) && completed.baseUrl !== ""
-            ? await measuredWindow(completed.baseUrl, completed.model, {
-                  ...(keyForProbe === undefined || keyForProbe === ""
-                      ? {}
-                      : { apiKey: keyForProbe }),
-              })
-            : undefined
+    // What the wizard read right after its check wins: Ollama answers only while the model is loaded.
+    const ask = interactive || options.measureWindow === true
+    const fallback = given.roles?.fallback
+    const [window, fallbackWindow] = await Promise.all([
+        (main && defaults.windows?.[windowKey(main)]) ??
+            (ask && completed.baseUrl !== ""
+                ? measuredWindow(completed.baseUrl, completed.model, {
+                      ...(keyForProbe === undefined ? {} : { apiKey: keyForProbe }),
+                  })
+                : undefined),
+        fallback &&
+            (defaults.windows?.[windowKey(fallback)] ??
+                (ask ? localWindow(fallback, defaults, process.env) : undefined)),
+    ])
     const answers = completed
     const targetDir = resolve(process.cwd(), answers.dir)
 
@@ -133,6 +149,19 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     // was silence, not permission.
     const note = outsideSandboxNote(targetDir)
     if (note !== undefined) process.stderr.write(`${note}\n`)
+    // The wizard showed this too, on a screen that is gone by now; here it stays above the next steps.
+    for (const warning of [
+        main && smallWindowWarning(providerFor(main.provider, defaults), main.id, window),
+        fallback &&
+            smallWindowWarning(
+                providerFor(fallback.provider, defaults),
+                fallback.id,
+                fallbackWindow,
+                "fallback",
+            ),
+    ])
+        if (warning !== undefined)
+            process.stderr.write(`warning: ${warning.message}\n  hint: ${warning.hint}\n`)
     const manifestPath = join(targetDir, "agent.yaml")
     const files = planFiles(answers, window)
 
@@ -151,12 +180,15 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     // Hoisted out of the try below, because installing a skill needs the same stub: a manifest written
     // sixty milliseconds ago names a key variable whose line is deliberately empty, so *every* load during
     // init has to tolerate it, not just this one.
-    const keyVar = answers.apiKeyEnv
-    const needsStub =
-        keyVar !== undefined &&
-        answers.apiKey === undefined &&
-        (process.env[keyVar] === undefined || process.env[keyVar] === "")
-    const envOverlay = needsStub && keyVar !== undefined ? { [keyVar]: "(pending)" } : undefined
+    // Every model key the .env leaves blank, the fallback's included.
+    const pending = modelKeys(answers).filter(
+        ([name, value]) =>
+            value === "" && (process.env[name] === undefined || process.env[name] === ""),
+    )
+    const envOverlay =
+        pending.length === 0
+            ? undefined
+            : Object.fromEntries(pending.map(([name]) => [name, "(pending)"]))
 
     let distilled = false
     try {
@@ -188,15 +220,19 @@ async function runInit(options: InitOptions): Promise<InitResult> {
     // is missing, and a refusal falls back to naming the command. The one outcome that must not
     // happen is a silent skip after somebody said yes.
     process.stdout.write(`wrote ${files.length} files to ${targetDir} — validated ok\n`)
+    // The wizard said so at the key question; a scripted run would otherwise not know which variable it chose.
+    if (!interactive)
+        for (const [name, value] of modelKeys(answers))
+            if (value === "" && (process.env[name] ?? "") !== "")
+                process.stdout.write(`using the key in ${name}, set in your environment\n`)
 
     // After the load check, so a skill is only ever added to an agent already known to be valid; before
     // the service install, so what gets started is the finished agent rather than one a skill lands in a
     // second later. Cannot fail the init: every failure path inside reports and returns.
     //
-    // Nothing is *chosen* here. At a terminal the wizard already showed the catalogue between two of its
-    // questions and collected refs into `skillsPick`; this installs them, with one summary rather than one
-    // report per skill. A scripted run has no picker, so `--skills "<phrase>"` ranks and installs the best
-    // match instead — the same interactive/scripted split this command makes everywhere else.
+    // Nothing is *chosen* here. `skills` is no longer a question (decision 21.34), so `find` arrives only as a
+    // flag: `skillsPick` from a caller that collected refs, or `--skills "<phrase>"`, which ranks and installs the
+    // best match, at a terminal as well as in a script. Picking from the catalogue is `skills <agent>`.
     if (answers.skills === "find") {
         const refs = (answers.skillsPick ?? "")
             .split(",")
@@ -206,7 +242,7 @@ async function runInit(options: InitOptions): Promise<InitResult> {
             installRefs(refs, manifestPath, {
                 ...(envOverlay === undefined ? {} : { envOverlay }),
             })
-        } else if (!interactive) {
+        } else {
             await findAndInstallSkill({
                 answers,
                 manifestPath,
@@ -325,19 +361,78 @@ function skillsPair(raw: string | undefined): [InitStep, string | undefined][] {
     ]
 }
 
+/**
+ * A typed key goes to the machine store, and the role names it instead (21.20). After the person confirmed, because
+ * nothing is written before that; a scripted run has no typed key and saves nothing.
+ */
+async function savedKeys(answers: InitAnswers): Promise<InitAnswers> {
+    const roles = answers.roles
+    if (roles === undefined) return answers
+    const agent = slugify(answers.name)
+    const main = await saveTypedKey(roles.main, agent, process.env)
+    const fallback =
+        roles.fallback === undefined
+            ? undefined
+            : await saveTypedKey(roles.fallback, agent, process.env)
+    const { apiKey: _key, fallbackApiKey: _fallbackKey, ...rest } = answers
+    return {
+        ...rest,
+        ...(main.apiKeyEnv === undefined ? {} : { apiKeyEnv: main.apiKeyEnv }),
+        roles: { main, ...(fallback === undefined ? {} : { fallback }) },
+    }
+}
+
+/**
+ * A sign-in chosen by flag, where nothing has signed in yet. The wizard runs the sign-in itself; `--yes` and a pipe
+ * cannot, and an agent written anyway would refuse every turn.
+ */
+function refuseUnfinishedSignIn(answers: InitAnswers, defaults: QuestionDefaults): void {
+    const main = answers.roles?.main
+    if (main === undefined) return
+    const missing =
+        main.plan === true
+            ? defaults.planSignedIn !== true
+            : main.credential !== undefined && defaults.saved?.has(main.credential) !== true
+    if (!missing) return
+    const command =
+        main.plan === true || main.provider === "openrouter"
+            ? `${BRAND.slug} auth ${main.provider} login`
+            : `${BRAND.slug} auth add ${main.provider}`
+    throw new HarnessError({
+        code: "cli_init_not_signed_in",
+        message:
+            main.plan === true
+                ? "--auth signin needs a ChatGPT sign-in on this machine, and there is none."
+                : `The saved credential "${main.credential}" does not exist on this machine.`,
+        hint: `Run \`${command}\` first, or run init at a terminal to be walked through it.`,
+    })
+}
+
 /** Flag values pass the same per-step validation the wizard applies — a bad flag fails by name. */
-function fromFlags(options: InitOptions): Partial<Record<InitStep, string>> {
+function fromFlags(
+    options: InitOptions,
+    defaults: QuestionDefaults,
+): Partial<Record<InitStep, string>> {
     const given: Partial<Record<InitStep, string>> = {}
     const pairs: readonly [InitStep, string | undefined][] = [
         ["user", options.user],
         ["name", options.name],
         ["purpose", options.purpose],
-        ["preset", options.preset],
+        // `--provider` is the new name for the same step and wins when both are given (21.21).
+        ["preset", options.provider ?? options.preset],
+        ["auth", options.credential === undefined ? options.auth : "saved"],
+        ["profile", options.profile],
+        ["credential", options.credential],
+        ["fallback", options.fallbackProvider],
+        ["fallbackModel", options.fallbackModel],
+        ["fallbackBaseUrl", options.fallbackBaseUrl],
+        ["fallbackRegion", options.fallbackRegion],
         ["model", options.model],
         ["baseUrl", options.baseUrl],
         ["region", options.region],
         ["apiKeyEnv", options.apiKeyEnv],
         ["system", options.system],
+        ["approvals", options.approvals],
         ["web", options.web],
         ["webBackend", options.webBackend],
         ["composio", options.composio],
@@ -357,12 +452,12 @@ function fromFlags(options: InitOptions): Partial<Record<InitStep, string>> {
     ]
     for (const [step, raw] of pairs) {
         if (raw === undefined) continue
-        const checked = validateAnswer(step, raw)
+        const checked = validateAnswer(step, raw, defaults)
         if (!checked.ok) {
             throw new HarnessError({
                 code: "cli_init_flag_invalid",
                 message: `${FLAG_FOR[step]} is ${JSON.stringify(raw)}, which ${checked.reason}`,
-                hint: "The flags take the same values the interactive questions do; run the command at a terminal without flags to be walked through them.",
+                hint: "Each flag takes the values its question took; `init --help` lists them.",
             })
         }
         given[step] = checked.value
@@ -375,28 +470,34 @@ function fromFlags(options: InitOptions): Partial<Record<InitStep, string>> {
  *
  * Same shape as run.ts's rich path: literal `import("ink")`, `markTerminalDirty()` before the
  * render, `exitOnCtrlC: false` (the wizard owns ^C as abort), `onExit` unmount. The component
- * calls `onDone` with the collected answers (or undefined on abort) and exits itself; the value
- * is read after `waitUntilExit`.
+ * calls `onDone` with the collected answers (or undefined on abort) and the defaults they were
+ * answered under, and exits itself; both are read after `waitUntilExit`.
  */
 async function runWizard(
     partial: Partial<Record<InitStep, string>>,
     defaults: QuestionDefaults,
-): Promise<Partial<Record<InitStep, string>> | undefined> {
+): Promise<
+    | {
+          readonly answers: Partial<Record<InitStep, string>>
+          readonly defaults: QuestionDefaults
+      }
+    | undefined
+> {
     const [{ render }, { createElement }, { WizardApp }] = await Promise.all([
         import("ink"),
         import("react"),
         import("#components/WizardApp"),
     ])
 
-    let collected: Partial<Record<InitStep, string>> | undefined
+    let collected: Awaited<ReturnType<typeof runWizard>>
     markTerminalDirty()
     const instance = render(
         createElement(WizardApp, {
             title: `${BRAND.name} ${VERSION}`,
             given: partial,
             defaults,
-            onDone: (answers) => {
-                collected = answers
+            onDone: (answers, learned) => {
+                collected = answers === undefined ? undefined : { answers, defaults: learned }
             },
         }),
         { exitOnCtrlC: false, ...negotiateKeyboard() },
@@ -423,8 +524,10 @@ function nextSteps(
     const steps: string[] = []
     // Only when there is genuinely nothing to run with. Telling someone to add a key they just
     // typed in is the kind of instruction people learn to skip past.
-    if (answers.apiKeyEnv !== undefined && answers.apiKey === undefined) {
-        steps.push(`Add your key: edit ${join(targetDir, ".env")} and set ${answers.apiKeyEnv}=`)
+    // Not for a key already exported: it beats the agent's .env at run time, which is how init just used it.
+    for (const [name, value] of modelKeys(answers)) {
+        if (value === "" && (process.env[name] ?? "") === "")
+            steps.push(`Add your key: edit ${join(targetDir, ".env")} and set ${name}=`)
     }
     // Same rule as the model key: only when there is genuinely nothing to search with. A search
     // agent whose key is blank starts fine and fails at the first web_search naming the variable —
@@ -481,7 +584,8 @@ function nextSteps(
         // And the half `serve` does not cover: it lives and dies with its terminal. Only when the
         // service did not come up here — printed unconditionally it read as a contradiction, a
         // next step telling you to run the command whose output was two lines above.
-        if (answers.daemon === "service") {
+        // Not in a container, whose supervisor is already doing this job: `serve` is the whole answer there.
+        if (answers.daemon === "service" && !inContainer()) {
             steps.push(
                 `${BRAND.slug} daemon install — the same thing, supervised: one service hosts ` +
                     `every agent, starts at login and survives a reboot.`,
@@ -498,6 +602,13 @@ function nextSteps(
         steps.push(
             `Ask it for an app — "connect my Gmail" — and it finds the tools, gives you the ` +
                 `sign-in link, and pins what you need. New tools go live on the next restart.`,
+        )
+    }
+    // `init` stopped asking about channels (decision 21.34), so this is where somebody learns the way in, and
+    // `channels pair` adds the channel to an agent that has none before pairing it.
+    if (channels.length === 0) {
+        steps.push(
+            `Put it on Telegram or WhatsApp: \`${BRAND.slug} channels pair ${runRef} telegram\` (or \`whatsapp\`) adds the channel and pairs it.`,
         )
     }
     // Named here whatever was answered, because this is the one screen everybody reads and the sources
@@ -522,12 +633,20 @@ function nextSteps(
         ? `\nit is running in the background now — \`${BRAND.slug} status\` at any time,\n\`${BRAND.slug} restart ${runRef}\` after editing it, and \`${BRAND.slug} stop\` turns everything off.\n`
         : ""
 
+    // What the agent may do, said once because `init` no longer asks it (21.34): a shell is the grant to know about,
+    // and the card is what makes it a safe default. Only for that default, since every other level was a flag
+    // somebody typed and already knows the answer to.
+    const accessNote =
+        answers.system === "full" && answers.approvals === "ask"
+            ? `\nit can read and write files and run commands, and asks you before anything risky,\nin \`${BRAND.slug} run\` or the web UI. a channel or a schedule has nobody to ask, so a risky\ncommand is refused there. ask it for more, web search or your other apps, and it\nchanges its own settings.\n`
+            : ""
+
     const soulNote = distilled
         ? `\nthis model ships SOUL.compact.md — the full SOUL.md needs a 200k+ window on a\nfrontier-class model, and activates automatically if you upgrade.\n`
         : ""
 
     return (
-        `${soulNote}${serviceNote}\n` +
+        `${soulNote}${accessNote}${serviceNote}\n` +
         steps.map((step, index) => `  ${index + 1}. ${step}\n`).join("")
     )
 }

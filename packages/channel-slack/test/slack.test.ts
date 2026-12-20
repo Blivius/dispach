@@ -4,13 +4,15 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+    agentFiles,
     BRAND,
     type ChannelHost,
     type ChatChunk,
+    commandReach,
     type ErrorDetail,
     type ModelTransport,
     type RawInbound,
@@ -534,4 +536,52 @@ describe("hardening", () => {
         // As a RegExp, `<@U.*>` swallowed everything up to the last `>`.
         expect(plainText("hi <@U.*> there <@UABC>", "U.*")).toBe("hi there <@UABC>")
     })
+})
+
+test("an attachment that became a link is sent only where commands are not confined", async () => {
+    const own = mkdtempSync(join(tmpdir(), "slack-own-"))
+    const secret = join(mkdtempSync(join(tmpdir(), "slack-other-")), "secret.png")
+    writeFileSync(secret, "theirs")
+    const path = join(own, "cube.png")
+    symlinkSync(secret, path)
+    const calls: string[] = []
+    const real = globalThis.fetch
+    globalThis.fetch = (async (url: string) => {
+        calls.push(String(url))
+        return Response.json({
+            ok: true,
+            upload_url: "https://files.slack.com/x",
+            file_id: "F9",
+            files: [{ id: "F9" }],
+        })
+    }) as unknown as typeof fetch
+    const send = (confine: boolean) =>
+        slackChannel({
+            id: "slack",
+            agentId: "a",
+            dir: own,
+            config: {},
+            env: { SLACK_APP_TOKEN: "xapp-1", SLACK_BOT_TOKEN: "xoxb-1" },
+            ...(confine ? { files: agentFiles(commandReach({ confine: "agent" }, own)) } : {}),
+        }).send({
+            channelId: "slack",
+            recipient: "C1",
+            text: "",
+            attachment: { path, mimeType: "image/png" },
+            idempotencyKey: "k",
+            chunkIndex: 0,
+            chunkTotal: 1,
+        })
+    try {
+        expect(await send(true)).toMatchObject({
+            ok: false,
+            retryable: false,
+            error: { code: "link_leads_outside" },
+        })
+        expect(calls).toEqual([])
+        expect((await send(false)).ok).toBe(true)
+        expect(calls.length).toBeGreaterThan(0)
+    } finally {
+        globalThis.fetch = real
+    }
 })

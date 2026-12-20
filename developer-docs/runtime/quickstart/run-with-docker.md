@@ -66,7 +66,7 @@ docker compose exec server dispach init --user "<you>" --name milo   # onto the 
 echo 'AGENT_DIR=./my-agent' >> .env                                  # or mount a directory at /agent
 ```
 
-An agent whose `MODEL_API_KEY` is still empty is reported as not served, and the server stays up. Pin `DISPACH_VERSION` in `.env`: the image is pulled once (`pull_policy: missing`), so an upgrade should be a visible edit. The claim link uses the port the server bound inside the container (7420); with a different `HOST_PORT`, change the port in the link by hand.
+An agent whose model key (`OPENAI_API_KEY`, or whichever provider `init` named) is still empty is reported as not served, and the server stays up. Pin `DISPACH_VERSION` in `.env`: the image is pulled once (`pull_policy: missing`), so an upgrade should be a visible edit. The claim link uses the port the server bound inside the container (7420); with a different `HOST_PORT`, change the port in the link by hand.
 
 ### What the compose file sets, and why
 

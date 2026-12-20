@@ -16,14 +16,16 @@
  * mid-turn would be the same message twice (the inbox deduplicates by activity id either way).
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import {
+    type AgentFiles,
     BRAND,
     type ChannelHost,
     type ChannelLimits,
     type ChannelTransport,
+    isLinkRefusal,
     type OutboundMessage,
+    plainFiles,
     type SendResult,
     type WebhookDelivery,
     type WebhookOutcome,
@@ -36,6 +38,8 @@ export interface TeamsTransportOptions {
     readonly auth: BotFrameworkAuth
     /** The agent's directory, where the conversation → serviceUrl map is kept. */
     readonly dir: string
+    /** How `dir` is opened. Absent, plain `node:fs`. */
+    readonly files?: AgentFiles
     /** Activities from any other Entra tenant are dropped. Absent: any tenant the bot is in. */
     readonly tenantId?: string
     readonly fetch?: FetchLike
@@ -56,6 +60,7 @@ export class TeamsTransport implements ChannelTransport {
     readonly #fetch: FetchLike
     readonly #agentId: string | undefined
     readonly #file: string
+    readonly #files: AgentFiles
     #host: ChannelHost | undefined
     #services: Record<string, string>
 
@@ -66,7 +71,8 @@ export class TeamsTransport implements ChannelTransport {
         this.#agentId = options.agentId
         this.#fetch = options.fetch ?? ((url, init) => fetch(url, init))
         this.#file = join(options.dir, BRAND.stateDir, `teams-${options.id}.json`)
-        this.#services = readServices(this.#file)
+        this.#files = options.files ?? plainFiles
+        this.#services = readServices(this.#file, this.#files)
     }
 
     async start(host: ChannelHost): Promise<void> {
@@ -238,23 +244,29 @@ export class TeamsTransport implements ChannelTransport {
     #remember(conversationId: string, serviceUrl: string): void {
         if (this.#services[conversationId] === serviceUrl) return
         this.#services = { ...this.#services, [conversationId]: serviceUrl }
-        mkdirSync(dirname(this.#file), { recursive: true })
-        const partial = `${this.#file}.partial`
-        writeFileSync(partial, `${JSON.stringify(this.#services, null, 2)}\n`)
-        renameSync(partial, this.#file)
+        try {
+            this.#files.mkdirSync(dirname(this.#file))
+            this.#files.replaceSync(this.#file, `${JSON.stringify(this.#services, null, 2)}\n`)
+        } catch (error) {
+            if (!isLinkRefusal(error) || this.#host === undefined) throw error
+            // Reported, and the message still answered: the address is in memory until a restart.
+            this.#host.error(error.toDetail())
+        }
     }
 }
 
-function readServices(file: string): Record<string, string> {
+/** A missing or broken file is no conversations yet. One behind a planted link throws. */
+function readServices(file: string, files: AgentFiles): Record<string, string> {
     try {
-        const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown
+        const parsed = JSON.parse(files.readFileSync(file, "utf8")) as unknown
         if (typeof parsed !== "object" || parsed === null) return {}
         return Object.fromEntries(
             Object.entries(parsed).filter(
                 (entry): entry is [string, string] => typeof entry[1] === "string",
             ),
         )
-    } catch {
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return {}
     }
 }

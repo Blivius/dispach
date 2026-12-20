@@ -70,6 +70,11 @@ test("reading config is not mutating and writing it is", () => {
     expect(CONFIG_SET_SPEC.mutating).toBe(true)
 })
 
+test("writing it escalates, so after untrusted content a rule does not authorise it (21.36)", () => {
+    expect(CONFIG_SET_SPEC.escalates).toBe(true)
+    expect(CONFIG_READ_SPEC.escalates).toBeUndefined()
+})
+
 test("both are trusted — the manifest is the runtime's own file", () => {
     // Fencing it as untrusted would put a warning about strangers around the agent's own settings.
     expect(CONFIG_READ_SPEC.trust).toBe("trusted")

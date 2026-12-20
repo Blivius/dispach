@@ -151,6 +151,7 @@ export function approvalMiddleware(options: ApprovalOptions): Middleware {
                         approvalId: newApprovalId(),
                         agentId: context.agentId,
                         sessionKey: context.sessionKey,
+                        turnId: context.turnId,
                         slug: context.tool.slug,
                         callId: context.intent.callId,
                         mutating: context.tool.mutating,

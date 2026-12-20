@@ -26,15 +26,17 @@ import {
     readFileSync,
     renameSync,
     rmSync,
-    writeFileSync,
 } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import {
+    type AgentFiles,
     HarnessError,
     isHarnessError,
     manifestEnvReferences,
+    manifestFiles,
     parseTemplateSpec,
     parseWorkspaceFile,
+    plainFiles,
     renderTemplate,
     type TemplateFile,
     type TemplateSpec,
@@ -304,8 +306,12 @@ function plainVars(
     return Object.fromEntries(Object.entries(vars).filter(([name]) => !secret.has(name)))
 }
 
-function writeProvenance(dir: string, provenance: Omit<Provenance, "version">): void {
-    writeFileSync(
+function writeProvenance(
+    dir: string,
+    provenance: Omit<Provenance, "version">,
+    files: AgentFiles = plainFiles,
+): void {
+    files.writeFileSync(
         join(dir, PROVENANCE_FILE),
         `${JSON.stringify({ version: 1, ...provenance }, null, 2)}\n`,
         { mode: 0o600 },
@@ -315,10 +321,11 @@ function writeProvenance(dir: string, provenance: Omit<Provenance, "version">): 
 /** The template an agent was made from and its plain vars; undefined with no record. */
 export function templateRecordOf(
     agentDir: string,
+    files: AgentFiles = manifestFiles(join(agentDir, "agent.yaml")),
 ): { readonly template: string; readonly vars: Readonly<Record<string, string>> } | undefined {
     const recordPath = join(agentDir, PROVENANCE_FILE)
-    if (!existsSync(recordPath)) return undefined
-    const record = JSON.parse(readFileSync(recordPath, "utf8")) as Provenance
+    if (!files.existsSync(recordPath)) return undefined
+    const record = JSON.parse(files.readFileSync(recordPath, "utf8")) as Provenance
     return { template: record.template, vars: record.vars }
 }
 
@@ -346,16 +353,19 @@ export function rerenderFromTemplate(input: {
     readonly templatesDir: string
     readonly agentDir: string
     readonly vars: Readonly<Record<string, string>>
+    /** `Agent.files` when it is running. Absent, read from its manifest. */
+    readonly files?: AgentFiles
 }): RerenderResult {
+    const files = input.files ?? manifestFiles(join(input.agentDir, "agent.yaml"))
     const recordPath = join(input.agentDir, PROVENANCE_FILE)
-    if (!existsSync(recordPath)) {
+    if (!files.existsSync(recordPath)) {
         throw new HarnessError({
             code: "agent_not_from_template",
             message: "This agent has no record of the template it was made from.",
             hint: "Only an agent created with POST /v1/agents {template} on 0.2.0 or later carries one, because re-rendering needs the hash of every file as it was rendered. For an older agent, edit the files directly or create it again from the template.",
         })
     }
-    const record = JSON.parse(readFileSync(recordPath, "utf8")) as Provenance
+    const record = JSON.parse(files.readFileSync(recordPath, "utf8")) as Provenance
     const root = join(input.templatesDir, record.template)
     if (!existsSync(root)) throw templateUnknown(record.template, input.templatesDir)
     const spec = readSpec(root)
@@ -399,20 +409,20 @@ export function rerenderFromTemplate(input: {
         for (const file of rendered.files) {
             const path = join(input.agentDir, file.relPath)
             const recorded = record.files[file.relPath]
-            if (!existsSync(path)) {
+            if (!files.existsSync(path)) {
                 if (recorded !== undefined) {
                     skipped.push({ file: file.relPath, reason: "removed" })
                     continue
                 }
                 // New in the template since the agent was made: nothing to overwrite.
-                mkdirSync(dirname(path), { recursive: true })
-                writeFileSync(path, file.contents)
+                files.mkdirSync(dirname(path))
+                files.writeFileSync(path, file.contents)
                 written.push({ path, before: undefined })
                 nextHashes[file.relPath] = hashOf(file.contents)
                 out.push(file.relPath)
                 continue
             }
-            const current = readFileSync(path, "utf8")
+            const current = files.readFileSync(path, "utf8")
             if (isMemory(file.relPath, current)) {
                 skipped.push({ file: file.relPath, reason: "memory" })
                 continue
@@ -422,19 +432,23 @@ export function rerenderFromTemplate(input: {
                 continue
             }
             if (current === file.contents) continue
-            writeFileSync(path, file.contents)
+            files.writeFileSync(path, file.contents)
             written.push({ path, before: current })
             nextHashes[file.relPath] = hashOf(file.contents)
             out.push(file.relPath)
         }
-        writeProvenance(input.agentDir, {
-            template: record.template,
-            name: record.name,
-            vars: plainVars(spec, vars),
-            files: nextHashes,
-        })
+        writeProvenance(
+            input.agentDir,
+            {
+                template: record.template,
+                name: record.name,
+                vars: plainVars(spec, vars),
+                files: nextHashes,
+            },
+            files,
+        )
     } catch (error) {
-        restore(written)
+        restore(written, files)
         throw error
     }
 
@@ -442,20 +456,21 @@ export function rerenderFromTemplate(input: {
         rendered: out,
         skipped,
         undo: () => {
-            restore(written)
+            restore(written, files)
             // The record goes back too, or the next re-render compares against hashes of files that
             // were just put back.
-            writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 })
+            files.writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 })
         },
     }
 }
 
 function restore(
     written: readonly { readonly path: string; readonly before: string | undefined }[],
+    files: AgentFiles,
 ): void {
     for (const entry of written) {
-        if (entry.before === undefined) rmSync(entry.path, { force: true })
-        else writeFileSync(entry.path, entry.before)
+        if (entry.before === undefined) files.removeSync(entry.path)
+        else files.writeFileSync(entry.path, entry.before)
     }
 }
 

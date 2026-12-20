@@ -315,12 +315,14 @@ export function prepareScheduleWrite(input: {
  *
  * One function for the scheduler and for `POST …/schedules/:sid/run`, because a manual run is how a
  * schedule is tested, and one that ran with other tools than the real run would test nothing. Found
- * in the image: the manual route sent the role and nothing else.
+ * in the image: the manual route sent the role and nothing else. Unattended too: nobody is watching
+ * a timed run (decision 21.23), and a manual run that could ask would pass where the real one refuses.
  */
 export function scheduleSendOptions(
     schedule: ScheduleRecord,
-): Pick<AgentSendOptions, "role" | "toolsAllow" | "maxSteps" | "timeoutMs"> {
+): Pick<AgentSendOptions, "role" | "toolsAllow" | "maxSteps" | "timeoutMs" | "unattended"> {
     return {
+        unattended: true,
         ...(schedule.role === undefined ? {} : { role: schedule.role }),
         ...(schedule.toolsAllow === undefined ? {} : { toolsAllow: schedule.toolsAllow }),
         ...(schedule.maxSteps === undefined ? {} : { maxSteps: schedule.maxSteps }),

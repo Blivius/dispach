@@ -545,6 +545,78 @@
                                                 "type": "string"
                                             }
                                         },
+                                        "secretsFromEnv": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "warnings": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "code": {
+                                                        "type": "string",
+                                                        "description": "Stable, machine-readable. Branch on this, never on `message`."
+                                                    },
+                                                    "message": {
+                                                        "type": "string",
+                                                        "description": "What went wrong, for a person. Wording may change."
+                                                    },
+                                                    "hint": {
+                                                        "type": "string",
+                                                        "description": "What to do about it. Always present."
+                                                    },
+                                                    "field": {
+                                                        "description": "The request field at fault, as a dotted path, when one is.",
+                                                        "type": "string"
+                                                    },
+                                                    "detail": {
+                                                        "description": "Extra context, such as a provider's own words.",
+                                                        "type": "string"
+                                                    },
+                                                    "details": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "code": {
+                                                                    "type": "string",
+                                                                    "description": "Stable, machine-readable. Branch on this, never on `message`."
+                                                                },
+                                                                "message": {
+                                                                    "type": "string",
+                                                                    "description": "What went wrong, for a person. Wording may change."
+                                                                },
+                                                                "hint": {
+                                                                    "type": "string",
+                                                                    "description": "What to do about it. Always present."
+                                                                },
+                                                                "field": {
+                                                                    "description": "The request field at fault, as a dotted path, when one is.",
+                                                                    "type": "string"
+                                                                },
+                                                                "detail": {
+                                                                    "description": "Extra context, such as a provider's own words.",
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "code",
+                                                                "message",
+                                                                "hint"
+                                                            ]
+                                                        }
+                                                    }
+                                                },
+                                                "required": [
+                                                    "code",
+                                                    "message",
+                                                    "hint"
+                                                ]
+                                            }
+                                        },
                                         "error": {
                                             "type": "object",
                                             "properties": {
@@ -679,7 +751,7 @@
                                 "properties": {
                                     "answers": {
                                         "code": "provision_answers_required",
-                                        "hint": "Send { \"answers\": { \"name\": \"milo\", … } }. Every step you leave out takes its default, exactly as `init --yes` does with flags; GET /v1/provision lists them.",
+                                        "hint": "Send { \"answers\": { \"name\": \"milo\", … } }. Every step you leave out takes its default, as `init --yes` does with flags, except `system`, which is `none` here (send `system: full` for what `init` writes); GET /v1/provision lists the steps it asks.",
                                         "description": "A subset of the wizard's steps, as strings. `GET /v1/provision` lists every step with its prompt, default and choices. Send this or `template`, not both.",
                                         "type": "object",
                                         "propertyNames": {
@@ -1208,7 +1280,7 @@
                         }
                     },
                     "400": {
-                        "description": "include names something other than env, git or home, or home on a server with no state directory",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or include names something other than env, git or home, or home on a server with no state directory",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1325,7 +1397,7 @@
                         }
                     },
                     "400": {
-                        "description": "`paths` names something a bundle cannot carry",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or `paths` names something a bundle cannot carry",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1473,7 +1545,7 @@
                         }
                     },
                     "400": {
-                        "description": "a path a bundle cannot carry, or a bundle the agent would not load",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or a path a bundle cannot carry, or a bundle the agent would not load",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1622,6 +1694,16 @@
                                         "template",
                                         "vars"
                                     ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
                                 }
                             }
                         }
@@ -1814,7 +1896,7 @@
                         }
                     },
                     "400": {
-                        "description": "a secret or undeclared variable, or a result the agent would not load (every file is put back)",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or a secret or undeclared variable, or a result the agent would not load (every file is put back)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1992,6 +2074,16 @@
                             }
                         }
                     },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
                     "401": {
                         "description": "No credential, or one this server does not accept.",
                         "content": {
@@ -2106,6 +2198,16 @@
                                         "exists",
                                         "content"
                                     ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
                                 }
                             }
                         }
@@ -2352,7 +2454,7 @@
                         }
                     },
                     "400": {
-                        "description": "a running agent would not load with the new text (the old text is put back)",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or a running agent would not load with the new text (the old text is put back)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3119,6 +3221,598 @@
                 }
             }
         },
+        "/v1/provision/steps": {
+            "post": {
+                "summary": "The questions again, walked from the answers given so far, so the endpoint, key prompt and model that follow a provider are that provider's. A form re-asks when a choice changes.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "provision"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "steps": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "step": {
+                                                        "type": "string"
+                                                    },
+                                                    "prompt": {
+                                                        "type": "string"
+                                                    },
+                                                    "fallback": {
+                                                        "type": "string"
+                                                    },
+                                                    "optional": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "secret": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "requires": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "step": {
+                                                                "type": "string"
+                                                            },
+                                                            "value": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "step",
+                                                            "value"
+                                                        ]
+                                                    },
+                                                    "choices": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "value": {
+                                                                    "type": "string"
+                                                                },
+                                                                "label": {
+                                                                    "type": "string"
+                                                                },
+                                                                "hint": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "value",
+                                                                "label"
+                                                            ]
+                                                        }
+                                                    }
+                                                },
+                                                "required": [
+                                                    "step",
+                                                    "prompt",
+                                                    "fallback",
+                                                    "optional",
+                                                    "secret"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "steps"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "an answer is invalid or cannot be given over the API",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the server has no provisioner",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "answers": {
+                                        "code": "provision_answers_invalid",
+                                        "hint": "Send { \"answers\": { \"preset\": \"deepseek\" } }: the choices made so far. Secrets are not needed to re-walk.",
+                                        "description": "The answers given so far. The walk takes each where it would take a default, so what follows them is served for them.",
+                                        "type": "object",
+                                        "propertyNames": {
+                                            "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                            "type": "string",
+                                            "code": "provision_answer_invalid",
+                                            "hint": "Answers are strings, as POST /v1/agents takes them.",
+                                            "description": "One answer."
+                                        }
+                                    }
+                                }
+                            },
+                            "example": {
+                                "answers": {
+                                    "preset": "deepseek"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/provision/models": {
+            "post": {
+                "summary": "List the models of the provider a form's answers name, with the key in them. A refused key or an unreachable endpoint is a 200 with ok: false and a hint.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "provision"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "ok": {
+                                                    "type": "boolean",
+                                                    "const": true
+                                                },
+                                                "models": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id"
+                                                        ]
+                                                    }
+                                                },
+                                                "hidden": {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                }
+                                            },
+                                            "required": [
+                                                "ok",
+                                                "models",
+                                                "hidden"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "ok": {
+                                                    "type": "boolean",
+                                                    "const": false
+                                                },
+                                                "kind": {
+                                                    "type": "string"
+                                                },
+                                                "reason": {
+                                                    "type": "string"
+                                                },
+                                                "hint": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "ok",
+                                                "kind",
+                                                "reason",
+                                                "hint"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "an answer is invalid, or names no provider",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "provisioning is refused to this caller; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the server has no provisioner",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "answers": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                            "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                            "type": "string",
+                                            "code": "provision_answer_invalid",
+                                            "hint": "Answers are strings, as POST /v1/agents takes them.",
+                                            "description": "One answer."
+                                        },
+                                        "code": "provision_answers_required",
+                                        "hint": "Send { \"answers\": { \"preset\": \"deepseek\", \"apiKey\": \"…\", \"model\": \"deepseek-chat\" } }, the same answers POST /v1/agents takes.",
+                                        "description": "The form's answers. The role is derived from them exactly as POST /v1/agents writes it; a key in them is used for this request and never stored."
+                                    },
+                                    "slot": {
+                                        "code": "provision_slot_invalid",
+                                        "hint": "main or fallback. Absent is main.",
+                                        "description": "Which model: the main one or the fallback.",
+                                        "type": "string",
+                                        "enum": [
+                                            "main",
+                                            "fallback"
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "answers"
+                                ]
+                            },
+                            "example": {
+                                "answers": {
+                                    "preset": "deepseek",
+                                    "apiKey": "sk-…"
+                                },
+                                "slot": "main"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/provision/verify": {
+            "post": {
+                "summary": "One short turn with a tool through the model a form's answers name, the check init makes before writing. A model that fails is a 200 with ok: false and the reason.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "provision"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "ok": {
+                                            "type": "boolean"
+                                        },
+                                        "toolCall": {
+                                            "type": "boolean"
+                                        },
+                                        "elapsedMs": {
+                                            "type": "number"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                },
+                                                "hint": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "ok",
+                                        "toolCall",
+                                        "elapsedMs"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "an answer is invalid, or there is no model id",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "provisioning is refused to this caller; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the server has no provisioner",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "answers": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                            "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                            "type": "string",
+                                            "code": "provision_answer_invalid",
+                                            "hint": "Answers are strings, as POST /v1/agents takes them.",
+                                            "description": "One answer."
+                                        },
+                                        "code": "provision_answers_required",
+                                        "hint": "Send { \"answers\": { \"preset\": \"deepseek\", \"apiKey\": \"…\", \"model\": \"deepseek-chat\" } }, the same answers POST /v1/agents takes.",
+                                        "description": "The form's answers. The role is derived from them exactly as POST /v1/agents writes it; a key in them is used for this request and never stored."
+                                    },
+                                    "slot": {
+                                        "code": "provision_slot_invalid",
+                                        "hint": "main or fallback. Absent is main.",
+                                        "description": "Which model: the main one or the fallback.",
+                                        "type": "string",
+                                        "enum": [
+                                            "main",
+                                            "fallback"
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "answers"
+                                ]
+                            },
+                            "example": {
+                                "answers": {
+                                    "preset": "deepseek",
+                                    "model": "deepseek-chat"
+                                },
+                                "slot": "main"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openai": {
+            "get": {
+                "summary": "Whether Sign in with ChatGPT is offered here, and which accounts are signed in. The same as GET /v1/auth/chatgpt, its older name.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "available": {
+                                            "type": "boolean"
+                                        },
+                                        "accounts": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "account": {
+                                                        "type": "string"
+                                                    },
+                                                    "active": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "plan": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "signedInAt": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "account",
+                                                    "active",
+                                                    "plan",
+                                                    "signedInAt"
+                                                ]
+                                            }
+                                        },
+                                        "manageUrl": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "available",
+                                        "accounts",
+                                        "manageUrl"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/auth/chatgpt": {
             "get": {
                 "summary": "Whether Sign in with ChatGPT is offered here, and which accounts are signed in.",
@@ -3210,6 +3904,76 @@
                 }
             }
         },
+        "/v1/auth/openai/login": {
+            "post": {
+                "summary": "Start a ChatGPT sign-in: the URL to open. OpenAI sends the browser back to /auth/callback. The same as POST /v1/auth/chatgpt/login.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "url": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "url"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the server is not bound to loopback; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host did not offer the sign-in file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/auth/chatgpt/login": {
             "post": {
                 "summary": "Start a ChatGPT sign-in: the URL to open. OpenAI sends the browser back to /auth/callback.",
@@ -3232,6 +3996,80 @@
                                     },
                                     "required": [
                                         "url"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the server is not bound to loopback; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host did not offer the sign-in file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openai/logout": {
+            "post": {
+                "summary": "Revoke and forget the active ChatGPT account; a saved OpenAI API key stays. The same as POST /v1/auth/chatgpt/logout.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "signedOut": {
+                                            "type": "boolean"
+                                        },
+                                        "revoked": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "signedOut",
+                                        "revoked"
                                     ]
                                 }
                             }
@@ -3348,6 +4186,528 @@
                                 "schema": {
                                     "$ref": "#/components/schemas/Error"
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openrouter": {
+            "get": {
+                "summary": "Whether the OpenRouter sign-in is offered here, and whether a key it made is saved.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "available": {
+                                            "type": "boolean"
+                                        },
+                                        "saved": {
+                                            "type": "boolean"
+                                        },
+                                        "keyEnding": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "available",
+                                        "saved"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openrouter/login": {
+            "post": {
+                "summary": "Start an OpenRouter sign-in: the URL to open. OpenRouter creates a key on the person's account and sends the browser back to /auth/openrouter/callback, which saves it.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "url": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "url"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the server is not bound to loopback; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host offered no OpenRouter sign-in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/auth/openrouter/logout": {
+            "post": {
+                "summary": "Forget the saved OpenRouter key. It still exists on OpenRouter until revoked there.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "auth"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "signedOut": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "signedOut"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "the server is not bound to loopback; or capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host offered no OpenRouter sign-in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/providers": {
+            "get": {
+                "summary": "Every model provider an agent can use: models.dev's catalogue plus local servers, with the endpoint, the key variable and any sign-in.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "providers"
+                ],
+                "x-capability": "admin",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "providers": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    },
+                                                    "group": {
+                                                        "type": "string"
+                                                    },
+                                                    "transport": {
+                                                        "type": "string"
+                                                    },
+                                                    "baseUrl": {
+                                                        "type": "string"
+                                                    },
+                                                    "keyEnv": {
+                                                        "type": "string"
+                                                    },
+                                                    "keyless": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "signIn": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "openai",
+                                                            "openrouter"
+                                                        ]
+                                                    },
+                                                    "doc": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "name",
+                                                    "group",
+                                                    "transport",
+                                                    "baseUrl",
+                                                    "keyless"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "providers"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host serves no catalogue",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/providers/{id}/models": {
+            "post": {
+                "summary": "List a provider's models live, with a key from the body, a saved credential or the environment. A refused key or an unreachable endpoint is a 200 with ok: false and a hint.",
+                "description": "Requires the `admin` capability.",
+                "tags": [
+                    "providers"
+                ],
+                "x-capability": "admin",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "description": "The agent's id, as in its manifest.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "ok": {
+                                                    "type": "boolean",
+                                                    "const": true
+                                                },
+                                                "models": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id"
+                                                        ]
+                                                    }
+                                                },
+                                                "hidden": {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                }
+                                            },
+                                            "required": [
+                                                "ok",
+                                                "models",
+                                                "hidden"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "ok": {
+                                                    "type": "boolean",
+                                                    "const": false
+                                                },
+                                                "kind": {
+                                                    "type": "string"
+                                                },
+                                                "reason": {
+                                                    "type": "string"
+                                                },
+                                                "hint": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "ok",
+                                                "kind",
+                                                "reason",
+                                                "hint"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The body is not JSON, is over the size limit, or fails its schema: request_body_invalid, or the failing field's own code.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No credential, or one this server does not accept.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "capability_required: a scoped key without the `admin` capability; or an origin or Host this server does not accept",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "no provider has this id",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "internal_error: not caused by the request. The server's log has the cause.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "501": {
+                        "description": "the host serves no catalogue",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "baseUrl": {
+                                        "code": "provider_base_url_invalid",
+                                        "hint": "An http(s) URL ending at the version segment, e.g. https://openrouter.ai/api/v1. Omit it for the catalogue's own.",
+                                        "description": "The endpoint to list, when it differs from the catalogue's.",
+                                        "type": "string",
+                                        "format": "uri"
+                                    },
+                                    "apiKey": {
+                                        "code": "provider_api_key_invalid",
+                                        "hint": "The key itself, to try before saving it. Omit it to use a saved credential or the variable the catalogue names.",
+                                        "description": "A key to list with, used for this one request and never stored. Send it only over loopback or TLS.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "credential": {
+                                        "code": "provider_credential_invalid",
+                                        "hint": "A saved credential's name, as `auth list` prints it: openrouter, or openrouter@work.",
+                                        "description": "A key saved on this machine with `auth add`, by name.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "region": {
+                                        "code": "provider_region_invalid",
+                                        "hint": "An AWS region such as eu-west-2. Bedrock only.",
+                                        "description": "Bedrock: the region to list.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "profile": {
+                                        "code": "provider_profile_invalid",
+                                        "hint": "A named AWS profile. Bedrock only.",
+                                        "description": "Bedrock: a named AWS profile; absent, the default credential chain.",
+                                        "type": "string",
+                                        "minLength": 1
+                                    }
+                                }
+                            },
+                            "example": {
+                                "credential": "openrouter"
                             }
                         }
                     }
@@ -3584,6 +4944,16 @@
                             }
                         }
                     },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
                     "401": {
                         "description": "No credential, or one this server does not accept.",
                         "content": {
@@ -3767,7 +5137,7 @@
                         }
                     },
                     "400": {
-                        "description": "a variable the manifest does not read, or an empty value",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or a variable the manifest does not read, or an empty value",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4574,6 +5944,10 @@
                                         ],
                                         "description": "Attribution for a turn somebody other than the token-holder is sending. Omit for your own."
                                     },
+                                    "unattended": {
+                                        "description": "Nobody at this client can answer an approval: a script, a pipe, a bot. The turn runs with no approver, so a call the policy would ask about falls to `tools.policy.onNoApprover` at once instead of waiting for someone in another client. Channel and schedule turns are always unattended. Under `tools.policy.onNoApprover: wait` the flag is ignored and the turn waits for an answer from another client.",
+                                        "type": "boolean"
+                                    },
                                     "stream": {
                                         "description": "Stream the turn's events inline as SSE rather than returning a handle.",
                                         "type": "boolean"
@@ -4854,6 +6228,18 @@
                                                     "sessionKey": {
                                                         "type": "string"
                                                     },
+                                                    "turnId": {
+                                                        "type": "string",
+                                                        "description": "The turn that is waiting: follow it to see the conversation live."
+                                                    },
+                                                    "parentTurnId": {
+                                                        "description": "When a subagent is asking: the turn that ran it, whose stream carries this question.",
+                                                        "type": "string"
+                                                    },
+                                                    "parentSessionKey": {
+                                                        "description": "When a subagent is asking: the conversation that turn is in.",
+                                                        "type": "string"
+                                                    },
                                                     "slug": {
                                                         "type": "string"
                                                     },
@@ -4861,6 +6247,10 @@
                                                         "type": "string"
                                                     },
                                                     "match": {
+                                                        "type": "string"
+                                                    },
+                                                    "workdir": {
+                                                        "description": "The directory the call would run in, when it is not the tool's usual one.",
                                                         "type": "string"
                                                     },
                                                     "mutating": {
@@ -4877,6 +6267,7 @@
                                                     "approvalId",
                                                     "agentId",
                                                     "sessionKey",
+                                                    "turnId",
                                                     "slug",
                                                     "callId",
                                                     "mutating",
@@ -5050,6 +6441,14 @@
                                         "code": "approval_decision_required",
                                         "hint": "Send { \"granted\": true } or { \"granted\": false }. There is no default: one direction would deny a call over a typo and the other would grant one, and neither is a decision anybody made.",
                                         "description": "Whether the blocked tool call may proceed."
+                                    },
+                                    "note": {
+                                        "code": "approval_note_invalid",
+                                        "hint": "Send note as non-empty text of at most 2000 characters, or leave it out: { \"granted\": false, \"note\": \"use the staging database\" }.",
+                                        "description": "Why, in the person's words. On a refusal the model reads it as the reason the call did not run, so it can do what was meant instead.",
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000
                                     }
                                 },
                                 "required": [
@@ -12424,6 +13823,16 @@
                             }
                         }
                     },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
                     "401": {
                         "description": "No credential, or one this server does not accept.",
                         "content": {
@@ -12598,7 +14007,7 @@
                         }
                     },
                     "400": {
-                        "description": "the path is not settable here, or the result would not validate",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or the path is not settable here, or the result would not validate",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -12859,7 +14268,7 @@
                         }
                     },
                     "400": {
-                        "description": "neither `enabled` nor `credential` was sent, or the channel is unknown",
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it; or neither `enabled` nor `credential` was sent, or the channel is unknown",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13008,6 +14417,16 @@
                                         "note",
                                         "restarted"
                                     ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "`link_leads_outside`: a link in the agent's directory leads where its confined commands cannot write. Nothing was read or changed through it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
                                 }
                             }
                         }

@@ -69,9 +69,12 @@ export const TRANSIENT_RETRIES = 2
  * server said, and never from `output`: the MCP hint appended there tells the model *how* to judge a
  * failure ("if they say the failure is temporary, retry once"), so matching the whole output would call
  * every MCP failure temporary and switch the guard off.
+ *
+ * A gated call never failed: it was refused, and the message may quote the person's note. "Not now, try
+ * again tomorrow" is a no, not a server asking for a retry.
  */
 export function failedTransiently(result: ToolResult): boolean {
-    if (result.ok || result.error === undefined) return false
+    if (result.ok || result.gated === true || result.error === undefined) return false
     return /temporar|try again|retry later|unavailable|timed out|rate.?limit|overloaded|\b(429|503)\b/i.test(
         result.error.message,
     )

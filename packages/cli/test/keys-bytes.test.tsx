@@ -21,23 +21,12 @@ import { Text, useInput } from "ink"
 import { createElement as h } from "react"
 import { applyIntent, EMPTY_EDITOR } from "#editor"
 import { keyContext, keyToIntent } from "#keymap"
-import { csiKeys, withRealModifiers } from "#lib/csi"
 import type { EditorState, Intent, KeyState } from "#lib/types"
 import { KEY, mount } from "./helpers/frame.tsx"
 
-function Probe({
-    onIntent,
-    editor,
-    correct,
-}: {
-    onIntent: (i: Intent) => void
-    editor: EditorState
-    correct?: (key: KeyState, input: string) => KeyState
-}) {
-    useInput((input, reported) => {
-        const key =
-            correct === undefined ? (reported as KeyState) : correct(reported as KeyState, input)
-        onIntent(keyToIntent(input, key, keyContext(editor, false)))
+function Probe({ onIntent, editor }: { onIntent: (i: Intent) => void; editor: EditorState }) {
+    useInput((input, key) => {
+        onIntent(keyToIntent(input, key as KeyState, keyContext(editor, false)))
     })
     return h(Text, null, "probe")
 }
@@ -49,34 +38,6 @@ async function press(sequence: string, editor: EditorState = EMPTY_EDITOR): Prom
         columns: 80,
         rows: 24,
     })
-    await harness.press(sequence)
-    harness.unmount()
-    return seen
-}
-
-/**
- * The same press, with the modifier correction the real session applies.
- *
- * The records are seeded from the sequence about to be written rather than tapped off the harness's
- * stdin, because a test cannot register a listener before `render` — `mount` creates the stream. That
- * ordering is guaranteed by the call site (`openTap` before `render` in `run.ts` and `keys.ts`) and proven
- * by driving the built binary under a pty; what is asserted here is the part with real logic in it, which
- * is bytes to records to modifiers to intent.
- */
-async function pressCorrected(
-    sequence: string,
-    editor: EditorState = EMPTY_EDITOR,
-): Promise<Intent[]> {
-    const seen: Intent[] = []
-    const records = [...csiKeys(sequence)]
-    const harness = mount(
-        h(Probe, {
-            onIntent: (intent: Intent) => seen.push(intent),
-            editor,
-            correct: (key: KeyState, input: string) => withRealModifiers(key, input, records),
-        }),
-        { columns: 80, rows: 24 },
-    )
     await harness.press(sequence)
     harness.unmount()
     return seen
@@ -105,8 +66,8 @@ describe("the bytes a terminal sends, through Ink, to an intent", () => {
     })
 
     test("command chords, which no legacy sequence can express", async () => {
-        // `super` is bit 8, so the modifier is 9. Before the protocol these arrived as `meta` — Ink's
-        // legacy branch folds super into it (`modifier & 10`) — and cmd+← word-moved like ⌥←.
+        // `super` is bit 8, so the modifier is 9. Ink 7's legacy branch folded super into `meta`
+        // (`modifier & 10`) and cmd+← word-moved like ⌥←; Ink 8 reads it (see the Warp block below).
         expect(await press(KEY.kittySuperLeft, LINE)).toEqual([{ kind: "cursorHome" }])
         expect(await press(KEY.kittySuperRight, LINE)).toEqual([{ kind: "cursorEnd" }])
         expect(await press(KEY.kittySuperUp, LINE)).toEqual([{ kind: "bufferStart" }])
@@ -131,9 +92,9 @@ describe("the bytes a terminal sends, through Ink, to an intent", () => {
     })
 
     test("a key release does nothing at all", async () => {
-        // `reportEventTypes` is on so `super` survives on an arrow key, and Ink passes the event type
-        // through without filtering — so without the guard every enhanced chord fires twice, once down
-        // and once up. A release must not reach the reducer even as a no-op intent that a caller acts on.
+        // We no longer ask for releases (decision 21.32), but a terminal can send them anyway and Ink
+        // passes the event type through. A release must not reach the reducer even as a no-op intent a
+        // caller acts on; `useKeys` drops it earlier still, and this is the keymap's own guard.
         expect(await press(KEY.kittyMetaRRelease, LINE)).toEqual([{ kind: "none" }])
     })
 })
@@ -187,40 +148,35 @@ describe("the navigation table, from bytes all the way to a moved cursor", () =>
 })
 
 describe("the form Warp actually sends, which has no event type", () => {
-    // The reported symptom: `cmd+←` and `⌥←` both navigated by word. Both are word-moves only if both
-    // arrive as `meta`, and that is precisely what Ink's legacy branch does with `CSI 1;9D` — super is
-    // bit 8 and the mask is `modifier & 10`. Negotiating `reportEventTypes` was supposed to make Warp
-    // include the `:1` field and it does not, so the modifier is decoded from the bytes instead.
-    test("uncorrected, cmd+left really is indistinguishable from option+left", async () => {
-        // Asserted rather than assumed, because it is the premise of the fix: if Ink ever stops folding
-        // super into meta this test fails, and the correction becomes redundant rather than wrong.
-        expect(await press("\u001B[1;9D", LINE)).toEqual([{ kind: "wordLeft" }])
+    // The reported symptom: `cmd+←` and `⌥←` both navigated by word, because Ink 7 parsed `CSI 1;9D` on
+    // its legacy branch and folded super into meta. We used to correct it from the raw bytes.
+    // Ink 8 makes the modifier and event type optional in its kitty branch (`parse-keypress.js:129`), so
+    // the plain form reads as super with nothing of ours in between, and the correction is gone
+    // (decision 21.32). If Ink ever regresses this, the first assertion fails.
+    test("cmd+left and option+left are two different chords, straight from Ink", async () => {
+        expect(await press("\u001B[1;9D", LINE)).toEqual([{ kind: "cursorHome" }])
         expect(await press("\u001B[1;3D", LINE)).toEqual([{ kind: "wordLeft" }])
     })
 
-    test("corrected, they are two different chords", async () => {
-        expect(await pressCorrected("\u001B[1;9D", LINE)).toEqual([{ kind: "cursorHome" }])
-        expect(await pressCorrected("\u001B[1;3D", LINE)).toEqual([{ kind: "wordLeft" }])
-    })
-
     test("and the rest of the cmd set arrives too", async () => {
-        expect(await pressCorrected("\u001B[1;9C", LINE)).toEqual([{ kind: "cursorEnd" }])
-        expect(await pressCorrected("\u001B[1;9A", LINE)).toEqual([{ kind: "bufferStart" }])
-        expect(await pressCorrected("\u001B[1;9B", LINE)).toEqual([{ kind: "bufferEnd" }])
+        expect(await press("\u001B[1;9C", LINE)).toEqual([{ kind: "cursorEnd" }])
+        expect(await press("\u001B[1;9A", LINE)).toEqual([{ kind: "bufferStart" }])
+        expect(await press("\u001B[1;9B", LINE)).toEqual([{ kind: "bufferEnd" }])
     })
 
     test("ctrl+left stays a word move rather than becoming a cmd chord", async () => {
-        expect(await pressCorrected("\u001B[1;5D", LINE)).toEqual([{ kind: "wordLeft" }])
+        expect(await press("\u001B[1;5D", LINE)).toEqual([{ kind: "wordLeft" }])
     })
 })
 
 describe("what the terminal says back", () => {
-    test("the protocol reply is swallowed rather than typed", async () => {
-        // The bug this closes, from a real Warp session: `bytes 1b 5b 3f 30 75` / `intent insert`, which
-        // would have put `[?0u` into somebody's first message. Ink strips the answer only while its
-        // detection window is open, and Warp answered after it closed.
-        expect(await press("\u001B[?0u", LINE)).toEqual([{ kind: "none" }])
-        expect(await press("\u001B[?3u", LINE)).toEqual([{ kind: "none" }])
+    test("the protocol reply never reaches a handler", async () => {
+        // From a real Warp session under Ink 7: `bytes 1b 5b 3f 30 75` / `intent insert`, which would
+        // have put `[?0u` into somebody's first message, because Warp answered after Ink's detection
+        // window closed. Ink 8 drops `CSI ? … u` and unnamed CSI (`App.js:199-208`) whenever they
+        // arrive, so our filter is gone and this holds Ink to it: no handler call at all.
+        expect(await press("\u001B[?0u", LINE)).toEqual([])
+        expect(await press("\u001B[?3u", LINE)).toEqual([])
     })
 
     test("ctrl+o expands reasoning, needing neither the protocol nor a terminal setting", async () => {

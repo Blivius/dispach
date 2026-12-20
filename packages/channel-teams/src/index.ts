@@ -73,6 +73,7 @@ export const teamsChannel: ChannelFactory = (context) => {
         id: context.id,
         agentId: context.agentId,
         dir: context.dir,
+        ...(context.files === undefined ? {} : { files: context.files }),
         auth: new BotFrameworkAuth({
             appId,
             password,

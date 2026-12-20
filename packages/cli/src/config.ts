@@ -28,16 +28,15 @@
  * decides which, so "what needs a confirmation" is assertable without performing one.
  */
 
-import { readFileSync } from "node:fs"
 import {
     HarnessError,
     manifestDocument,
+    manifestFiles,
     manifestValueAt,
     nearest,
     parseSettingValue,
     personSetting,
     processAlive,
-    readManifestHeader,
     type Setting,
     SqliteStore,
     settingByPath,
@@ -66,6 +65,7 @@ import {
 } from "#lib/const"
 import { flushOutput, markAltScreen, onExit, restoreTerminal } from "#lib/exit"
 import { negotiateKeyboard } from "#lib/keyboard"
+import { headerOf } from "#lib/manifest-header"
 import { resolveModeFromProcess } from "#lib/output"
 import { bullet, keyValue } from "#lib/render"
 import { resolveAgentRef, storePath } from "#lib/sandbox"
@@ -156,7 +156,11 @@ export async function configCommand(options: ConfigCommandOptions): Promise<numb
             // What is currently missing belongs here rather than on every `set`: this is the command
             // whose job is the overview, and a note repeated on unrelated edits is one nobody reads.
             const missing = unmet(
-                envNeeds(manifestDocument(readFileSync(manifestPath, "utf8"))),
+                envNeeds(
+                    manifestDocument(
+                        manifestFiles(manifestPath).readFileSync(manifestPath, "utf8"),
+                    ),
+                ),
                 agentEnv(manifestPath),
             )
             for (const need of missing) {
@@ -250,7 +254,7 @@ async function set(
     // the manifest read as unset.
     const ambient = agentEnv(manifestPath)
     const before = unmet(
-        envNeeds(manifestDocument(readFileSync(manifestPath, "utf8"))),
+        envNeeds(manifestDocument(manifestFiles(manifestPath).readFileSync(manifestPath, "utf8"))),
         ambient,
     ).map((need) => need.name)
 
@@ -262,7 +266,7 @@ async function set(
     // reports nothing — which a live run got wrong in the other direction, warning that an agent with
     // a disabled server "will refuse to start".
     const pending = unmet(
-        envNeeds(manifestDocument(readFileSync(manifestPath, "utf8"))),
+        envNeeds(manifestDocument(manifestFiles(manifestPath).readFileSync(manifestPath, "utf8"))),
         ambient,
     ).filter((need) => !before.includes(need.name))
 
@@ -313,7 +317,7 @@ async function running(
 ): Promise<{ readonly pid: number; readonly mode: string } | undefined> {
     let agentId: string | undefined
     try {
-        agentId = readManifestHeader(manifestPath).id
+        agentId = headerOf(manifestPath).id
     } catch {
         return undefined
     }
@@ -410,7 +414,10 @@ async function allow(
     options: ConfigCommandOptions,
     out: (text: string) => void,
 ): Promise<number> {
-    const channels = manifestValueAt(readFileSync(manifestPath, "utf8"), ["channels"])
+    const channels = manifestValueAt(
+        manifestFiles(manifestPath).readFileSync(manifestPath, "utf8"),
+        ["channels"],
+    )
     if (!Array.isArray(channels) || channels.length === 0) {
         throw new HarnessError({
             code: "cli_config_no_channels",

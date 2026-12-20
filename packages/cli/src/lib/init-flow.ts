@@ -53,7 +53,379 @@ export const INIT_LOCAL_TOOL_SLUGS: readonly string[] = INIT_LOCAL_TOOLS.map((to
 export { PRESETS, type Preset, type PresetId, presetById } from "#lib/presets"
 
 import { readConfig as readTraceConfig } from "@dispach/trace-otlp"
-import { PRESETS, type PresetId, presetById } from "#lib/presets"
+import {
+    type Catalogue,
+    type CatalogueProvider,
+    type CatalogueTransport,
+    keyEnvFor,
+    LOCAL_PROVIDERS,
+} from "#lib/catalogue"
+import type { DetectedServer } from "#lib/local-probe"
+import type { ListedModel, ModelListing } from "#lib/model-list"
+import { PRESETS, presetById } from "#lib/presets"
+
+// ─── Providers (decisions 21.1, 21.19–21.21) ───────────────────────────────────────────────
+
+/** Old `--preset` ids that are not catalogue ids. The answer key stays `preset` (21.21). */
+const PRESET_ALIASES: Readonly<Record<string, string>> = { bedrock: "amazon-bedrock" }
+
+/** The provider's own key variable, for the old presets when no catalogue is loaded (21.19). */
+const PRESET_KEY_ENV: Readonly<Record<string, string>> = {
+    openai: "OPENAI_API_KEY",
+    anthropic: "ANTHROPIC_API_KEY",
+    deepseek: "DEEPSEEK_API_KEY",
+    openrouter: "OPENROUTER_API_KEY",
+    groq: "GROQ_API_KEY",
+    nvidia: "NVIDIA_API_KEY",
+    "ollama-cloud": "OLLAMA_API_KEY",
+    "amazon-bedrock": "AWS_BEARER_TOKEN_BEDROCK",
+}
+
+/** Any endpoint the catalogue does not list. Always offered, last. Keeps the generic key name. */
+export const CUSTOM_PROVIDER: CatalogueProvider = {
+    id: "custom",
+    name: "Another OpenAI-compatible endpoint",
+    group: "cloud",
+    transport: "chat-completions",
+    baseUrl: "",
+    keyEnv: "MODEL_API_KEY",
+    keyless: false,
+    lister: "openai",
+    models: [],
+}
+
+/**
+ * The providers offered with no catalogue loaded: the old presets as catalogue rows.
+ *
+ * A test and the provisioning route (until 42b) build questions with no catalogue, and this module may not load
+ * one: the snapshot is a lazy chunk, and this file is imported on paths `bench:boot` measures.
+ */
+const PRESET_PROVIDERS: readonly CatalogueProvider[] = PRESETS.filter(
+    (preset) => preset.id !== "custom",
+).map((preset) => {
+    const local = LOCAL_PROVIDERS.find((candidate) => candidate.id === preset.id)
+    if (local !== undefined) return local
+    const id = PRESET_ALIASES[preset.id] ?? preset.id
+    const keyEnv = PRESET_KEY_ENV[id]
+    return {
+        id,
+        name: preset.label.replace(/ \(.*\)$/, ""),
+        group: id === "amazon-bedrock" ? ("bedrock" as const) : ("cloud" as const),
+        transport:
+            preset.api ??
+            (id === "anthropic" ? "anthropic-messages" : ("chat-completions" as const)),
+        baseUrl: preset.baseUrl,
+        ...(keyEnv === undefined ? {} : { keyEnv }),
+        keyless: false,
+        lister: id === "amazon-bedrock" ? "bedrock" : id === "anthropic" ? "anthropic" : "openai",
+        models: [],
+    }
+})
+
+/** Shown first after any running local server: what most people pick. */
+const FEATURED = [
+    "openai",
+    "anthropic",
+    "google",
+    "deepseek",
+    "openrouter",
+    "groq",
+    "mistral",
+    "xai",
+] as const
+
+/** Every provider the wizard offers, in the order it offers them; the custom endpoint last. */
+export function providersOf(defaults: QuestionDefaults): readonly CatalogueProvider[] {
+    const cached = PROVIDERS_OF.get(defaults)
+    if (cached !== undefined) return cached
+    const all = defaults.catalogue?.providers ?? PRESET_PROVIDERS
+    const detected = new Set((defaults.detected ?? []).map((server) => server.id))
+    const rank = (provider: CatalogueProvider): number => {
+        if (detected.has(provider.id)) return 0
+        const featured = FEATURED.indexOf(provider.id as (typeof FEATURED)[number])
+        if (featured >= 0) return 1 + featured / 100
+        if (provider.group === "cloud") return 2
+        return provider.group === "local" ? 3 : 4
+    }
+    // A stable sort, so the catalogue's own order (by name) survives inside each rank.
+    const ordered = [...all].sort((a, b) => rank(a) - rank(b)).concat(CUSTOM_PROVIDER)
+    PROVIDERS_OF.set(defaults, ordered)
+    return ordered
+}
+
+/**
+ * `providersOf` per defaults object. `provisionSteps` walks once per choice of every step, and each walk asks for a
+ * provider by id several times: sorting 326 rows on every ask made one walk 0.5 s.
+ */
+const PROVIDERS_OF = new WeakMap<QuestionDefaults, readonly CatalogueProvider[]>()
+
+/** A provider by id, old preset ids included. */
+export function providerFor(
+    id: string | undefined,
+    defaults: QuestionDefaults,
+): CatalogueProvider | undefined {
+    if (id === undefined) return undefined
+    const wanted = PRESET_ALIASES[id] ?? id
+    return providersOf(defaults).find((provider) => provider.id === wanted)
+}
+
+/** The model `--yes` writes for a provider, where the old presets suggest one. */
+function suggestedModel(provider: CatalogueProvider | undefined, region?: string): string {
+    if (provider === undefined) return ""
+    const preset = PRESETS.find(
+        (candidate) => (PRESET_ALIASES[candidate.id] ?? candidate.id) === provider.id,
+    )
+    const id = preset?.modelId ?? ""
+    if (region === undefined) return id
+    // Bedrock's suggestion is a cross-region profile, and its prefix is where it may be called from: the `eu.` one is
+    // refused in us-east-1. The region now follows AWS_REGION, so the profile has to follow the region.
+    const geography = region.startsWith("eu-") ? "eu" : region.startsWith("us-") ? "us" : "global"
+    return id.replace(/^eu\./, `${geography}.`)
+}
+
+function providerHint(provider: CatalogueProvider, defaults: QuestionDefaults): string {
+    const running = defaults.detected?.find((server) => server.id === provider.id)
+    if (running !== undefined) return `running at ${running.baseUrl}`
+    if (provider.id === CUSTOM_PROVIDER.id) return "any URL"
+    const how =
+        provider.id === "openai" || provider.id === "openrouter"
+            ? "sign in or key"
+            : provider.group === "bedrock"
+              ? "AWS"
+              : provider.keyless
+                ? "local · no key"
+                : defaults.saved?.has(provider.id) === true
+                  ? "key saved"
+                  : "API key"
+    return provider.models.length > 0 ? `${how} · ${provider.models.length} models` : how
+}
+
+/** How a role reaches its provider. */
+export type AuthMethod = "signin" | "saved" | "key" | "chain" | "profile"
+
+/** The ways in this provider offers, first shown first. Empty when there is nothing to choose. */
+export function authChoices(
+    provider: CatalogueProvider,
+    defaults: QuestionDefaults,
+): readonly { readonly value: AuthMethod; readonly label: string; readonly hint?: string }[] {
+    const saved = defaults.saved?.has(provider.id) === true
+    const savedRow = saved
+        ? [
+              {
+                  value: "saved" as const,
+                  label: "Use the saved key",
+                  hint: `credential: ${provider.id}`,
+              },
+          ]
+        : []
+    if (provider.id === "openai") {
+        return [
+            {
+                value: "signin",
+                label: "Sign in with ChatGPT",
+                hint: defaults.planSignedIn === true ? "signed in" : "uses your ChatGPT plan",
+            },
+            ...savedRow,
+            { value: "key", label: "An API key", hint: "billed to your API account" },
+        ]
+    }
+    if (provider.id === "openrouter") {
+        return [
+            {
+                value: "signin",
+                label: "Sign in with OpenRouter",
+                hint: "creates a key on your account",
+            },
+            ...savedRow,
+            { value: "key", label: "An API key" },
+        ]
+    }
+    if (provider.group === "bedrock") {
+        return [
+            { value: "chain", label: "AWS credentials on this machine", hint: "the default chain" },
+            { value: "profile", label: "A named AWS profile" },
+            ...savedRow,
+            { value: "key", label: "A Bedrock API key" },
+        ]
+    }
+    if (provider.keyless || !saved) return []
+    return [...savedRow, { value: "key", label: "A different key" }]
+}
+
+/** The default auth answer: never a sign-in, which a scripted run cannot complete. */
+function authFallback(provider: CatalogueProvider, defaults: QuestionDefaults): AuthMethod {
+    if (defaults.saved?.has(provider.id) === true) return "saved"
+    return provider.group === "bedrock" ? "chain" : "key"
+}
+
+/** One model role as `init` writes it, resolved from the answers and the provider. */
+export interface RoleAnswer {
+    readonly provider: string
+    readonly id: string
+    /** Undefined is chat-completions, which a manifest does not spell out. */
+    readonly api?: CatalogueTransport
+    readonly baseUrl?: string
+    readonly apiKeyEnv?: string
+    /** Typed in the wizard; saved to the machine store by `init`, never written to a file (21.20). */
+    readonly apiKey?: string
+    /** A saved credential's name: `credential:` in the manifest. */
+    readonly credential?: string
+    readonly region?: string
+    readonly profile?: string
+    /** The signed-in ChatGPT plan: `api: openai-responses`, `options.auth: openai`. */
+    readonly plan?: boolean
+}
+
+/** Which role a listing or a check is for. */
+export type RoleSlot = "main" | "fallback"
+
+/**
+ * A role from the answers given so far, or undefined while its provider is unknown.
+ *
+ * Shared by `complete()` and by the wizard's interludes (listing, verify), so the role a check ran against is the
+ * role that gets written.
+ */
+export function roleFor(
+    partial: PartialAnswers,
+    defaults: QuestionDefaults,
+    slot: RoleSlot,
+): RoleAnswer | undefined {
+    const primary = providerFor(partial.preset, defaults)
+    if (primary === undefined) return undefined
+    const main = connectionFor(primary, {
+        auth: partial.auth,
+        baseUrl: partial.baseUrl,
+        region: partial.region,
+        profile: partial.profile,
+        apiKey: partial.apiKey,
+        apiKeyEnv: partial.apiKeyEnv,
+        credential: partial.credential,
+        defaults,
+    })
+    if (slot === "main") return { ...main, id: partial.model ?? "" }
+    if (partial.fallback === undefined || partial.fallback === "none") return undefined
+    const other = providerFor(partial.fallback, defaults)
+    if (other === undefined) return undefined
+    const connection =
+        other.id === primary.id
+            ? main
+            : connectionFor(other, {
+                  auth: undefined,
+                  baseUrl: partial.fallbackBaseUrl,
+                  region: partial.fallbackRegion,
+                  profile: undefined,
+                  apiKey: partial.fallbackApiKey,
+                  apiKeyEnv: undefined,
+                  credential: undefined,
+                  defaults,
+              })
+    return { ...connection, id: partial.fallbackModel ?? "" }
+}
+
+function connectionFor(
+    provider: CatalogueProvider,
+    given: {
+        readonly auth: string | undefined
+        readonly baseUrl: string | undefined
+        readonly region: string | undefined
+        readonly profile: string | undefined
+        readonly apiKey: string | undefined
+        readonly apiKeyEnv: string | undefined
+        readonly credential: string | undefined
+        readonly defaults: QuestionDefaults
+    },
+): Omit<RoleAnswer, "id"> {
+    const baseUrl = given.baseUrl ?? provider.baseUrl
+    // A local server wants a key when the probe of its default port said so, or when listing it with none, at the
+    // address given, was refused: the probe never sees one on another host.
+    const unkeyed =
+        given.defaults.listings?.[listingKey({ provider: provider.id, id: "", baseUrl })]
+    const locked =
+        given.defaults.detected?.find((server) => server.id === provider.id)?.needsKey === true ||
+        (unkeyed?.ok === false && unkeyed.kind === "unauthorized")
+    const auth: AuthMethod | undefined =
+        given.credential !== undefined
+            ? "saved"
+            : given.auth !== undefined && given.auth !== ""
+              ? (given.auth as AuthMethod)
+              : authChoices(provider, given.defaults).length > 0
+                ? authFallback(provider, given.defaults)
+                : provider.keyless && !locked
+                  ? undefined
+                  : "key"
+    const bedrock = provider.transport === "bedrock-converse"
+    const plan = provider.id === "openai" && auth === "signin"
+    const api: CatalogueTransport | undefined = plan
+        ? "openai-responses"
+        : provider.transport === "chat-completions"
+          ? undefined
+          : provider.transport
+    const credential =
+        given.credential ??
+        (auth === "saved" || (auth === "signin" && provider.id === "openrouter")
+            ? provider.id
+            : undefined)
+    const keyed = auth === "key"
+    const typed = given.apiKey === undefined || given.apiKey === "" ? undefined : given.apiKey
+    // Another of the provider's names only when nothing was typed: a typed key written under a name the environment
+    // also sets would lose to it at run time.
+    const keyEnv =
+        typed === undefined
+            ? keyEnvFor(provider, (name) => given.defaults.envKeys?.has(name) === true)
+            : provider.keyEnv
+    return {
+        provider: provider.id,
+        ...(api === undefined ? {} : { api }),
+        ...(bedrock || plan ? {} : { baseUrl }),
+        ...(bedrock
+            ? {
+                  region:
+                      given.region ??
+                      given.defaults.awsRegion ??
+                      presetById("bedrock")?.region ??
+                      "us-east-1",
+              }
+            : {}),
+        ...(bedrock && auth === "profile" && given.profile !== undefined
+            ? { profile: given.profile }
+            : {}),
+        ...(plan ? { plan: true } : {}),
+        ...(credential === undefined ? {} : { credential }),
+        ...(keyed ? { apiKeyEnv: given.apiKeyEnv ?? keyEnv ?? CUSTOM_PROVIDER.keyEnv ?? "" } : {}),
+        ...(keyed && typed !== undefined ? { apiKey: typed } : {}),
+    }
+}
+
+/**
+ * The key a listing is cached under, so changing the provider, the endpoint or the key fetches again, and a fallback on
+ * the main provider reuses the main listing. Holds the last four characters of a typed key, never more.
+ */
+export function listingKey(role: RoleAnswer): string {
+    return [
+        role.provider,
+        role.api ?? "",
+        role.baseUrl ?? "",
+        role.region ?? "",
+        role.profile ?? "",
+        role.credential ?? "",
+        role.apiKeyEnv ?? "",
+        role.apiKey?.slice(-4) ?? "",
+    ].join("|")
+}
+
+/** What a role's loaded window is kept under: its connection and its model. */
+export function windowKey(role: RoleAnswer): string {
+    return `${listingKey(role)}|${role.id}`
+}
+
+function modelHint(model: ListedModel): string {
+    const parts: string[] = []
+    if (model.context !== undefined) parts.push(`${Math.round(model.context / 1000)}k`)
+    if (model.cost !== undefined) parts.push(`$${model.cost.input}/$${model.cost.output}`)
+    if (model.reasoning === true) parts.push("reasons")
+    if (model.tools !== true) parts.push("tools unknown")
+    return parts.join(" · ")
+}
 
 /** A purpose as the manifest's `description`: one line, inside the schema's 200 characters. */
 export function oneLineDescription(purpose: string): string {
@@ -68,7 +440,17 @@ export interface InitAnswers {
     readonly name: string
     /** One line: what the agent is for. */
     readonly purpose: string
-    readonly preset: PresetId
+    /**
+     * The provider: a catalogue id, `custom`, or an old preset id (`bedrock`). Still called `preset`, because
+     * `--preset` and `POST /v1/agents {answers: {preset}}` must keep working (21.21); `--provider` sets it too.
+     */
+    readonly preset: string
+    /** How the main model reaches its provider (`AuthMethod`). Asked only when there is a choice. */
+    readonly auth?: string
+    /** The AWS profile, when `auth` is `profile`. */
+    readonly profile?: string
+    /** A saved credential's name, from `--credential`; the wizard's `saved` answer derives it. */
+    readonly credential?: string
     readonly model: string
     /** Empty for a transport that addresses its endpoint another way (Bedrock). */
     readonly baseUrl: string
@@ -91,9 +473,22 @@ export interface InitAnswers {
      */
     readonly apiKey?: string
     /**
-     * How much of this machine the agent may touch: `none`, `read`, or `full`.
+     * The fallback's provider: `none`, the main provider's id for another model there, or another provider's id
+     * (21.1). Its connection steps are asked only for a provider other than the main one.
+     */
+    readonly fallback?: string
+    /** Asked when the fallback provider has no known endpoint (a custom one, Azure) or is a local server. */
+    readonly fallbackBaseUrl?: string
+    readonly fallbackRegion?: string
+    /** Typed, never a flag; saved like the main key (21.20). */
+    readonly fallbackApiKey?: string
+    readonly fallbackModel?: string
+    /** Resolved by `complete()`: the main role and its fallback, as `manifestFor` writes them. Never asked. */
+    readonly roles?: { readonly main: RoleAnswer; readonly fallback?: RoleAnswer }
+    /**
+     * How much of this machine the agent may touch: `none`, `read`, `write` or `full`. Not asked since decision 21.34: `--system` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
-     * Asked rather than left as a commented block, because the block was the bug. The generated
+     * A real answer rather than a commented block, because the block was the bug. The generated
      * manifest named neither the provider nor the tools, so shell access was reachable only by
      * someone who already knew the field names — which is the opposite of what a generated file is
      * for. The answer writes real config, permission rules included, and `none` writes the same
@@ -101,13 +496,19 @@ export interface InitAnswers {
      */
     readonly system: string
     /**
-     * Whether it can reach the internet: `none`, `fetch`, or `search`.
+     * How careful an agent with a shell is (decision 21.26): `ask` before anything not on the safe list,
+     * or `allow` everything above the hardline floor. Meaningless below `system: full`, where nothing risky
+     * is pinned. Not asked since decision 21.34: `--approvals` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
+     */
+    readonly approvals: string
+    /**
+     * Whether it can reach the internet: `none`, `fetch`, or `search`. Not asked since decision 21.34: `--web` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
-     * Asked for the same reason `system` is, and found the same way. The web provider was generated
+     * A real answer for the same reason `system` is, and found the same way. The web provider was generated
      * commented out, so asked whether it could search the web an agent answered that the only route
      * was shell access and `curl` — a correct reading of its own catalogue and a false statement
-     * about the runtime. Every capability this runtime has is a question here now; a generated file
-     * that hides its own options is not doing the job a generated file exists for.
+     * about the runtime. A generated file that hides its own options is not doing the job a generated
+     * file exists for.
      */
     readonly web: string
     /** Which search backend, when `web` is `search`. Ignored otherwise. */
@@ -118,7 +519,7 @@ export interface InitAnswers {
      */
     readonly webKey?: string
     /**
-     * Whether the agent reaches the person's other apps through Composio: `none` or `connected`.
+     * Whether the agent reaches the person's other apps through Composio: `none` or `connected`. Not asked since decision 21.34: `--composio` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
      * A question for the same reason `system` and `web` are — the provider shipped finished and
      * generated as a single commented line, which is the third time a built capability reached a
@@ -132,7 +533,8 @@ export interface InitAnswers {
      */
     readonly composioKey?: string
     /**
-     * Whether people can message it on Telegram: `none` or `connected`.
+     * Whether people can message it on Telegram: `none` or `connected`. Not asked since decision 21.34:
+     * `--telegram` sets it, or `channels pair <agent> telegram` adds the channel later (21.35).
      *
      * A question for the same reason `system`, `web` and `composio` are, and found the same way —
      * Phase 4 shipped the channel and `init` generated it commented, so the only route to a working
@@ -141,7 +543,8 @@ export interface InitAnswers {
      */
     readonly telegram: string
     /**
-     * WhatsApp, asked separately from Telegram rather than as one multi-select.
+     * WhatsApp, a separate answer from Telegram rather than one multi-select. Not asked since decision 21.34:
+     * `--whatsapp` sets it, or `channels pair <agent> whatsapp` adds the channel later (21.35).
      *
      * Two independent single-selects is the cheapest correct shape and satisfies "both at once"
      * naturally. The alternative — one `none | telegram | whatsapp | both` answer — would need the
@@ -195,14 +598,14 @@ export interface InitAnswers {
      */
     readonly serverToken?: string
     /**
-     * Whether to keep it running in the background: `none` or `service`.
+     * Whether to keep it running in the background: `none` or `service`. Not asked since decision 21.34: `--daemon` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
      * Writes nothing — see `DAEMON_CHOICES`. It decides whether the last screen names the command,
      * which is the whole of its job: `serve` dies with its terminal, and nothing in the flow said so.
      */
     readonly daemon: string
     /**
-     * Whether the agent gets a skills directory: `none` or `starter`.
+     * Whether the agent gets a skills directory: `none`, `starter` or `find`. Not asked since decision 21.34: `--skills` sets it, `INIT_DEFAULTS` defaults it in `complete()`.
      *
      * `none` still writes the block and an empty directory rather than omitting it. A configured-and-empty
      * directory is a switch that is off, which slot 2 reports as such; no block at all is a concept the
@@ -215,21 +618,21 @@ export interface InitAnswers {
      *
      * It was a wizard question for exactly one commit, and that was the wrong answer to "ask about skills
      * during init": a text box asking what the agent does often, in a tree that already had a catalogue
-     * picker. At a terminal `find` now shows the real list and this stays empty. It survives for the
-     * scripted path, where a picker cannot run — the ranking is the same `bm25Selector` that decides
+     * picker. Since decision 21.34 there is no skills question, so this is the only way `init` installs from
+     * the catalogue, at a terminal or not — the ranking is the same `bm25Selector` that decides
      * activation, so what a CI run installs is what will fire.
      */
     readonly skillsSearch?: string
     /**
-     * Comma-separated `<source>/<skill>` refs the person ticked in the wizard's catalogue step.
+     * Comma-separated `<source>/<skill>` refs to install from the catalogues.
      *
-     * Not in `STEP_ORDER` and never produced by `nextQuestion`: the catalogue is a *screen*, not a question,
-     * and `nextQuestion` is pure and synchronous. The wizard root fetches, shows the checklist, and writes
-     * the answer here — which keeps the reducer static-option-only while the flow still contains the list.
+     * The wizard's catalogue screen wrote it until decision 21.34 removed the skills question; nothing in
+     * `init` sets it now, and `init.ts` still installs the refs when answers carry them.
      */
     readonly skillsPick?: string
     /**
-     * Where the agent lives: `sandbox`, `here`, or `custom`.
+     * Where the agent lives: `sandbox`, `here`, or `custom`. Not asked since decision 21.34: the sandbox
+     * unless `--dir` names a place.
      *
      * A menu rather than a prefilled path, because "somewhere else" was reachable only by clearing a
      * 37-character absolute path and retyping it — and because a menu puts the *cost* on the label at
@@ -245,7 +648,8 @@ export interface InitAnswers {
     /**
      * Target directory, as given — the command resolves it against the cwd.
      *
-     * **Asked only when `dirChoice` is `custom`**, and otherwise derived at the `complete()` funnel.
+     * **Never asked since decision 21.34** (it was asked after `dirChoice: custom`): `--dir`, or derived at
+     * the `complete()` funnel.
      * That derivation is load-bearing rather than convenient: a step that stops being asked without
      * its default moving to the funnel is how `apiKeyEnv` once vanished from generated manifests
      * entirely, so `dirFor` is one function and the guard is a test reading the path back out of a
@@ -268,8 +672,8 @@ export interface InitAnswers {
 /**
  * Whether the agent runs anything on a schedule, and what the generated manifest shows.
  *
- * **Flag-only: `--schedules`, and no wizard step.** The standing rule is that every capability the
- * runtime has is a question in `init`, and the exception it already carries is the one that applies
+ * **Flag-only: `--schedules`, and no wizard step.** The first capability withdrawn from the wizard; since
+ * decision 21.34 most of the others have followed it. The rule it set is the one that applies
  * here — *not every hidden capability wants a question; a switch that is off wants to exist*, which
  * is how `knowledge:` shipped with scaffolding and a commented block instead of a screen. A schedule
  * is not a thing anyone knows they want at minute two of setting an agent up; it is a thing they want
@@ -299,7 +703,8 @@ function scheduleChoice(value: string): { readonly value: string } | undefined {
 }
 
 /**
- * Where a new agent's directory goes.
+ * Where a new agent's directory goes. No longer asked (decision 21.34): the sandbox, unless `--dir` names
+ * a place. The table stays for `validateAnswer`; `dirFor` derives the path from the choice name.
  *
  * The labels carry the whole trade-off, because this is the only moment it is cheap to reconsider: an
  * agent inside the sandbox is reachable by bare name from anywhere, and one outside is reachable only
@@ -532,10 +937,9 @@ export function serverChoice(value: string): (typeof SERVER_CHOICES)[number] | u
  * manifest field, because whether *this machine* supervises the agent is a fact about the machine
  * and would make the manifest non-portable.
  *
- * What it changes is the last screen: the command appears in the next steps, at the moment it
- * becomes runnable. A capability reachable only by someone who already knows the field names is a
- * capability the generated file is hiding — the standing rule that put `system`, `web` and Composio
- * in here too.
+ * What it changes is whether `init` installs the server once the agent is written. No longer a question
+ * (decision 21.34): `service` unless `--daemon none`, because a person who wanted the agent answering on a
+ * channel never wanted it to stop when the terminal closed. The labels survive for `--daemon`'s help.
  */
 export const DAEMON_CHOICES: readonly {
     readonly value: string
@@ -556,8 +960,8 @@ export function daemonChoice(value: string): (typeof DAEMON_CHOICES)[number] | u
 /**
  * Whether to scaffold a skills directory, and what to put in it.
  *
- * A question rather than a field to discover, per the standing rule: every capability the runtime has is
- * asked about here. `starter` writes one worked skill because an empty directory teaches nothing about the
+ * A flag since decision 21.34, defaulting to `starter`; it was a question while every capability was one.
+ * `starter` writes one worked skill because an empty directory teaches nothing about the
  * format, and the format has parts — the `metadata` key for negative guidance, the fact that the body is
  * injected verbatim — that a person will not guess.
  */
@@ -656,7 +1060,49 @@ export function systemChoice(value: string) {
     return SYSTEM_CHOICES.find((choice) => choice.value === value)
 }
 
-export type InitStep = keyof InitAnswers
+export const APPROVAL_CHOICES: readonly { readonly value: string; readonly label: string }[] = [
+    {
+        value: "ask",
+        label: "Ask before risky commands — reading and safe commands run, the rest wait for you",
+    },
+    {
+        value: "allow",
+        label: "Run everything — only the floor (rm -rf /, fork bombs, mkfs) is refused",
+    },
+]
+
+export function approvalChoice(value: string) {
+    return APPROVAL_CHOICES.find((choice) => choice.value === value)
+}
+
+/**
+ * Commands an `ask` agent runs without asking (decision 21.26): they read, and print what they read.
+ * A rule covers the command's arguments too, so a command with an option that runs a program or writes
+ * a file is not here: `find` (`-exec`, `-delete`), `rg` (`--pre`), and `git diff`/`log`/`show`
+ * (`--output`, `--ext-diff`). They ask. A redirect or a `$(…)` is never covered by any of these (21.25),
+ * so `cat x > y` still asks.
+ *
+ * No git command is here, `git status` included (21.61): git runs programs a repository's config names
+ * (`core.fsmonitor`, `diff.external`), and `file_write` is allowed too, so it can write `.git/config`
+ * and the next allowed `git status` runs whatever that config says without a question.
+ */
+export const SAFE_COMMANDS: readonly string[] = [
+    "ls",
+    "pwd",
+    "cat",
+    "head",
+    "tail",
+    "wc",
+    "grep",
+    "which",
+    "echo",
+    "date",
+    "whoami",
+    "uname",
+]
+
+/** Every answer that is a string. `roles` is resolved from them by `complete()`, never asked. */
+export type InitStep = Exclude<keyof InitAnswers, "roles">
 
 /**
  * Answers as they accumulate: every step is a string until `complete` narrows them, because they
@@ -676,26 +1122,50 @@ export const STEP_ORDER: readonly InitStep[] = [
     "name",
     "purpose",
     "preset",
-    "model",
+    "auth",
     "baseUrl",
     "region",
+    "profile",
     "apiKey",
-    "system",
-    "web",
+    "model",
+    "fallback",
+    "fallbackBaseUrl",
+    "fallbackRegion",
+    "fallbackApiKey",
+    "fallbackModel",
     "webBackend",
     "webKey",
-    "composio",
     "composioKey",
-    "telegram",
     "telegramAllow",
     "telegramToken",
-    "whatsapp",
     "whatsappNumber",
-    "skills",
-    "daemon",
-    "dirChoice",
-    "dir",
 ]
+
+/**
+ * What `init` no longer asks, and the answer each takes (decision 21.34).
+ *
+ * The approval card asks before a risky command, at the moment it happens and
+ * with the command in front of you, which is a better place to agree than a guess at minute two of
+ * setting an agent up. So these left `STEP_ORDER`, kept their flags and their `InitAnswers` fields,
+ * and are defaulted in `complete()`, the shape `schedules` and `server` were withdrawn in. A follow-up
+ * step whose parent a flag can still set (`--telegram connected` asks for the token) stays asked.
+ *
+ * One table, read by `complete()` and by the confirm screen, so the summary cannot describe an agent
+ * other than the one written. `POST /v1/agents` is the exception: an embedder that leaves `system` and
+ * `web` out still gets `none` (`WIRE_DEFAULTS` in `provision.ts`), because what it provisions is other
+ * people's agents, and the console, which is yours, sends these.
+ */
+export const INIT_DEFAULTS = {
+    system: "full",
+    approvals: "ask",
+    web: "none",
+    composio: "none",
+    telegram: "none",
+    whatsapp: "none",
+    skills: "starter",
+    daemon: "service",
+    dirChoice: "sandbox",
+} as const satisfies Partial<Record<InitStep, string>>
 
 /**
  * Steps whose answer must never be echoed, logged, or shown in a summary.
@@ -705,6 +1175,7 @@ export const STEP_ORDER: readonly InitStep[] = [
  */
 export const SECRET_STEPS: ReadonlySet<InitStep> = new Set<InitStep>([
     "apiKey",
+    "fallbackApiKey",
     "webKey",
     "composioKey",
     "telegramToken",
@@ -746,6 +1217,13 @@ export interface Question {
          */
         readonly hint?: string
     }[]
+    /**
+     * Long enough to filter by typing: the wizard draws a picker whose filter text is also a free answer, so an id
+     * nobody listed can still be typed (a model released this morning).
+     */
+    readonly searchable?: boolean
+    /** Why a list the question would have offered is missing — a listing that failed — shown above the field. */
+    readonly note?: string
 }
 
 /**
@@ -785,35 +1263,134 @@ export interface QuestionDefaults {
      * there is now one default and no branch that can reach the other one.
      */
     readonly agentDirBase: string
+    /**
+     * The provider catalogue, loaded by the caller. Absent, the old presets stand in (`PRESET_PROVIDERS`). Passed in
+     * because this module is pure and the snapshot is a lazy chunk.
+     */
+    readonly catalogue?: Catalogue
+    /** Local servers that answered on their default port; offered first. */
+    readonly detected?: readonly DetectedServer[]
+    /** Names of credentials saved on this machine (`openai`, `openrouter@work`). */
+    readonly saved?: ReadonlySet<string>
+    /** A ChatGPT account with plan usage is signed in on this machine. */
+    readonly planSignedIn?: boolean
+    /**
+     * The names of the variables set in the environment `init` runs in, never their values. An exported key is what
+     * the listing and the check use, and it beats the agent's `.env` at run time, so it is not "not set yet".
+     */
+    readonly envKeys?: ReadonlySet<string>
+    /** The region the environment names (`AWS_REGION`, then `AWS_DEFAULT_REGION`), already a valid region name. */
+    readonly awsRegion?: string
+    /**
+     * Where a typed key ends up: the machine store (`init`, 21.20) or the agent's own `.env` (`POST /v1/agents`, which
+     * writes no file outside the agent). Only the key prompts read it. Absent is the machine store.
+     */
+    readonly keysTo?: "machine" | "agent"
+    /** Live model listings, by `listingKey`. The wizard fills these in as it goes; a scripted run has none. */
+    readonly listings?: Readonly<Record<string, ModelListing>>
+    /** What local servers loaded the checked models with, by `windowKey`. Filled in by each check; no question reads it. */
+    readonly windows?: Readonly<Record<string, MeasuredWindow | undefined>>
+}
+
+/** Above this many options a list is filtered by typing. */
+const SEARCHABLE = 12
+
+/** The model question: the live listing as a picker when there is one, a text field otherwise. */
+function modelQuestion(
+    step: "model" | "fallbackModel",
+    role: RoleAnswer | undefined,
+    slot: RoleSlot,
+    defaults: QuestionDefaults,
+    suggested: string,
+    exclude?: string,
+): Question {
+    const prompt = slot === "main" ? "Model" : "Fallback model"
+    const listing = role === undefined ? undefined : defaults.listings?.[listingKey(role)]
+    if (listing === undefined) return { step, prompt: `${prompt} id`, fallback: suggested }
+    if (!listing.ok) {
+        return {
+            step,
+            prompt: `${prompt} id`,
+            fallback: suggested,
+            note: `${listing.reason} ${listing.hint}`,
+        }
+    }
+    const models = listing.models.filter((model) => model.id !== exclude)
+    return {
+        step,
+        prompt:
+            listing.hidden > 0
+                ? `${prompt} — ${models.length} listed (${listing.hidden} that are not chat models hidden)`
+                : `${prompt} — ${models.length} listed`,
+        // The suggestion when it is listed, so enter keeps the old default; otherwise the first row.
+        fallback: models.some((model) => model.id === suggested)
+            ? suggested
+            : (models[0]?.id ?? suggested),
+        options: models.map((model) => ({
+            value: model.id,
+            label: model.id,
+            hint: modelHint(model),
+        })),
+        searchable: true,
+    }
 }
 
 export function nextQuestion(
     partial: PartialAnswers,
     defaults: QuestionDefaults,
 ): Question | undefined {
-    const preset = partial.preset === undefined ? undefined : presetById(partial.preset)
+    const provider = providerFor(partial.preset, defaults)
+    const main = roleFor(partial, defaults, "main")
+    const other =
+        partial.fallback === undefined || partial.fallback === "none"
+            ? undefined
+            : providerFor(partial.fallback, defaults)
+    const separateFallback = other !== undefined && other.id !== provider?.id
+    const fallbackRole = roleFor(partial, defaults, "fallback")
 
     for (const step of STEP_ORDER) {
         if (partial[step] !== undefined) continue
-        // A keyless preset asks no key question. An explicit --api-key-env still lands in
-        // `partial` before this runs, so the deliberate keyed-proxy override survives the skip.
-        if (step === "apiKey" && preset !== undefined && preset.apiKeyEnv === undefined) {
+        // The connection questions follow from the provider and the way in (21.1). `--credential` answers `auth`.
+        if (step === "auth" && (provider === undefined || partial.credential !== undefined))
             continue
-        }
-        // Bedrock has no URL and is asked for a region instead; every other transport the reverse.
-        if (step === "baseUrl" && preset?.api === "bedrock-converse") continue
-        if (step === "region" && preset?.api !== "bedrock-converse") continue
+        if (
+            step === "auth" &&
+            provider !== undefined &&
+            authChoices(provider, defaults).length === 0
+        )
+            continue
+        if (step === "baseUrl" && (main?.baseUrl === undefined || main.plan === true)) continue
+        if (step === "region" && main?.region === undefined) continue
+        if (step === "profile" && partial.auth !== "profile") continue
+        // Asked when the key is the way in. An explicit --api-key-env lands in `partial` first, so the keyed-proxy
+        // override survives; a keyless local server is asked only when it refused an unauthenticated request.
+        if (step === "apiKey" && main?.apiKeyEnv === undefined) continue
+        // A cloud provider's endpoint is the catalogue's. A local server's is only a guess: it may be on another host,
+        // and from inside a container `localhost` is never it, so it is asked as the main model's is.
+        if (
+            step === "fallbackBaseUrl" &&
+            !(
+                separateFallback &&
+                other !== undefined &&
+                (other.baseUrl === "" || other.group === "local") &&
+                other.transport !== "bedrock-converse"
+            )
+        )
+            continue
+        if (
+            step === "fallbackRegion" &&
+            !(separateFallback && other?.transport === "bedrock-converse")
+        )
+            continue
+        if (
+            step === "fallbackApiKey" &&
+            !(separateFallback && fallbackRole?.apiKeyEnv !== undefined)
+        )
+            continue
+        if (step === "fallbackModel" && other === undefined) continue
         // The backend and its key are only questions for someone who asked for search. Skipped
         // rather than asked-and-ignored: an answer the flow discards is a question that lies.
         if ((step === "webBackend" || step === "webKey") && partial.web !== "search") continue
-        // Same rule: only "somewhere else" has a path to type. The other two answers derive their
-        // directory at the `complete()` funnel, which is where a no-longer-asked step's default has
-        // to live — the alternative is the manifest arriving with the field simply absent.
-        if (step === "dir" && partial.dirChoice !== "custom") continue
-        // ...and the question is not worth asking at all when `--dir` already answered it. Structural
-        // rather than a courtesy from `fromFlags`: a caller that assembles `given` by hand — the
-        // wizard's own tests do — would otherwise ask where to put an agent whose path is decided.
-        if (step === "dirChoice" && partial.dir !== undefined) continue
         // Same rule: nobody who said no to Composio is asked for a Composio key.
         if (step === "composioKey" && partial.composio !== "connected") continue
         // And nobody who said no to Telegram is asked for a bot token or an allowlist.
@@ -826,11 +1403,6 @@ export function nextQuestion(
         // And nobody who said no to WhatsApp is asked whose number may message it. There is no
         // token step to skip: WhatsApp is paired by scanning a QR, not by pasting a credential.
         if (step === "whatsappNumber" && partial.whatsapp !== "connected") continue
-        // `daemon` is asked of everyone, and used to be gated on
-        // `telegram === "connected" || server === "local"`. `server` stopped being a question in
-        // 0.1.2 and defaults to `local` at the funnel, so that half was true for every agent — and a
-        // gate whose remaining half is "did you connect Telegram" would refuse the question to
-        // exactly the agent that has an always-on server and nothing else, which is the common shape.
 
         switch (step) {
             case "user":
@@ -843,55 +1415,127 @@ export function nextQuestion(
                     prompt: "What is it for, in one line",
                     fallback: "helping with whatever comes up",
                 }
-            case "preset":
+            case "preset": {
+                const offered = providersOf(defaults)
                 return {
                     step,
-                    // Short title plus `options`, rather than a prompt with the menu baked into it.
-                    // The menu text was written for a renderer that never used it — the wizard drew
-                    // its own list from PRESETS — so the choices lived in two places and only one of
-                    // them was ever read. One source now, and `system` gets the same treatment for
-                    // free rather than adding a second special case.
-                    prompt: "Model endpoint",
-                    fallback: "1",
-                    options: PRESETS.map((preset) => ({ value: preset.id, label: preset.label })),
+                    // Short title plus `options`, rather than a prompt with the menu baked into it. Each row's hint
+                    // says how it is reached and how many models it lists.
+                    prompt: "Model provider",
+                    fallback: "openai",
+                    options: offered.map((entry) => ({
+                        value: entry.id,
+                        label: entry.name,
+                        hint: providerHint(entry, defaults),
+                    })),
+                    ...(offered.length > SEARCHABLE ? { searchable: true } : {}),
                 }
-            case "model":
-                return { step, prompt: "Model id", fallback: preset?.modelId ?? "" }
+            }
+            case "auth":
+                return {
+                    step,
+                    prompt: `How should it reach ${provider?.name ?? "the provider"}?`,
+                    // By name: a scripted run cannot complete a sign-in, so its default never is one.
+                    fallback: provider === undefined ? "key" : authFallback(provider, defaults),
+                    options:
+                        provider === undefined
+                            ? []
+                            : authChoices(provider, defaults).map((choice) => ({
+                                  value: choice.value,
+                                  label: choice.label,
+                                  ...(choice.hint === undefined ? {} : { hint: choice.hint }),
+                              })),
+                }
             case "baseUrl":
-                return { step, prompt: "Base URL", fallback: preset?.baseUrl ?? "" }
+                return { step, prompt: "Base URL (most end at /v1)", fallback: main?.baseUrl ?? "" }
             case "region":
-                return { step, prompt: "AWS region", fallback: preset?.region ?? "us-east-1" }
+                return { step, prompt: "AWS region", fallback: main?.region ?? "us-east-1" }
+            case "profile":
+                return { step, prompt: "AWS profile name", fallback: "default" }
             case "apiKey":
                 return {
                     step,
-                    prompt: `Model API key`,
-                    // Empty is allowed and means "I supply it another way" — the next steps then
-                    // say where to put it. There is deliberately no flag for this: a key passed on
-                    // the command line lands in shell history, which is why `--yes` takes the empty
-                    // answer rather than refusing for want of one.
+                    prompt:
+                        defaults.keysTo !== "agent" &&
+                        main?.apiKeyEnv !== undefined &&
+                        defaults.envKeys?.has(main.apiKeyEnv) === true
+                            ? `${provider?.name ?? "Model"} API key — ${main.apiKeyEnv} is set here, enter keeps using it`
+                            : defaults.keysTo === "agent"
+                              ? `${provider?.name ?? "Model"} API key`
+                              : `${provider?.name ?? "Model"} API key — saved on this machine for every agent`,
+                    // Empty is allowed and means "I supply it another way": the manifest then names the variable and
+                    // the next steps say where to put it. There is deliberately no flag for this: a key passed on the
+                    // command line lands in shell history, which is why `--yes` takes the empty answer.
                     fallback: "",
                     optional: true,
                 }
-            case "system":
+            case "model":
+                return modelQuestion(
+                    step,
+                    main,
+                    "main",
+                    defaults,
+                    suggestedModel(provider, main?.region),
+                )
+            case "fallback": {
+                // A plan answers only its owner, here, so it needs a fallback from somewhere else (21.1).
+                const plan = main?.plan === true
+                const offered = providersOf(defaults).filter(
+                    (entry) => !plan || entry.id !== provider?.id,
+                )
                 return {
                     step,
-                    prompt: "Can it act on this computer?",
-                    fallback: "1",
-                    options: SYSTEM_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
+                    prompt: "A fallback, for when the main model is down or out of credit",
+                    fallback: plan ? (offered[0]?.id ?? "none") : "none",
+                    options: [
+                        ...(plan ? [] : [{ value: "none", label: "No fallback" }]),
+                        ...offered.map((entry) => ({
+                            value: entry.id,
+                            label:
+                                entry.id === provider?.id
+                                    ? `${entry.name} — another model`
+                                    : entry.name,
+                            hint: providerHint(entry, defaults),
+                        })),
+                    ],
+                    searchable: true,
                 }
-            case "web":
+            }
+            case "fallbackBaseUrl":
                 return {
                     step,
-                    prompt: "Can it reach the internet?",
-                    fallback: "1",
-                    options: WEB_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
+                    prompt: `${other?.name ?? "Fallback"} base URL`,
+                    fallback: other?.baseUrl ?? "",
                 }
+            case "fallbackRegion":
+                return {
+                    step,
+                    prompt: "AWS region for the fallback",
+                    fallback: main?.region ?? defaults.awsRegion ?? "us-east-1",
+                }
+            case "fallbackApiKey":
+                return {
+                    step,
+                    prompt:
+                        defaults.keysTo !== "agent" &&
+                        fallbackRole?.apiKeyEnv !== undefined &&
+                        defaults.envKeys?.has(fallbackRole.apiKeyEnv) === true
+                            ? `${other?.name ?? "Fallback"} API key — ${fallbackRole.apiKeyEnv} is set here, enter keeps using it`
+                            : defaults.keysTo === "agent"
+                              ? `${other?.name ?? "Fallback"} API key`
+                              : `${other?.name ?? "Fallback"} API key — saved on this machine`,
+                    fallback: "",
+                    optional: true,
+                }
+            case "fallbackModel":
+                return modelQuestion(
+                    step,
+                    fallbackRole,
+                    "fallback",
+                    defaults,
+                    separateFallback ? suggestedModel(other, fallbackRole?.region) : "",
+                    other?.id === provider?.id ? partial.model : undefined,
+                )
             case "webBackend":
                 return {
                     step,
@@ -912,16 +1556,6 @@ export function nextQuestion(
                     fallback: "",
                     optional: true,
                 }
-            case "composio":
-                return {
-                    step,
-                    prompt: "Can it use your other apps?",
-                    fallback: "1",
-                    options: COMPOSIO_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
             case "composioKey":
                 return {
                     step,
@@ -930,16 +1564,6 @@ export function nextQuestion(
                     // flag for the value — a key on a command line lands in shell history.
                     fallback: "",
                     optional: true,
-                }
-            case "telegram":
-                return {
-                    step,
-                    prompt: "Can people message it on Telegram?",
-                    fallback: "1",
-                    options: TELEGRAM_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
                 }
             case "telegramAllow":
                 return {
@@ -958,16 +1582,6 @@ export function nextQuestion(
                     // is no flag — a token on a command line lands in shell history.
                     fallback: "",
                     optional: true,
-                }
-            case "whatsapp":
-                return {
-                    step,
-                    prompt: "Can people message it on WhatsApp?",
-                    fallback: "1",
-                    options: WHATSAPP_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
                 }
             case "whatsappNumber":
                 return {
@@ -991,58 +1605,6 @@ export function nextQuestion(
                     fallback: "",
                     optional: true,
                 }
-            case "skills":
-                return {
-                    step,
-                    prompt: "Give it a skills directory? A skill is a procedure it follows when the turn calls for one.",
-                    // A name rather than `"1"`, which decouples the default from the order on screen —
-                    // and that separation is the point. `find` is listed first because it is the answer
-                    // that produces a working agent, and pressing enter on a labelled option that says
-                    // "downloads" is consent. The *fallback* stays `starter`, so `--yes` and every
-                    // non-interactive run reach no network: a scripted init that silently clones two
-                    // repositories is a surprise nobody asked for.
-                    fallback: "starter",
-                    options: SKILLS_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
-            case "daemon":
-                return {
-                    step,
-                    prompt: "Keep it running in the background?",
-                    // By name, never `"1"`: the order of `DAEMON_CHOICES` and the default are two
-                    // decisions, and an index makes them one forever.
-                    fallback: "service",
-                    options: DAEMON_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        label: choice.label,
-                    })),
-                }
-            case "dirChoice":
-                return {
-                    step,
-                    prompt: "Where should it live?",
-                    fallback: "1",
-                    options: DIR_CHOICES.map((choice) => ({
-                        value: choice.value,
-                        // The resolved path *is* the label where there is one: "the sandbox" is a word,
-                        // and what a person needs to recognise is the directory. The path goes first so
-                        // that when the row is too narrow it is the reason that clips, not the path.
-                        label: dirFor(choice.value, partial.name, defaults) ?? choice.label,
-                        hint: choice.hint,
-                    })),
-                }
-            case "dir":
-                return {
-                    step,
-                    // Reached only after "somewhere else", so there is nothing honest to prefill —
-                    // and a fallback here would be a third directory default arriving by the back
-                    // door, which is the whole class 11.141 exists to close. Empty is refused by
-                    // `validateAnswer`, so enter alone cannot pick a path nobody typed.
-                    prompt: "Path to create it at",
-                    fallback: "",
-                }
         }
     }
 
@@ -1063,6 +1625,29 @@ export function nextQuestion(
  * for. That refusal names the problem perfectly and writes it to a log file, which under a background
  * service nobody opens. The moment it is typed is the only cheap place to catch it.
  */
+/**
+ * Is this a WhatsApp number, normalised to its digits? Shared with `channels pair`, which asks it of an agent
+ * that `init` never asked (21.34), for the reason `telegramHandle` gives.
+ *
+ * Empty is a real answer: no number means pairing by QR instead of by code. Anything else has to be the digits
+ * WhatsApp reports, because `requestPairingCode` fails opaquely on a malformed one. Refused where the value is
+ * typed, because that is the only moment somebody can still fix it cheaply.
+ */
+export function whatsappNumber(value: string): Answered {
+    const raw = value.trim()
+    if (raw === "") return { ok: true, value: "" }
+    const digits = raw.replace(/[^0-9]/g, "")
+    if (!/^[0-9]{6,20}$/.test(digits)) {
+        return {
+            ok: false,
+            reason: "that is not a WhatsApp number — use the digits including the country code, with no + and no spaces.",
+        }
+    }
+    // Normalised rather than refused when only the punctuation is wrong: somebody who pasted
+    // `+880 171 122 3344` meant the right person, and telling them to retype it would be a rule for its own sake.
+    return { ok: true, value: digits }
+}
+
 export function telegramHandle(raw: string): Answered {
     const handle = raw.trim()
     if (/\s/.test(handle)) {
@@ -1092,26 +1677,53 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/
  * The base-URL checks are the same two `manifest/validate.ts` enforces at load — failing here,
  * at the question, beats generating a directory whose first validate names the mistake back.
  */
-export function validateAnswer(step: InitStep, raw: string): Answered {
+/**
+ * `defaults` carries the catalogue a provider id is checked against; without one the old presets are the list, as
+ * everywhere else in this module.
+ */
+export function validateAnswer(
+    step: InitStep,
+    raw: string,
+    defaults: QuestionDefaults = { agentDirBase: "" },
+): Answered {
     const value = raw.trim()
 
     switch (step) {
         case "user":
         case "name":
         case "model":
+        case "fallbackModel":
         case "purpose":
+        case "profile":
             return value === "" ? { ok: false, reason: "cannot be empty." } : { ok: true, value }
 
-        case "preset": {
-            const byNumber = PRESETS[Number(value) - 1]
-            const chosen = byNumber ?? presetById(value.toLowerCase())
-            return chosen === undefined
-                ? {
-                      ok: false,
-                      reason: `pick 1-${PRESETS.length}, or a name: ${PRESETS.map((p) => p.id).join(", ")}.`,
-                  }
-                : { ok: true, value: chosen.id }
+        case "preset":
+        case "fallback": {
+            if (step === "fallback" && value.toLowerCase() === "none")
+                return { ok: true, value: "none" }
+            const offered = providersOf(defaults)
+            const chosen = offered[Number(value) - 1] ?? providerFor(value.toLowerCase(), defaults)
+            if (chosen !== undefined) return { ok: true, value: chosen.id }
+            // A catalogue this long does not fit in a sentence, so the refusal names where the list is.
+            const named =
+                offered.length > SEARCHABLE
+                    ? `a provider id from models.dev (or GET /v1/providers)`
+                    : `a name: ${offered.map((entry) => entry.id).join(", ")}`
+            return { ok: false, reason: `is not a provider here; pick ${named}.` }
         }
+
+        case "auth":
+            return ["signin", "saved", "key", "chain", "profile"].includes(value)
+                ? { ok: true, value }
+                : { ok: false, reason: "pick one of signin, saved, key, chain, profile." }
+
+        case "credential":
+            return /^[a-z0-9][a-z0-9._-]*(@[a-z0-9._-]+)?$/i.test(value)
+                ? { ok: true, value }
+                : {
+                      ok: false,
+                      reason: "is not a saved credential's name, such as openrouter or openrouter@work.",
+                  }
 
         case "web": {
             const byNumber = WEB_CHOICES[Number(value) - 1]
@@ -1171,25 +1783,8 @@ export function validateAnswer(step: InitStep, raw: string): Answered {
                 : { ok: true, value: chosen.value }
         }
 
-        case "whatsappNumber": {
-            // Empty is a real answer: no number means pairing by QR instead of by code. Anything
-            // else has to be the digits WhatsApp reports, because `requestPairingCode` fails
-            // opaquely on a malformed one. Refused *here*, where the value is typed, because that
-            // is the only moment somebody can still fix it cheaply.
-            const raw = value.trim()
-            if (raw === "") return { ok: true, value: "" }
-            const digits = raw.replace(/[^0-9]/g, "")
-            if (!/^[0-9]{6,20}$/.test(digits)) {
-                return {
-                    ok: false,
-                    reason: "that is not a WhatsApp number — use the digits including the country code, with no + and no spaces.",
-                }
-            }
-            // Normalised rather than refused when only the punctuation is wrong: somebody who
-            // pasted `+880 171 122 3344` meant the right person, and telling them to retype it
-            // would be a rule for its own sake.
-            return { ok: true, value: digits }
-        }
+        case "whatsappNumber":
+            return whatsappNumber(value)
 
         case "server": {
             const byNumber = SERVER_CHOICES[Number(value) - 1]
@@ -1227,12 +1822,12 @@ export function validateAnswer(step: InitStep, raw: string): Answered {
         }
 
         case "skillsPick":
-            // Refs the wizard collected from its own checklist. Nothing to validate: they came from the
-            // catalogue this process just read, not from a person typing.
+            // Refs a caller passes; nothing in `init` collects them since 21.34. Trimmed, not validated:
+            // installing them is what fails on a bad ref.
             return { ok: true, value: value.trim() }
         case "skillsSearch":
-            // Flag-only, and never refused. `--skills "pdf tables"` is the scripted path where a picker
-            // cannot run; at a terminal this step is not asked at all, because `find` shows the catalogue.
+            // Flag-only, and never refused: `--skills "pdf tables"`. With no refs, `find` searches the
+            // catalogues for these words (`findAndInstallSkill` in `init.ts`).
             return { ok: true, value: value.trim() }
         case "skills": {
             const byNumber = SKILLS_CHOICES[Number(value) - 1]
@@ -1268,6 +1863,7 @@ export function validateAnswer(step: InitStep, raw: string): Answered {
         }
 
         case "region":
+        case "fallbackRegion":
             return /^[a-z]{2}(-[a-z]+)+-\d$/.test(value)
                 ? { ok: true, value }
                 : {
@@ -1275,7 +1871,8 @@ export function validateAnswer(step: InitStep, raw: string): Answered {
                       reason: "is not an AWS region name, such as eu-west-1 or us-east-1.",
                   }
 
-        case "baseUrl": {
+        case "baseUrl":
+        case "fallbackBaseUrl": {
             let url: URL
             try {
                 url = new URL(value)
@@ -1303,6 +1900,7 @@ export function validateAnswer(step: InitStep, raw: string): Answered {
                 : { ok: false, reason: "must be an env var name, like MODEL_API_KEY." }
 
         case "apiKey":
+        case "fallbackApiKey":
             // Never rejected. Key formats differ per vendor and change without notice, so a shape
             // check here would refuse a valid key on the vendor's say-so — and the endpoint gives
             // an honest 401 on the first turn anyway. Empty means "not now".
@@ -1321,6 +1919,17 @@ export function validateAnswer(step: InitStep, raw: string): Answered {
                 ? {
                       ok: false,
                       reason: `pick 1-${SYSTEM_CHOICES.length}, or a name: ${SYSTEM_CHOICES.map((c) => c.value).join(", ")}.`,
+                  }
+                : { ok: true, value: chosen.value }
+        }
+
+        case "approvals": {
+            const byNumber = APPROVAL_CHOICES[Number(value) - 1]
+            const chosen = byNumber ?? approvalChoice(value.toLowerCase())
+            return chosen === undefined
+                ? {
+                      ok: false,
+                      reason: `pick 1-${APPROVAL_CHOICES.length}, or a name: ${APPROVAL_CHOICES.map((c) => c.value).join(", ")}.`,
                   }
                 : { ok: true, value: chosen.value }
         }
@@ -1560,7 +2169,9 @@ function policyBlock(answers: InitAnswers): readonly string[] {
     // the turn and the connect that has to follow it has nothing to point at. That is the gate
     // working exactly as designed and indistinguishable from a broken runtime while the one useful
     // sequence — find the app, hand over the sign-in link — stops halfway through.
-    const allow = [...(choice?.allow ?? []), ...composioPinned(answers).filter(isMutatingMeta)]
+    const allow = asksFirst(answers)
+        ? askAllowList(answers)
+        : [...(choice?.allow ?? []), ...composioPinned(answers).filter(isMutatingMeta)]
 
     const lines = [
         `  # ── which calls run, which ask, and which are refused ──`,
@@ -1571,7 +2182,9 @@ function policyBlock(answers: InitAnswers): readonly string[] {
         `  # Below every setting here is a floor that cannot be lowered: rm -rf / and rm -rf ~,`,
         `  # --no-preserve-root, fork bombs, mkfs, and dd to a block device are never permitted.`,
         `  policy:`,
-        `    mode: allow                 # allow | ask | deny — for calls no rule mentions`,
+        asksFirst(answers)
+            ? `    mode: ask                   # allow | ask | deny — for calls no rule mentions`
+            : `    mode: allow                 # allow | ask | deny — for calls no rule mentions`,
     ]
 
     if (allow.length === 0) {
@@ -1580,9 +2193,18 @@ function policyBlock(answers: InitAnswers): readonly string[] {
 
     return [
         ...lines,
-        `    # Authorises these even once untrusted content has entered the turn. Remove one and that`,
-        `    # tool stops working for the rest of any turn that has read a file — which is the gate`,
-        `    # doing its job, and worth choosing on purpose rather than discovering.`,
+        ...(asksFirst(answers)
+            ? [
+                  `    # Run without asking: reading, saving notes, editing files in its own workspace, and`,
+                  `    # commands that only read. Anything else — another command, forgetting notes, an app`,
+                  `    # action — asks first. "Yes, don't ask again" in the chat adds its rule here.`,
+                  `    # A redirect or $(…) is never covered by a command rule, so "cat a > b" still asks.`,
+              ]
+            : [
+                  `    # Authorises these even once untrusted content has entered the turn. Remove one and that`,
+                  `    # tool stops working for the rest of any turn that has read a file — which is the gate`,
+                  `    # doing its job, and worth choosing on purpose rather than discovering.`,
+              ]),
         `    allow:`,
         ...allow.map((slug) => `      - "${slug}"`),
         ...(shell
@@ -1597,6 +2219,32 @@ function policyBlock(answers: InitAnswers): readonly string[] {
             : [`    deny: []`]),
         `    onNoApprover: deny          # what "ask" means with nobody to ask — a schedule, a pipe`,
     ]
+}
+
+/** A shell agent whose person chose "ask before risky commands" (decision 21.26). */
+function asksFirst(answers: InitAnswers): boolean {
+    return (
+        systemChoice(answers.system)?.pinned.includes("exec") === true &&
+        answers.approvals === "ask"
+    )
+}
+
+/**
+ * `mode: ask` asks about every tool no rule names, reads included, so this names everything pinned
+ * that is safe to run unasked — and leaves out bare `exec` (it would answer every command) and
+ * `memory_forget` (it deletes). The runtime's own read-only tools are named too, because they are
+ * not pinned and would otherwise ask, or be refused outright in a turn nobody is watching.
+ */
+function askAllowList(answers: InitAnswers): readonly string[] {
+    const pinned = [
+        ...INIT_LOCAL_TOOL_SLUGS,
+        ...(systemChoice(answers.system)?.pinned ?? []),
+        ...(webChoice(answers.web)?.pinned ?? []),
+        ...composioPinned(answers),
+        "tools_load",
+        "submit_artifact",
+    ].filter((slug) => slug !== "exec" && slug !== "memory_forget")
+    return [...new Set(pinned), ...SAFE_COMMANDS.map((command) => `exec(${command}:*)`)]
 }
 
 export interface GeneratedFile {
@@ -2056,8 +2704,131 @@ function hostZoneName(): string {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
 }
 
+/** The roles a manifest gets: resolved by `complete()`, or read off the flat answers a test builds by hand. */
+function rolesOf(answers: InitAnswers): {
+    readonly main: RoleAnswer
+    readonly fallback?: RoleAnswer
+} {
+    if (answers.roles !== undefined) return answers.roles
+    const bedrock = answers.region !== undefined
+    return {
+        main: {
+            provider: answers.preset,
+            id: answers.model,
+            ...(bedrock
+                ? { api: "bedrock-converse" as const, region: answers.region }
+                : { baseUrl: answers.baseUrl }),
+            ...(answers.apiKeyEnv === undefined ? {} : { apiKeyEnv: answers.apiKeyEnv }),
+            ...(answers.apiKey === undefined ? {} : { apiKey: answers.apiKey }),
+            ...(answers.credential === undefined ? {} : { credential: answers.credential }),
+        },
+    }
+}
+
+/** One role's connection, at `indent`. The id first; tuning stays in the commented block below `main`. */
+function roleLines(role: RoleAnswer, indent: string): readonly string[] {
+    const lines = [
+        // Literal, not \${MODEL_ID}. Which model an agent runs on is not a secret, and hard rule 10
+        // governs secrets — so the indirection bought nothing and cost three things: the sandbox
+        // picker listed every agent as "\${MODEL_ID}" because `readManifestHeader` deliberately does
+        // not expand; a stray .env in the directory you launched from silently changed the model,
+        // and with it the resolved contextWindow, thinking mode and promptStyle; and `validate`
+        // checked whichever agent the ambient environment happened to describe.
+        `id: ${role.id}`,
+    ]
+    if (role.plan === true) {
+        lines.push(
+            `# Your ChatGPT plan (\`auth openai login\`). It answers only turns you start on this machine,`,
+            `# so channels and other people reach this agent through the fallback.`,
+            `api: openai-responses`,
+            `options:`,
+            `  auth: openai`,
+        )
+    } else if (role.api === "bedrock-converse") {
+        lines.push(
+            `# AWS Bedrock over the Converse API. No URL: credentials come from ${role.credential !== undefined ? "the saved Bedrock API key" : role.apiKeyEnv !== undefined ? `a Bedrock API key in ${role.apiKeyEnv}` : "the AWS default chain — environment, a named profile, the container or instance role"}.`,
+            `api: bedrock-converse`,
+            `options:`,
+            `  region: ${role.region ?? ""}`,
+            role.profile === undefined
+                ? `  # profile: my-aws-profile`
+                : `  profile: ${role.profile}`,
+        )
+    } else {
+        if (role.api !== undefined) lines.push(`api: ${role.api}`)
+        lines.push(
+            `# Must end at the version segment; the runtime appends the endpoint path itself.`,
+            `baseUrl: ${role.baseUrl ?? ""}`,
+        )
+    }
+    if (role.credential !== undefined) {
+        lines.push(
+            `# A key saved on this machine (\`auth list\`), read at load. Not the key itself.`,
+            `credential: ${role.credential}`,
+        )
+    } else if (role.apiKeyEnv !== undefined) {
+        lines.push(
+            `# The *name* of an env var, never a value — a literal key fails validation.`,
+            `apiKeyEnv: ${role.apiKeyEnv}`,
+        )
+    }
+    return lines.map((line) => `${indent}${line}`)
+}
+
+/** `fallbacks:` under `main`, or a commented example of one (21.1). */
+function fallbackLines(role: RoleAnswer | undefined): readonly string[] {
+    if (role === undefined) {
+        return [
+            ``,
+            `    # Tried when the main model is unreachable, overloaded or out of credit. A whole role each:`,
+            `    # fallbacks:`,
+            `    #   - id: deepseek-flash`,
+            `    #     baseUrl: https://api.deepseek.com`,
+            `    #     apiKeyEnv: DEEPSEEK_API_KEY`,
+        ]
+    }
+    const [first, ...rest] = roleLines(role, "        ")
+    return [
+        ``,
+        `    # Tried when the main model is unreachable, overloaded or out of credit, before its first reply.`,
+        `    fallbacks:`,
+        `      - ${(first ?? "").trimStart()}`,
+        ...rest,
+    ]
+}
+
+/** Room for a reply from a model that thinks first. What every model with the window for it gets. */
+const RESERVE_OUTPUT = 8192
+
+/**
+ * `context.reserveOutput`, capped at a quarter of the window the runtime will resolve.
+ *
+ * A model the registry does not know resolves to 8,192 tokens, and a reserve of 8,192 is refused at load: `init` wrote
+ * thirteen files and then said so, for every llama.cpp and most Ollama models. The window is the one written below,
+ * else the registry's answer for this id, which is how `loadManifest` resolves it.
+ */
+function reserveLines(model: string, window: MeasuredWindow | undefined): readonly string[] {
+    const resolved = window?.tokens ?? matchCapabilities(model).capabilities.contextWindow
+    const reserve = Math.max(1, Math.min(RESERVE_OUTPUT, Math.floor(resolved / 4)))
+    return [
+        `  # How much of the window to keep free for the reply, so the prompt cannot crowd it out.`,
+        `  # This is NOT a cap on what the model may generate — nothing is sent as max_tokens unless`,
+        ...(reserve === RESERVE_OUTPUT
+            ? [
+                  `  # you set model.main.maxTokens. Generous because a reasoning model thinks here too.`,
+              ]
+            : [
+                  `  # you set model.main.maxTokens. A quarter of the ${resolved}-token window this model`,
+                  `  # resolves to, so the prompt keeps the rest. If the server loads it with more, set`,
+                  `  # context.window to that number and raise this with it, up to about ${RESERVE_OUTPUT}.`,
+              ]),
+        `  reserveOutput: ${reserve}`,
+    ]
+}
+
 function manifestFor(answers: InitAnswers, window: MeasuredWindow | undefined): string {
     const slug = slugify(answers.name)
+    const roles = rolesOf(answers)
 
     const lines = [
         `# ${answers.name} — generated by \`${BRAND.slug} init\`.`,
@@ -2088,31 +2859,8 @@ function manifestFor(answers: InitAnswers, window: MeasuredWindow | undefined): 
         //
         // \${VAR} still expands everywhere. It is simply not what a generated file should reach for
         // when the value is a fact about this agent.
-        `    id: ${answers.model}`,
+        ...roleLines(roles.main, "    "),
     ]
-    if (answers.region !== undefined) {
-        lines.push(
-            `    # AWS Bedrock over the Converse API. No URL and no key variable: credentials come from`,
-            `    # the AWS default chain — environment, a named profile, the container or instance role.`,
-            `    api: bedrock-converse`,
-            `    options:`,
-            `      region: ${answers.region}`,
-            `      # profile: my-aws-profile`,
-        )
-    } else {
-        lines.push(
-            `    # Must end at the version segment; the runtime appends /chat/completions itself.`,
-            `    baseUrl: ${answers.baseUrl}`,
-            `    # Both take \${VAR} if you would rather set them from the environment — a container, say.`,
-            `    # The KEY never goes here in either form; the manifest names its variable, below.`,
-        )
-    }
-    if (answers.apiKeyEnv !== undefined) {
-        lines.push(
-            `    # The *name* of an env var, never a value — a literal key fails validation.`,
-            `    apiKeyEnv: ${answers.apiKeyEnv}`,
-        )
-    }
     lines.push(
         // Commented, never live: GPT-6.x and the Claude 5.5 rows refuse a temperature, and an endpoint
         // that enforces its parameters refuses the whole request — a fresh agent that cannot answer.
@@ -2129,6 +2877,7 @@ function manifestFor(answers: InitAnswers, window: MeasuredWindow | undefined): 
         `    #   promptStyle:          # how workspace files render for this model (Phase 3.5)`,
         `    #     delimiters: plain   # xml | markdown | plain`,
         `    #     intensity: emphatic # emphatic | neutral | soft`,
+        ...fallbackLines(roles.fallback),
         ``,
         `  # A cheap model for tool selection and summarisation. \`$ref\` reuses a role.`,
         `  # selector:`,
@@ -2157,17 +2906,15 @@ function manifestFor(answers: InitAnswers, window: MeasuredWindow | undefined): 
         `  # Tier 2 — re-asserted after the history, where attention is strongest.`,
         `  reminder: REMINDER.md`,
         ``,
-        `  # How much of the window to keep free for the reply, so the prompt cannot crowd it out.`,
-        `  # This is NOT a cap on what the model may generate — nothing is sent as max_tokens unless`,
-        `  # you set model.main.maxTokens. Generous because a reasoning model thinks here too.`,
-        `  reserveOutput: 8192`,
+        ...reserveLines(answers.model, window),
         ...(window === undefined
             ? []
             : [
                   ``,
                   `  # The window the endpoint published for ${answers.model} when this file was made, from`,
                   `  # ${window.source}. A fact about the endpoint, not the model: change it if the`,
-                  `  # model is served somewhere else.`,
+                  `  # model is served somewhere else, or a local server loads it with another size. Never`,
+                  `  # set it above the loaded size: some servers then cut the prompt with no error.`,
                   `  window: ${window.tokens}`,
               ]),
         ``,
@@ -2216,7 +2963,11 @@ function manifestFor(answers: InitAnswers, window: MeasuredWindow | undefined): 
         `  # tool that CHANGES something needs explicit authorisation — one of the allow rules above,`,
         `  # or a live approval. "refuse" never prompts, which is what makes it right for a schedule.`,
         `  untrusted:`,
-        `    onMutate: refuse            # refuse | confirm | allow`,
+        // `confirm` for an asking agent (21.26): its own `exec` output taints the turn, and under
+        // `refuse` the second command would be refused instead of asked about.
+        asksFirst(answers)
+            ? `    onMutate: confirm           # refuse | confirm | allow`
+            : `    onMutate: refuse            # refuse | confirm | allow`,
         ``,
         rule("limits"),
         `limits:`,
@@ -2333,6 +3084,18 @@ function manifestFor(answers: InitAnswers, window: MeasuredWindow | undefined): 
     return lines.join("\n")
 }
 
+/** The model key variables `.env` carries, with their values, one line per variable. */
+export function modelKeys(answers: InitAnswers): readonly (readonly [string, string])[] {
+    const roles = rolesOf(answers)
+    const keys = new Map<string, string>()
+    for (const role of [roles.main, roles.fallback]) {
+        if (role?.apiKeyEnv === undefined || role.credential !== undefined) continue
+        if (!keys.has(role.apiKeyEnv) || keys.get(role.apiKeyEnv) === "")
+            keys.set(role.apiKeyEnv, role.apiKey ?? "")
+    }
+    return [...keys]
+}
+
 function envFor(answers: InitAnswers): string {
     // Secrets and nothing else. The model id and the base URL are facts about this agent and live
     // in agent.yaml where a person reads them; a file that also held them made the manifest
@@ -2341,13 +3104,11 @@ function envFor(answers: InitAnswers): string {
         `# Secrets for this agent. Gitignored, and the only thing that belongs here.`,
         `# Everything else — model, endpoint, tools, permissions — is in agent.yaml.`,
     ]
-    if (answers.apiKeyEnv !== undefined) {
-        // The value the wizard collected, or an empty line to fill in. This file is gitignored and
-        // sits beside the manifest, which is the whole point: the manifest names the variable, the
-        // key lives here. A key is still never accepted as a command-line flag — that writes it
-        // into shell history — so the scripted path leaves this blank and the next steps say so.
-        lines.push(`${answers.apiKeyEnv}=${answers.apiKey ?? ""}`)
-    }
+    // The value collected, or an empty line to fill in. This file is gitignored and sits beside the manifest, which
+    // is the whole point: the manifest names the variable, the key lives here. A key is never accepted as a flag —
+    // that writes it into shell history — so the scripted path leaves this blank and the next steps say so. A role
+    // that names a saved credential has no line: `init` put its key in the machine store (21.20).
+    for (const [name, value] of modelKeys(answers)) lines.push(`${name}=${value}`)
     // Only when search was chosen. Writing an empty TAVILY_API_KEY into every agent's .env would put
     // a variable nobody asked for in front of everybody, and `web_search` names the missing one at
     // the moment it is called anyway.
@@ -2405,7 +3166,8 @@ function envExampleFor(answers: InitAnswers): string {
         `# in agent.yaml, where you can read them without opening a second file.`,
         ``,
     ]
-    if (answers.apiKeyEnv === undefined) {
+    const keys = modelKeys(answers)
+    if (keys.length === 0) {
         lines.push(
             `# This endpoint needs no key — agent.yaml omits apiKeyEnv entirely, so there is nothing`,
             `# to put here yet. A hosted endpoint would name its variable there and you would set it`,
@@ -2413,7 +3175,7 @@ function envExampleFor(answers: InitAnswers): string {
             `#   MODEL_API_KEY=`,
         )
     } else {
-        lines.push(`${answers.apiKeyEnv}=`)
+        for (const [name] of keys) lines.push(`${name}=`)
     }
     if (backend !== undefined) {
         lines.push(``, `# ${backend.label.split(" —")[0] ?? backend.value}, for web_search.`)

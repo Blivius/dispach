@@ -173,6 +173,11 @@ export function chatFrame(inputs: {
     readonly landing: boolean
     /** The one-line hint under the composer, shown only while landing. */
     readonly hint: boolean
+    /**
+     * An approval card's rows (`cardLayout(...).rows`), drawn **in place of** the composer and its
+     * history search while a turn waits on a person. Absent when there is no question.
+     */
+    readonly approvalRows?: number
 }): ChatFrame {
     const live = inputs.live
     // The live pane shows reasoning only until the reply itself starts, which is the component's rule and
@@ -191,12 +196,14 @@ export function chatFrame(inputs: {
      * and a frame that grants it whatever the terminal has is one row taller than the screen — which
      * scrolls Ink's own output and takes the top of the list with it.
      */
+    const input =
+        inputs.approvalRows ??
+        searchRows(inputs.editor, inputs.searchMaxRows) + promptRows(inputs.editor, inputs.columns)
     const fixedChrome =
         HEADER_ROWS +
         STATUS_ROWS +
         livePane(liveText, inputs.columns - LIVE_LABEL, LIVE_PANE_MAX_ROWS).rows +
-        searchRows(inputs.editor, inputs.searchMaxRows) +
-        promptRows(inputs.editor, inputs.columns) +
+        input +
         (inputs.confirming ? 1 : 0) +
         (inputs.hint ? 1 : 0)
     // One row of conversation left visible, so the palette never takes the whole screen — a list
@@ -211,8 +218,7 @@ export function chatFrame(inputs: {
         STATUS_ROWS +
         livePane(liveText, inputs.columns - LIVE_LABEL, LIVE_PANE_MAX_ROWS).rows +
         paletteRows(inputs.palette, paletteCeiling) +
-        searchRows(inputs.editor, inputs.searchMaxRows) +
-        promptRows(inputs.editor, inputs.columns) +
+        input +
         (inputs.confirming ? 1 : 0) +
         (inputs.hint ? 1 : 0)
 

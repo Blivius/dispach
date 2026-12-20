@@ -86,6 +86,7 @@ export {
     GovernorError,
     HarnessError,
     isHarnessError,
+    isLinkRefusal,
     ModelError,
     ToolError,
 } from "./errors.ts"
@@ -100,6 +101,24 @@ export type {
     TurnEndReason,
 } from "./events/types.ts"
 export { EVENT_TYPES } from "./events/types.ts"
+export {
+    type AgentFiles,
+    type AgentFilesOptions,
+    agentFiles,
+    type FileData,
+    holdPlace,
+    type OpenFlag,
+    plainFiles,
+    readText,
+    type WriteOptions,
+} from "./files/agent-files.ts"
+export {
+    commandReach,
+    leadsTo,
+    type Reach,
+    systemConfig,
+    within,
+} from "./files/links.ts"
 export { newKeyId, newRunId, newStepId, newTurnId } from "./loop/ids.ts"
 export {
     entryPhase,
@@ -153,10 +172,13 @@ export {
 export { type ManifestHeader, readManifestHeader } from "./manifest/header.ts"
 export {
     defineAgent,
+    filesOf,
+    type Loaded,
     type LoadedManifest,
     type LoadOptions,
     loadManifest,
     loadManifestFromObject,
+    manifestFiles,
 } from "./manifest/load.ts"
 export {
     type ProviderFields,
@@ -190,6 +212,7 @@ export type {
 } from "./manifest/schema.ts"
 export {
     AgentManifestSchema,
+    CREDENTIAL_NAME,
     customRoleNames,
     DEFAULT_MODEL_API,
     isReservedRole,
@@ -307,9 +330,15 @@ export {
     type PlanAccount,
     type PlanCredentialFile,
     type PlanCredentials,
+    pkcePair,
     planCredentials,
+    planFile,
+    randomToken,
     readPlanFile,
     signOutPlan,
+    withPlanLock,
+    writePlanFile,
+    writePrivateJson,
 } from "./model/chatgpt-plan.ts"
 export {
     adaptiveFields,
@@ -325,6 +354,7 @@ export {
     OPENAI_RESPONSES_TRANSPORT,
     responsesBody,
     responsesChunks,
+    usesPlan,
 } from "./model/openai-responses.ts"
 export {
     DEFAULT_PROMPT_STYLE,
@@ -349,13 +379,16 @@ export type {
     ToolDefinition,
 } from "./model/provider.ts"
 export {
+    type CredentialSource,
     type ResolvedRole,
     type ResolvedRoles,
     type ResolveRolesOptions,
     type RoleWindow,
     requestParamsFor,
     resolveRoles,
+    type StoredKey,
     windowReport,
+    withCredential,
 } from "./model/roles.ts"
 export { parseSSE, type SSEEvent } from "./model/sse.ts"
 export {
@@ -693,7 +726,9 @@ export {
 export { renderNotEnabledBlock, renderNotEnabledText } from "./tools/dialect/not-enabled.ts"
 export { proseOf } from "./tools/dialect/prose.ts"
 export {
+    type ApprovalAnswer,
     type ApprovalRequest,
+    type Approver,
     batch,
     type ExecuteInput,
     type ExecuteOutcome,
@@ -716,6 +751,7 @@ export {
     authorize,
     DEFAULT_POLICY,
     decidePolicy,
+    hidesEffect,
     NEVER_STRIPPED,
     onceOnlyTools,
     type ParsedPolicy,

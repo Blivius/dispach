@@ -15,6 +15,8 @@
  */
 
 import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { liveStream } from "../src/lib/live.ts"
 
 test("a second begin for the same turn is refused", () => {
@@ -50,19 +52,19 @@ test("a late finish from a replaced stream does not release the new one", () => 
      * the live stream unguarded and the next render free to open a second one.
      */
     const live = liveStream()
-    live.begin("t_1")
+    const first = live.begin("t_1") as AbortSignal
     live.begin("t_2")
-    live.finish("t_1")
+    expect(live.finish(first)).toBe(false)
     expect(live.following()).toBe("t_2")
     expect(live.begin("t_2")).toBeUndefined()
 })
 
 test("finish releases the slot for its owner, and is idempotent", () => {
     const live = liveStream()
-    live.begin("t_1")
-    live.finish("t_1")
+    const first = live.begin("t_1") as AbortSignal
+    expect(live.finish(first)).toBe(true)
     expect(live.following()).toBeUndefined()
-    live.finish("t_1")
+    expect(live.finish(first)).toBe(false)
     expect(live.following()).toBeUndefined()
     // And the same turn may be followed again afterwards — a reattach after a completed turn is a
     // legitimate thing to do, so the refusal must be about concurrency and not about history.
@@ -76,7 +78,23 @@ test("abort closes the live stream, and does nothing when none is live", () => {
     const signal = live.begin("t_1")
     live.abort()
     expect(signal?.aborted).toBe(true)
-    expect(live.aborted()).toBe(true)
+    expect(live.following()).toBeUndefined()
+})
+
+test("leaving and coming straight back follows the same turn again", () => {
+    /**
+     * The conversation is closed and reopened before the closed stream's `finally` has run. The slot
+     * used to be held until then, so the second `begin` was refused and the page showed no live turn;
+     * and the late `finally`, naming the same turn, would have released the new stream's slot.
+     */
+    const live = liveStream()
+    const first = live.begin("t_1") as AbortSignal
+    live.abort()
+    const second = live.begin("t_1")
+    expect(second?.aborted).toBe(false)
+    expect(live.finish(first)).toBe(false)
+    expect(live.following()).toBe("t_1")
+    expect(live.begin("t_1")).toBeUndefined()
 })
 
 test("an aborted stream is distinguishable from a failed one", () => {
@@ -86,7 +104,20 @@ test("an aborted stream is distinguishable from a failed one", () => {
     const live = liveStream()
     const signal = live.begin("t_1")
     expect(signal?.aborted).toBe(false)
-    expect(live.aborted()).toBe(false)
     live.abort()
-    expect(live.aborted()).toBe(true)
+    expect(signal?.aborted).toBe(true)
+})
+
+test("a refused stop says why, instead of doing nothing", () => {
+    /**
+     * A turn a channel or a schedule started is followed like any other and shows Stop, and the server
+     * answers `turn_not_running` for it. The rejection was dropped: the press changed nothing on screen.
+     * Read from the source, because nothing here mounts the page.
+     */
+    const source = readFileSync(join(import.meta.dir, "..", "src", "app.tsx"), "utf8")
+    const stops = source.match(/stopRef\s*\.current\?\.\(\)/g)?.length
+    expect(stops).toBe(1)
+    expect(source).toMatch(
+        /stopRef\s*\.current\?\.\(\)\s*\.catch\(\(caught: unknown\) => setError\(describe\(caught\)\)\)/,
+    )
 })

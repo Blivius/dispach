@@ -13,12 +13,14 @@ import { join } from "node:path"
 import {
     BRAND,
     checkAuthoring,
+    decidePolicy,
     HarnessError,
     loadManifest,
     Runtime,
     resolveWorkspace,
 } from "@dispach/core"
 import { initCommand } from "#init"
+import { inContainer } from "#lib/bootstrap"
 import { EXIT_OK } from "#lib/const"
 import { BUILT_IN_PLUGINS, TOOL_PROVIDERS } from "#lib/providers"
 
@@ -38,7 +40,8 @@ const FLAGS = {
 // values would override the generated agent's own .env through the real-env-wins layering — the
 // documented way a test aimed at one endpoint quietly hits another. The key is stubbed the same
 // way init's own validate step stubs it, because the generated .env leaves it empty on purpose.
-const STUB_ENV = { MODEL_API_KEY: "(pending)" }
+// The provider names its own variable (21.19): deepseek for the fixture, the generic one for `custom`.
+const STUB_ENV = { DEEPSEEK_API_KEY: "(pending)", MODEL_API_KEY: "(pending)" }
 
 describe("initCommand runs the whole funnel", () => {
     // The real guard for a flag-only answer, and the one the `planFiles` tests cannot be. Between a
@@ -82,6 +85,98 @@ describe("initCommand runs the whole funnel", () => {
         const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
         expect(yaml).toContain("id: morning-brief")
         expect(yaml).toMatch(/\nschedules:/)
+    })
+
+    describe("how careful a shell agent is (21.26)", () => {
+        const decide = (dir: string) => {
+            const { manifest } = loadManifest(join(dir, "agent.yaml"), { env: STUB_ENV })
+            return {
+                manifest,
+                effect: (slug: string, match?: string) =>
+                    decidePolicy(manifest.tools.policy, {
+                        slug,
+                        ...(match === undefined ? {} : { match }),
+                    }).effect,
+            }
+        }
+
+        // No `--system` and no `--approvals`: since 21.34 neither is asked, so this is the default every
+        // run gets, and it is `complete()`'s fallback that makes it a shell that asks rather than none.
+        test("the default asks before a risky command, and runs reads and safe ones", async () => {
+            const dir = scratch()
+            expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
+            const { manifest, effect } = decide(dir)
+            expect(manifest.tools.policy.mode).toBe("ask")
+            expect(manifest.tools.untrusted.onMutate).toBe("confirm")
+            for (const slug of [...manifest.tools.pinned, ...manifest.tools.local]) {
+                if (slug === "exec" || slug === "memory_forget") continue
+                expect([slug, effect(slug)]).toEqual([slug, "allow"])
+            }
+            expect(effect("tools_load")).toBe("allow")
+            expect(effect("exec", "ls -la && cat notes.md")).toBe("allow")
+            expect(effect("exec", "git push origin main")).toBe("ask")
+            expect(effect("exec", "cat notes > ~/.profile")).toBe("ask")
+            // An option that runs a program or writes a file is inside the arguments a rule covers.
+            expect(effect("exec", "rg --pre=/tmp/x secret .")).toBe("ask")
+            expect(effect("exec", "git diff --output=/tmp/o")).toBe("ask")
+            expect(effect("memory_forget")).toBe("ask")
+            expect(effect("exec", "rm -rf /")).toBe("deny")
+        })
+
+        // 21.61: file_write is allowed, so it can write `.git/config` with `core.fsmonitor`, and an
+        // allowed `git status` would then run that program unasked. Every git command asks.
+        test("git status asks, and the reading commands still run unasked", async () => {
+            const dir = scratch()
+            expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
+            const { effect } = decide(dir)
+            expect(effect("file_write", "r/.git/config")).toBe("allow")
+            for (const command of ["git status", "git status --short", "ls && git status"]) {
+                expect([command, effect("exec", command)]).toEqual([command, "ask"])
+            }
+            for (const command of ["ls -la", "cat notes.md", "head -5 a", "grep -n x a", "pwd"]) {
+                expect([command, effect("exec", command)]).toEqual([command, "allow"])
+            }
+        })
+
+        test("--approvals allow keeps the old shape, and below full nothing asks", async () => {
+            const allowing = scratch()
+            expect(
+                await initCommand({ ...FLAGS, dir: allowing, system: "full", approvals: "allow" }),
+            ).toBe(EXIT_OK)
+            expect(decide(allowing).manifest.tools.policy.mode).toBe("allow")
+            expect(decide(allowing).manifest.tools.untrusted.onMutate).toBe("refuse")
+
+            const reading = scratch()
+            expect(await initCommand({ ...FLAGS, dir: reading, system: "read" })).toBe(EXIT_OK)
+            expect(decide(reading).manifest.tools.policy.mode).toBe("allow")
+        })
+    })
+
+    /**
+     * The far-end guard for lean init (decision 21.34). Nine questions stopped being asked, and each answer now
+     * comes from `complete()` falling back to `INIT_DEFAULTS`. A default that fails to land there is dropped with
+     * no type error and no prompt to notice it, so this reads what was actually written: a shell that asks, no web
+     * tool (21.36), Composio named with nothing pinned, no channel, and the starter skill.
+     */
+    test("no capability flag writes the lean defaults into agent.yaml", async () => {
+        const dir = scratch()
+        expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
+        const { manifest } = loadManifest(join(dir, "agent.yaml"), { env: STUB_ENV })
+        const pinned = manifest.tools.pinned
+        expect(pinned).toEqual(expect.arrayContaining(["exec", "file_write"]))
+        expect(pinned).not.toContain("web_fetch")
+        expect(pinned).not.toContain("web_search")
+        expect(pinned.some((slug) => slug.startsWith("composio_"))).toBe(false)
+        expect(manifest.tools.policy.mode).toBe("ask")
+        expect(manifest.tools.untrusted.onMutate).toBe("confirm")
+        expect(Object.keys(manifest.tools.providers ?? {})).toEqual(
+            expect.arrayContaining(["system", "web", "composio"]),
+        )
+        expect(manifest.channels).toEqual([])
+        const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
+        expect(yaml).toContain("# channels:")
+        expect(yaml).not.toMatch(/\nchannels:/)
+        expect(existsSync(join(dir, "skills", "starter", "SKILL.md"))).toBe(true)
     })
 
     test("no flag writes the block commented, and nothing is scheduled", async () => {
@@ -186,7 +281,7 @@ describe("initCommand", () => {
             env: STUB_ENV,
         })
         expect(loaded.manifest.id).toBe("milo")
-        expect(loaded.manifest.model.main.id).toBe("deepseek-v4-flash")
+        expect(loaded.manifest.model.main.id).toBe("deepseek-flash")
 
         const { workspace, warnings } = resolveWorkspace(loaded, {
             delimiters: "markdown",
@@ -293,7 +388,7 @@ describe("initCommand", () => {
             env: {},
         })
         expect(loaded.manifest.model.main.baseUrl).toBe("http://localhost:11434/v1")
-        expect(readFileSync(join(dir, ".env"), "utf8").includes("MODEL_API_KEY")).toBe(false)
+        expect(readFileSync(join(dir, ".env"), "utf8")).not.toMatch(/_API_KEY=/)
 
         // The soul gate's other branch, asserted on the preset that actually has a small window.
         // It used to live on the deepseek test, which stopped exercising it the moment that preset
@@ -351,6 +446,14 @@ describe("initCommand", () => {
         const homeVar = `${BRAND.envPrefix}HOME`
         const previous = process.env[homeVar]
         process.env[homeVar] = home
+        // The next steps are the one place somebody learns what nobody was asked (21.34): that the agent has a
+        // shell that asks first, and that a channel is added by `channels pair`.
+        let out = ""
+        const write = process.stdout.write.bind(process.stdout)
+        process.stdout.write = ((chunk: string) => {
+            out += chunk
+            return true
+        }) as typeof process.stdout.write
         try {
             expect(await initCommand({ ...FLAGS })).toBe(EXIT_OK)
             const manifest = join(home, "agents", "milo", "agent.yaml")
@@ -358,8 +461,47 @@ describe("initCommand", () => {
             const loaded = loadManifest(manifest, { env: STUB_ENV })
             expect(loaded.manifest.id).toBe("milo")
         } finally {
+            process.stdout.write = write
             if (previous === undefined) delete process.env[homeVar]
             else process.env[homeVar] = previous
+        }
+        expect(out).toContain(`${BRAND.slug} run milo`)
+        expect(out).toContain("asks you before anything risky")
+        expect(out).toContain(`${BRAND.slug} channels pair milo telegram`)
+        // The service is the default too; a container's supervisor already does its job, so it is not offered there.
+        if (!inContainer()) expect(out).toContain(`${BRAND.slug} daemon install`)
+    })
+
+    test("--yes says which key variable it found in the environment, and only when it found one", async () => {
+        const names = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"]
+        const before = names.map((name) => [name, process.env[name]] as const)
+        const write = process.stdout.write.bind(process.stdout)
+        const printed = async () => {
+            let out = ""
+            process.stdout.write = ((chunk: string) => {
+                out += chunk
+                return true
+            }) as typeof process.stdout.write
+            try {
+                const dir = scratch()
+                const google = { ...FLAGS, dir, provider: "google", model: "gemini-2.5-pro" }
+                expect(await initCommand(google)).toBe(EXIT_OK)
+            } finally {
+                process.stdout.write = write
+            }
+            return out
+        }
+        try {
+            for (const name of names) delete process.env[name]
+            expect(await printed()).not.toContain("using the key in")
+            process.env.GEMINI_API_KEY = "sk-in-the-environment"
+            const out = await printed()
+            expect(out).toContain("using the key in GEMINI_API_KEY, set in your environment\n")
+            expect(out).not.toContain("sk-in-the-environment")
+        } finally {
+            for (const [name, value] of before)
+                if (value === undefined) delete process.env[name]
+                else process.env[name] = value
         }
     })
 
@@ -456,10 +598,11 @@ describe("the API key", () => {
         expect(await initCommand({ ...FLAGS, dir })).toBe(EXIT_OK)
 
         const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
-        expect(yaml).toContain("apiKeyEnv: MODEL_API_KEY")
+        // Named after the provider (21.19), so a fallback from another provider can have a variable of its own.
+        expect(yaml).toContain("apiKeyEnv: DEEPSEEK_API_KEY")
 
         const env = readFileSync(join(dir, ".env"), "utf8")
-        expect(env).toContain("MODEL_API_KEY=")
+        expect(env).toContain("DEEPSEEK_API_KEY=")
     })
 
     test("the variable is defaulted from the preset, not left to a question nobody answers", async () => {
@@ -478,6 +621,166 @@ describe("the API key", () => {
         expect(readFileSync(join(dir, "agent.yaml"), "utf8").includes("\n    apiKeyEnv:")).toBe(
             false,
         )
-        expect(readFileSync(join(dir, ".env"), "utf8").includes("MODEL_API_KEY")).toBe(false)
+        expect(readFileSync(join(dir, ".env"), "utf8")).not.toMatch(/_API_KEY=/)
+    })
+})
+
+/**
+ * The provider flags (21.19–21.21), read back out of the written files: between a flag and the file sit
+ * `fromFlags`, `complete()`'s object literal and `manifestFor`, and a literal drops a field with no type error.
+ * The sandbox points at a temp directory, so nothing saved on this machine changes what the run sees.
+ */
+describe("init's provider flags", () => {
+    async function inSandbox(run: (home: string) => Promise<void>): Promise<void> {
+        const home = mkdtempSync(join(tmpdir(), "init-provider-"))
+        const before = process.env[`${BRAND.envPrefix}HOME`]
+        process.env[`${BRAND.envPrefix}HOME`] = home
+        try {
+            await run(home)
+        } finally {
+            if (before === undefined) delete process.env[`${BRAND.envPrefix}HOME`]
+            else process.env[`${BRAND.envPrefix}HOME`] = before
+        }
+    }
+
+    test("--provider anthropic writes the Messages API and the provider's own key name", async () => {
+        await inSandbox(async () => {
+            const dir = scratch()
+            const { preset: _preset, ...flags } = FLAGS
+            expect(await initCommand({ ...flags, dir, provider: "anthropic" })).toBe(EXIT_OK)
+            const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
+            expect(yaml).toContain("api: anthropic-messages")
+            expect(yaml).toContain("apiKeyEnv: ANTHROPIC_API_KEY")
+            expect(readFileSync(join(dir, ".env"), "utf8")).toContain("ANTHROPIC_API_KEY=")
+        })
+    })
+
+    test("--fallback-provider and --fallback-model write a live fallback the manifest loads", async () => {
+        await inSandbox(async () => {
+            const dir = scratch()
+            const { preset: _preset, ...flags } = FLAGS
+            expect(
+                await initCommand({
+                    ...flags,
+                    dir,
+                    provider: "openai",
+                    fallbackProvider: "deepseek",
+                    fallbackModel: "deepseek-v4-flash",
+                }),
+            ).toBe(EXIT_OK)
+            const loaded = loadManifest(join(dir, "agent.yaml"), {
+                env: { OPENAI_API_KEY: "(pending)", DEEPSEEK_API_KEY: "(pending)" },
+            })
+            const fallback = loaded.manifest.model.main.fallbacks?.[0]
+            expect(fallback?.id).toBe("deepseek-v4-flash")
+            expect(fallback?.apiKeyEnv).toBe("DEEPSEEK_API_KEY")
+            const env = readFileSync(join(dir, ".env"), "utf8")
+            expect(env).toContain("OPENAI_API_KEY=")
+            expect(env).toContain("DEEPSEEK_API_KEY=")
+        })
+    })
+
+    test("--credential names a saved key in the manifest, and no variable", async () => {
+        await inSandbox(async (home) => {
+            const { saveKey } = await import("#lib/saved-keys")
+            await saveKey(
+                "openrouter",
+                { key: "sk-or-0000000001", keyEnv: "OPENROUTER_API_KEY" },
+                { [`${BRAND.envPrefix}HOME`]: home },
+            )
+            const dir = scratch()
+            const { preset: _preset, ...flags } = FLAGS
+            expect(
+                await initCommand({
+                    ...flags,
+                    dir,
+                    provider: "openrouter",
+                    credential: "openrouter",
+                    model: "openai/gpt-5-mini",
+                }),
+            ).toBe(EXIT_OK)
+            const yaml = readFileSync(join(dir, "agent.yaml"), "utf8")
+            expect(yaml).toContain("credential: openrouter")
+            expect(yaml).not.toContain("apiKeyEnv: OPENROUTER_API_KEY")
+        })
+    })
+
+    test("a sign-in or a saved key that this machine does not have is refused by name", async () => {
+        await inSandbox(async () => {
+            const { preset: _preset, ...flags } = FLAGS
+            await expect(
+                initCommand({ ...flags, dir: scratch(), provider: "openai", auth: "signin" }),
+            ).rejects.toMatchObject({ code: "cli_init_not_signed_in" })
+            await expect(
+                initCommand({
+                    ...flags,
+                    dir: scratch(),
+                    provider: "deepseek",
+                    credential: "deepseek@nope",
+                }),
+            ).rejects.toMatchObject({ code: "cli_init_not_signed_in" })
+        })
+    })
+})
+
+describe("a plan main model with a key fallback", () => {
+    /**
+     * The acceptance shape for 42 (a plan-only agent answering through its fallback): written by the same
+     * `planFiles` both the wizard and the flags reach, and loaded, so a block that reads right and does not parse
+     * (the fallback item was once two spaces short) fails here rather than at somebody's first turn.
+     */
+    test("loads, with the plan's transport on main and the whole key role as its fallback", async () => {
+        const { planFiles } = await import("#lib/init-flow")
+        const dir = scratch()
+        const files = planFiles({
+            user: "Moeen",
+            name: "Milo",
+            purpose: "x",
+            preset: "openai",
+            auth: "signin",
+            model: "gpt-5-mini",
+            baseUrl: "",
+            fallback: "deepseek",
+            fallbackModel: "deepseek-v4-flash",
+            system: "none",
+            approvals: "ask",
+            web: "none",
+            composio: "none",
+            telegram: "none",
+            whatsapp: "none",
+            schedules: "none",
+            traces: "",
+            server: "none",
+            skills: "starter",
+            daemon: "none",
+            dirChoice: "custom",
+            dir,
+            roles: {
+                main: { provider: "openai", id: "gpt-5-mini", api: "openai-responses", plan: true },
+                fallback: {
+                    provider: "deepseek",
+                    id: "deepseek-v4-flash",
+                    baseUrl: "https://api.deepseek.com",
+                    apiKeyEnv: "DEEPSEEK_API_KEY",
+                },
+            },
+        })
+        const { mkdirSync } = await import("node:fs")
+        const { dirname } = await import("node:path")
+        for (const file of files) {
+            mkdirSync(dirname(join(dir, file.relPath)), { recursive: true })
+            writeFileSync(join(dir, file.relPath), file.contents)
+        }
+        const main = loadManifest(join(dir, "agent.yaml"), {
+            env: { DEEPSEEK_API_KEY: "(pending)" },
+        }).manifest.model.main
+        expect(main.api).toBe("openai-responses")
+        expect(main.options).toEqual({ auth: "openai" })
+        expect(main.apiKeyEnv).toBeUndefined()
+        expect(main.fallbacks?.[0]).toMatchObject({
+            id: "deepseek-v4-flash",
+            baseUrl: "https://api.deepseek.com",
+            apiKeyEnv: "DEEPSEEK_API_KEY",
+        })
     })
 })

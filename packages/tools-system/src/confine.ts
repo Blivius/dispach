@@ -26,11 +26,17 @@
  */
 
 import { spawnSync } from "node:child_process"
+import { closeSync } from "node:fs"
 import { join } from "node:path"
+import { type AgentFiles, holdPlace, isLinkRefusal, plainFiles } from "@dispach/core"
+
+/** What a confined command may read on Linux besides its own roots: the system's programs and libraries. */
+const SYSTEM_READ = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys"]
 
 /**
  * argv: `<rw dir>... r:<read-only dir>... -- <file> <args>...`. Exit 125 with a `dispach-confine:` line when the kernel
- * cannot confine, before anything runs.
+ * cannot confine, before anything runs. The places come as `/proc/self/fd/N` where the runtime holds them
+ * (`heldPlaces`), and those descriptors are closed before the command starts.
  */
 export const LAUNCHER = String.raw`
 import ctypes, os, sys
@@ -47,6 +53,7 @@ READ = (1 << 0) | (1 << 2) | (1 << 3)
 class Attr(ctypes.Structure): _fields_ = [("fs", ctypes.c_uint64)]
 class Rule(ctypes.Structure):
     _pack_ = 1
+    _layout_ = "ms"
     _fields_ = [("allowed", ctypes.c_uint64), ("fd", ctypes.c_int32)]
 attr = Attr(FS)
 rs = libc.syscall(444, ctypes.byref(attr), ctypes.sizeof(attr), 0)
@@ -60,13 +67,14 @@ def allow(path, rights):
     os.close(fd)
     if ok != 0: die("could not allow " + path + ": " + os.strerror(ctypes.get_errno()))
 split = sys.argv.index("--")
-for path in ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys"]:
+for path in ${JSON.stringify(SYSTEM_READ)}:
     allow(path, READ)
 for path in ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/ptmx", "/dev/pts"]:
     allow(path, FS)
 for path in sys.argv[1:split]: allow(path[2:], READ) if path.startswith("r:") else allow(path, FS)
 if libc.prctl(38, 1, 0, 0, 0) != 0: die("could not set no_new_privs")
 if libc.syscall(446, rs, 0) != 0: die("could not restrict: " + os.strerror(ctypes.get_errno()))
+os.closerange(3, 256)
 os.execvp(sys.argv[split + 1], sys.argv[split + 1:])
 `
 
@@ -78,46 +86,88 @@ os.execvp(sys.argv[split + 1], sys.argv[split + 1:])
  */
 export interface Confinement {
     readonly agentDir: string
+    /** Core's `commandReach`: real paths, none of them inside another. */
     readonly writable: readonly string[]
+    /** How the runtime opens anything these commands could have replaced with a link. */
+    readonly files?: AgentFiles
     readonly readable?: readonly string[]
 }
 
-/** The agent's private temp: `TMPDIR`, `HOME` and the command's own status files live here. */
+/** The agent's private temp: `TMPDIR` and `HOME`. The command's, so nothing the runtime opens is here. */
 export function confinedTemp(agentDir: string): string {
     return join(agentDir, ".tmp")
 }
 
-/** `file args` wrapped in the launcher. */
+/**
+ * The places as the launcher is given them, at each command. Each is first followed by the agent's own
+ * rule, so one a command has since replaced with a link out is refused. On Linux each is then held open
+ * and named as `/proc/self/fd/N`, the descriptor the child gets at N (from 3), so a link swapped in
+ * after this is not followed: another agent's write root can contain this one's, and its commands can
+ * replace it. A readable place that now leads out is left out, as the skills loader has said already.
+ */
+function heldPlaces(confinement: Confinement): {
+    readonly confinement: Confinement
+    readonly held: readonly number[]
+} {
+    const files = confinement.files ?? plainFiles
+    const held: number[] = []
+    const named = (path: string): string[] => {
+        const real = files.real(path)
+        const fd = holdPlace(real)
+        if (fd === undefined) return []
+        held.push(fd)
+        return [`/proc/self/fd/${2 + held.length}`]
+    }
+    try {
+        const writable = confinement.writable.flatMap(named)
+        const readable = (confinement.readable ?? []).flatMap((path) => {
+            try {
+                return named(path)
+            } catch (error) {
+                if (isLinkRefusal(error)) return []
+                throw error
+            }
+        })
+        return { confinement: { ...confinement, writable, readable }, held }
+    } catch (error) {
+        for (const fd of held) closeSync(fd)
+        throw error
+    }
+}
+
+/**
+ * `file args` wrapped in the Python Landlock launcher. `held` go to the child from descriptor 3 on,
+ * and the caller closes them once it has started.
+ */
 export function confinedCommand(
     confinement: Confinement,
     file: string,
     args: readonly string[],
-): { file: string; args: string[] } {
+): { file: string; args: string[]; held: readonly number[] } {
+    const { confinement: given, held } = heldPlaces(confinement)
     return {
         file: "python3",
         args: [
             "-I",
             "-c",
             LAUNCHER,
-            ...confinement.writable,
-            ...(confinement.readable ?? []).map((path) => `r:${path}`),
+            ...given.writable,
+            ...(given.readable ?? []).map((path) => `r:${path}`),
             "--",
             file,
             ...args,
         ],
+        held,
     }
 }
 
 let support: string | undefined | null = null
 
-/**
- * Why commands cannot be confined here, or undefined when they can. Asked once per process: the
- * kernel does not change under a running runtime.
- */
+/** Why confinement cannot be applied here, or undefined when it can. Checked once per process. */
 export function confineUnsupported(): string | undefined {
     if (support !== null) return support
     if (process.platform !== "linux") {
-        support = `this runs on ${process.platform}, and Landlock is Linux's`
+        support = `this runs on ${process.platform}, and Landlock is Linux-only`
         return support
     }
     const probe = spawnSync(

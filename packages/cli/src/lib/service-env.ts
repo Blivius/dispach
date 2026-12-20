@@ -18,7 +18,7 @@
  * `HOME` because a service manager hands a job almost nothing — measured on macOS 26: `PATH` and
  * `SSH_AUTH_SOCK`, and that is all — and `HOME` is what decides the sandbox root. `PATH` because
  * `exec` runs shell commands and a service manager's default has no node, bun, git or brew in it.
- * `TMPDIR` because `exec` writes a child's output there. The two brand variables are a label and a
+ * `TMPDIR` for the commands `exec` runs; their output kept for the model follows `HOME` or the sandbox root. The two brand variables are a label and a
  * sandbox root, neither of which is a secret.
  */
 export function serviceEnvAllowed(envPrefix: string): readonly string[] {

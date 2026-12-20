@@ -14,12 +14,23 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test"
+import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { type HarnessError, loadManifest } from "@dispach/core"
-import { dirFor, SECRET_STEPS, STEP_ORDER } from "#lib/init-flow"
-import { FLAG_FOR, provisionAgent, provisionSteps, toProvisionStep } from "#lib/provision"
+import { join, resolve } from "node:path"
+import { BRAND, type HarnessError, loadManifest } from "@dispach/core"
+import { loadCatalogue } from "#lib/catalogue-store"
+import { dirFor, INIT_DEFAULTS, SECRET_STEPS, STEP_ORDER } from "#lib/init-flow"
+import {
+    FLAG_FOR,
+    provisionAgent,
+    provisionRole,
+    provisionSteps,
+    provisionWindow,
+    toProvisionStep,
+} from "#lib/provision"
+// The console's own module, imported rather than copied, so the drift test below compares the value it sends.
+import { CONSOLE_DEFAULTS } from "../../web/src/lib/provision-form.ts"
 
 const dirs: string[] = []
 afterEach(() => {
@@ -189,7 +200,7 @@ describe("the step list a client renders", () => {
         expect(preset?.choices?.map((choice) => choice.value)).toContain("openai")
         // Every choice question is forwarded, not just the first — `preset` was the only select for
         // three phases and "is this the preset step" ended up written into three places.
-        for (const name of ["system", "web", "telegram", "skills"]) {
+        for (const name of ["preset", "fallback"]) {
             expect(steps.find((step) => step.step === name)?.choices?.length).toBeGreaterThan(1)
         }
     })
@@ -236,60 +247,73 @@ describe("the branches a single walk cannot reach", () => {
 
     test("a conditional step is served, and declares what opens it", () => {
         /**
-         * Following the default path alone lists thirteen steps and **omits every credential but
-         * the model key** — `nextQuestion` skips a question whose opening answer was not given, so
-         * `telegramToken` is never reached from `telegram: none`. A browser built on that could ask
-         * for a Telegram agent and not for its token, and would write an agent whose `.env` has to
-         * be filled at a terminal before it can start.
+         * Following the default path alone **omits every branch** — `nextQuestion` skips a question
+         * whose opening answer was not given, so `region` is never reached from `preset: openai`. A
+         * browser built on that could choose Bedrock and never ask for a region, and would write an
+         * agent that cannot load.
          */
-        expect(named("telegramToken")?.requires).toEqual({
-            step: "telegram",
-            value: "connected",
-        })
-        expect(named("telegramAllow")?.requires).toEqual({
-            step: "telegram",
-            value: "connected",
-        })
-        expect(named("composioKey")?.requires).toEqual({
-            step: "composio",
-            value: "connected",
-        })
-        // `webBackend` and `webKey` are both opened by the same answer, and neither by the other:
-        // a chain that attributed the key to the backend would hide it behind a second choice.
-        expect(named("webBackend")?.requires).toEqual({ step: "web", value: "search" })
-        expect(named("webKey")?.requires).toEqual({ step: "web", value: "search" })
+        expect(named("region")?.requires).toEqual({ step: "preset", value: "amazon-bedrock" })
+        expect(named("profile")?.requires).toEqual({ step: "auth", value: "profile" })
+        // The first provider whose endpoint is asked: a local one, whose address is only a guess. A form re-walks
+        // when the choice changes, so `custom` and every other local server open it there.
+        expect(named("fallbackBaseUrl")?.requires).toEqual({ step: "fallback", value: "ollama" })
+        for (const fallback of ["custom", "ollama"]) {
+            const rewalked = provisionSteps(defaults(), { fallback })
+            expect(
+                rewalked.find((step) => step.step === "fallbackBaseUrl")?.requires,
+            ).toBeUndefined()
+        }
+        expect(named("fallbackModel")?.requires).toEqual({ step: "fallback", value: "openai" })
+    })
+
+    test("the follow-ups of a withdrawn question are not served (21.34)", () => {
+        // Their parents left the walk, so nothing a form can answer opens them; serving one would be
+        // a field behind a condition no control can satisfy. Red if `telegram`, `web` or `composio`
+        // goes back into `STEP_ORDER`, because the branch walk would reach its follow-ups again.
+        const names = steps.map((step) => step.step)
+        for (const name of [
+            "telegram",
+            "whatsapp",
+            "web",
+            "composio",
+            ...FOLLOW_UP_OF_FLAG_ONLY.keys(),
+        ]) {
+            expect(names).not.toContain(name)
+        }
     })
 
     test("a step on the default path declares no requirement", () => {
         // Or a client would hide the whole form waiting for a condition nothing can satisfy.
-        for (const name of ["user", "name", "preset", "model", "apiKey", "system", "skills"]) {
+        for (const name of ["user", "name", "preset", "model", "apiKey"]) {
             expect(named(name)?.requires).toBeUndefined()
         }
     })
 
-    test("every secret the wizard can ask for is reachable", () => {
+    test("every secret a served question opens is reachable", () => {
         /**
-         * The real assertion of the stage. Three of the four secrets are conditional, so the
-         * single-path walk served exactly one of them — and the one thing that stops a provisioned
-         * agent working is an empty credential.
+         * The fallback's key is conditional, so the single-path walk never served it — and the one
+         * thing that stops a provisioned agent working is an empty credential. The web, Composio and
+         * Telegram secrets are no longer served because their parents are not (21.34); a caller that
+         * sends them still gets them written, which `the withdrawn answers are still accepted` asserts.
          */
-        const reachable = new Set(steps.map((step) => step.step))
-        for (const secret of SECRET_STEPS) {
-            expect(reachable.has(secret)).toBe(true)
-        }
-        expect(steps.filter((step) => step.secret).length).toBe(SECRET_STEPS.size)
+        expect(
+            steps
+                .filter((step) => step.secret)
+                .map((step) => step.step)
+                .sort(),
+        ).toEqual(["apiKey", "fallbackApiKey"])
     })
 
     test("asking order survives being discovered out of order", () => {
         // A branch's finds are discovered after the default path has run past them, and "in asking
         // order" is what the wire promises. Restored from `STEP_ORDER`, which is the authority.
         const names = steps.map((step) => step.step)
-        expect(names.indexOf("telegramToken")).toBeGreaterThan(names.indexOf("telegram"))
-        // `skills` rather than `server`, which is no longer served — and it has to be a step that
-        // really is later in `STEP_ORDER`, or this asserts nothing.
-        expect(names.indexOf("telegramToken")).toBeLessThan(names.indexOf("skills"))
-        expect(names.indexOf("webBackend")).toBeGreaterThan(names.indexOf("web"))
-        expect(names.indexOf("webKey")).toBeLessThan(names.indexOf("composio"))
+        // Each found on a branch after the default path had passed it, and each compared against a
+        // step that really is later in `STEP_ORDER`, or this asserts nothing.
+        expect(names.indexOf("region")).toBeGreaterThan(names.indexOf("preset"))
+        expect(names.indexOf("region")).toBeLessThan(names.indexOf("apiKey"))
+        expect(names.indexOf("fallbackModel")).toBeGreaterThan(names.indexOf("fallback"))
+        expect(names.indexOf("fallbackBaseUrl")).toBeLessThan(names.indexOf("fallbackModel"))
     })
 
     test("the default a client is given is a value it may send back", () => {
@@ -311,7 +335,8 @@ describe("the branches a single walk cannot reach", () => {
         // The Bedrock branch is served too, attributed to the preset that opens it: a form that
         // could choose bedrock and then never ask for a region would write an agent that cannot load.
         const region = named("region")
-        expect(region?.requires).toEqual({ step: "preset", value: "bedrock" })
+        // The catalogue's id, which the old `bedrock` maps onto (21.21).
+        expect(region?.requires).toEqual({ step: "preset", value: "amazon-bedrock" })
         expect(region?.fallback).toMatch(/^[a-z]{2}-/)
     })
 
@@ -322,9 +347,9 @@ describe("the branches a single walk cannot reach", () => {
         expect(names).not.toContain("daemon")
         expect(names).not.toContain("dir")
         expect(names).not.toContain("dirChoice")
-        // `skills: find` is a screen, not an answer: over the wire it wrote `skills/.keep`,
-        // byte-identical to `none`, while its own label promises a catalogue search.
-        expect(named("skills")?.choices?.map((choice) => choice.value)).toEqual(["starter", "none"])
+        // Not served at all since 21.34. `skills: find` is still refused when sent, which
+        // `a choice only a terminal can honour` below asserts.
+        expect(names).not.toContain("skills")
     })
 })
 
@@ -621,8 +646,21 @@ describe("every answer the wizard has is reachable at the terminal", () => {
         // Derived from the chosen preset — asking twice for something a preset already decided.
         // Its comment in `complete()` is the origin of this whole class of defect.
         ["apiKeyEnv", "derived from the preset, overridable with --api-key-env"],
+        // The wizard's `saved` answer derives it; the flag names a labelled one (`openrouter@work`).
+        ["credential", "--credential names a saved key; the wizard asks `auth` instead"],
         // Minted, never answered: a token somebody typed is a token in shell history.
         ["serverToken", "generated by complete(), which is why FLAG_FOR says (generated)"],
+        // Withdrawn in 21.34: each takes `INIT_DEFAULTS` in complete(), and its flag still answers it.
+        ["system", "a shell that asks first by default; --system none|read|write|full"],
+        ["approvals", "ask by default; --approvals allow"],
+        ["web", "none by default (21.36); --web fetch|search"],
+        ["composio", "off by default; --composio connected"],
+        ["telegram", "added later by `channels pair <agent> telegram`; --telegram connected"],
+        ["whatsapp", "added later by `channels pair <agent> whatsapp`; --whatsapp connected"],
+        ["skills", "the starter skill by default; --skills none or a search phrase"],
+        ["daemon", "a service by default; --daemon none"],
+        ["dirChoice", "the sandbox by default; --dir names anywhere else"],
+        ["dir", "derived from dirChoice through dirFor; --dir names it"],
     ])
 
     test("every InitAnswers key is either asked or knowingly flag-only", () => {
@@ -647,20 +685,436 @@ describe("every answer the wizard has is reachable at the terminal", () => {
             provisionSteps({ agentDirBase: "/tmp/provision-order" }).map((s) => s.step),
         )
         const missing = STEP_ORDER.filter(
-            (step) => !served.has(step) && !REFUSED_FROM_THE_WIRE.has(step),
+            (step) =>
+                !served.has(step) &&
+                !REFUSED_FROM_THE_WIRE.has(step) &&
+                !FOLLOW_UP_OF_FLAG_ONLY.has(step),
         )
         expect(missing).toEqual([])
     })
 
-    test("whatsapp in particular, because this is the one that got away", () => {
-        const served = provisionSteps({ agentDirBase: "/tmp/provision-wa" })
-        expect(served.map((step) => step.step)).toContain("whatsapp")
-        const allow = served.find((step) => step.step === "whatsappNumber")
-        // And its follow-up is attributed to the answer that opens it, so a browser form can hide
-        // the field until somebody says yes.
-        expect(allow?.requires).toEqual({ step: "whatsapp", value: "connected" })
+    test("a follow-up of a flag-only step is still asked, or it does not belong in the list", () => {
+        // The exemption above is by name, so it rots the same way `FLAG_ONLY` would: a follow-up that
+        // leaves `STEP_ORDER` must leave this list too.
+        const asked = new Set<string>(STEP_ORDER)
+        expect([...FOLLOW_UP_OF_FLAG_ONLY.keys()].filter((step) => !asked.has(step))).toEqual([])
+    })
+
+    test("whatsapp in particular: not served, and still accepted", () => {
+        /**
+         * This is the one that got away once — a step in `InitAnswers` and in no walk. Withdrawn on
+         * purpose now (21.34), so the property worth holding is the other half: an answer the
+         * browser is no longer offered still writes the channel when a caller sends it.
+         */
+        const served = provisionSteps({ agentDirBase: "/tmp/provision-wa" }).map((s) => s.step)
+        expect(served).not.toContain("whatsapp")
+        expect(served).not.toContain("whatsappNumber")
+        const result = provisionAgent({
+            answers: { user: "Ada", name: "wa", whatsapp: "connected" },
+            defaults: defaults(),
+        })
+        expect(activeLines(readFileSync(result.manifestPath, "utf8"))).toMatch(
+            /channels:\n\s+- type: whatsapp/,
+        )
     })
 })
 
-/** What `REFUSED_STEPS` holds: a provisioned agent's directory, and installing a service unit. */
+/**
+ * What `REFUSED_STEPS` holds: a provisioned agent's directory, installing a service unit, and a saved credential. None of
+ * them is in `STEP_ORDER` since 21.34, so the exemption is moot for the walk; kept so putting one back
+ * reads as refused rather than missing.
+ */
 const REFUSED_FROM_THE_WIRE = new Set(["dir", "dirChoice", "daemon"])
+
+/**
+ * Asked only after a flag-only answer opens them (`--telegram connected` asks for the token), so a
+ * walk from the defaults never reaches them and the browser is not offered them.
+ */
+const FOLLOW_UP_OF_FLAG_ONLY: ReadonlyMap<string, string> = new Map([
+    ["webBackend", "opened by --web search"],
+    ["webKey", "opened by --web search"],
+    ["composioKey", "opened by --composio connected"],
+    ["telegramAllow", "opened by --telegram connected"],
+    ["telegramToken", "opened by --telegram connected"],
+    ["whatsappNumber", "opened by --whatsapp connected"],
+])
+
+/** A manifest with its comments removed, so a commented example block is not mistaken for a live one. */
+function activeLines(manifest: string): string {
+    return manifest
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith("#"))
+        .join("\n")
+}
+
+describe("what init no longer asks, over the wire (21.34)", () => {
+    /**
+     * Read back through `loadManifest` from the written file, not off the answers: the value a
+     * runtime will act on is the only one that matters, and a spread order is invisible anywhere else.
+     */
+    function loaded(answers: Record<string, string>) {
+        const result = provisionAgent({ answers, defaults: defaults() })
+        // Every variable the .env names, filled, so the load checks the manifest and not the key.
+        const env = Object.fromEntries(
+            readFileSync(join(result.dir, ".env"), "utf8")
+                .split("\n")
+                .filter((line) => /^[A-Z_]+=/.test(line))
+                .map((line) => [line.slice(0, line.indexOf("=")), "x"]),
+        )
+        return { result, manifest: loadManifest(result.manifestPath, { env }).manifest }
+    }
+    const POST = { user: "Ada", name: "embedded", preset: "openai", model: "gpt-4.1" }
+
+    test("an embedder that sends no system or web answer gets no shell and no web", () => {
+        // An embedder provisions somebody else's agent, so `init`'s new defaults must not reach it.
+        const { result, manifest } = loaded(POST)
+        expect(manifest.tools?.pinned).not.toContain("exec")
+        expect(manifest.tools?.pinned).not.toContain("web_fetch")
+        // The rest of `INIT_DEFAULTS` does reach it: the starter skill is written.
+        expect(result.files).toContain("skills/starter/SKILL.md")
+    })
+
+    test("the console's defaults write a shell that asks first, and no web (21.36)", () => {
+        const { manifest } = loaded({ ...CONSOLE_DEFAULTS, ...POST })
+        expect(manifest.tools?.pinned).toContain("exec")
+        expect(manifest.tools?.pinned).not.toContain("web_fetch")
+        // `approvals` is not sent by the console; `ask` comes from `INIT_DEFAULTS` in complete().
+        expect(manifest.tools?.policy?.mode).toBe("ask")
+    })
+
+    test("the console and init cannot drift", () => {
+        expect(CONSOLE_DEFAULTS).toEqual({ system: INIT_DEFAULTS.system, web: INIT_DEFAULTS.web })
+    })
+
+    test("the withdrawn answers are still accepted over the wire", () => {
+        // `GET /v1/provision` no longer offers them; `POST /v1/agents` must still honour them, or an
+        // embedder that sent them yesterday is refused today.
+        const result = provisionAgent({
+            answers: {
+                user: "Ada",
+                name: "everything",
+                telegram: "connected",
+                telegramToken: "1:abc",
+                web: "search",
+                webKey: "k",
+                composio: "connected",
+                composioKey: "c",
+            },
+            defaults: defaults(),
+        })
+        expect(activeLines(readFileSync(result.manifestPath, "utf8"))).toMatch(
+            /channels:\n\s+- type: telegram/,
+        )
+        const env = readFileSync(join(result.dir, ".env"), "utf8")
+        expect(env).toContain("TELEGRAM_BOT_TOKEN=1:abc")
+        expect(env).toMatch(/^[A-Z_]+_API_KEY=k$/m)
+        expect(env).toContain("COMPOSIO_API_KEY=c")
+    })
+})
+
+describe("what the server's own machine already knows", () => {
+    const answers = { user: "M", name: "Milo", purpose: "x", preset: "deepseek" }
+
+    test("a key left empty that the server's environment sets is named, and only then", () => {
+        // Found live: the console said "needed before this works" about an agent that was answering.
+        const envKeys = new Set(["DEEPSEEK_API_KEY"])
+        const created = (extra: Record<string, string>, env?: ReadonlySet<string>) =>
+            provisionAgent({
+                answers: { ...answers, ...extra },
+                defaults: { ...defaults(), ...(env === undefined ? {} : { envKeys: env }) },
+            }).secretsFromEnv
+        expect(created({}, envKeys)).toEqual(["apiKey"])
+        // A form sends the field it left empty rather than leaving it out.
+        expect(created({ apiKey: "" }, envKeys)).toEqual(["apiKey"])
+        expect(created({})).toBeUndefined()
+        // Typed, so it was not left empty; and a switched-off search has no key to want.
+        expect(created({ apiKey: "sk-x" }, envKeys)).toBeUndefined()
+        expect(created({ apiKey: "sk-x" }, new Set(["TAVILY_API_KEY"]))).toBeUndefined()
+        expect(created({ apiKey: "sk-x", web: "search" }, new Set(["TAVILY_API_KEY"]))).toEqual([
+            "webKey",
+        ])
+    })
+
+    test("a local server is asked what it loaded, and the file says it; a hosted one is not asked", async () => {
+        const real = globalThis.fetch
+        const urls: string[] = []
+        globalThis.fetch = (async (url: unknown) => {
+            urls.push(String(url))
+            return String(url).endsWith("/props")
+                ? Response.json({ default_generation_settings: { n_ctx: 4096 } })
+                : new Response("", { status: 404 })
+        }) as typeof globalThis.fetch
+        try {
+            const base = defaults()
+            const local = {
+                ...answers,
+                preset: "ollama",
+                baseUrl: "http://gpu:8080/v1",
+                model: "nobody-knows-this-model",
+            }
+            const window = await provisionWindow(local, base)
+            const written = provisionAgent({ answers: local, defaults: base, window })
+            const { context } = loadManifest(written.manifestPath).manifest
+            expect([context.window, context.reserveOutput]).toEqual([4096, 1024])
+            expect(written.warnings?.map((warning) => warning.code)).toEqual(["model_window_small"])
+            const unknown = provisionAgent({
+                answers: { ...local, name: "quiet" },
+                defaults: base,
+            })
+            expect(unknown).not.toHaveProperty("warnings")
+
+            urls.length = 0
+            expect(await provisionWindow({ ...answers, model: "m" }, base)).toBeUndefined()
+            // Nothing named yet: refusing or defaulting that is `provisionAgent`'s job.
+            expect(await provisionWindow({ name: "x" }, base)).toBeUndefined()
+            expect(urls).toEqual([])
+        } finally {
+            globalThis.fetch = real
+        }
+    })
+})
+
+/** The end of the pipe: what `serve` hands the route. Every layer above can be right with one of them unconnected. */
+test("a served create knows the server's keys, region and local window", async () => {
+    const entry = resolve(import.meta.dirname, "..", "dist", "index.js")
+    if (!existsSync(entry)) {
+        console.warn(`skipped: ${entry} is missing; run \`bun run build\` first`)
+        return
+    }
+    const home = sandbox()
+    const local = { user: "M", name: "Host", purpose: "x", preset: "ollama", model: "weird" }
+    const host = provisionAgent({
+        answers: local,
+        defaults: { agentDirBase: join(home, "agents") },
+    })
+    const models = Bun.serve({
+        port: 0,
+        fetch: (request) =>
+            new URL(request.url).pathname === "/props"
+                ? Response.json({ default_generation_settings: { n_ctx: 4096 } })
+                : new Response("", { status: 404 }),
+    })
+    // An Ollama with room for one model: it lists only the last one asked.
+    let loaded: string | undefined
+    const ollama = Bun.serve({
+        port: 0,
+        fetch: async (request) => {
+            const { pathname } = new URL(request.url)
+            if (pathname === "/api/ps")
+                return Response.json({
+                    models: loaded === undefined ? [] : [{ name: loaded, context_length: 4096 }],
+                })
+            if (pathname !== "/v1/chat/completions") return new Response("", { status: 404 })
+            loaded = ((await request.json()) as { model: string }).model
+            const chunk = {
+                choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }],
+            }
+            return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+                headers: { "content-type": "text/event-stream" },
+            })
+        },
+    })
+    const child = spawn(process.execPath, [entry, "serve", host.manifestPath, "--port", "0"], {
+        cwd: home,
+        env: {
+            ...process.env,
+            HOME: home,
+            [`${BRAND.envPrefix}HOME`]: home,
+            [`${BRAND.envPrefix}NO_BOOTSTRAP`]: "1",
+            DEEPSEEK_API_KEY: "never-shown",
+            AWS_REGION: "us-west-2",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+    })
+    try {
+        let out = ""
+        const claim = await new Promise<{ url: string; token: string }>((done, fail) => {
+            const timer = setTimeout(() => fail(new Error(`never served:\n${out}`)), 20_000)
+            const read = (chunk: Buffer) => {
+                out += chunk.toString()
+                const found = /(http:\/\/127\.0\.0\.1:\d+)\/\?claim=(\S+)/.exec(out)
+                if (found?.[1] === undefined || found[2] === undefined) return
+                clearTimeout(timer)
+                done({ url: found[1], token: found[2] })
+            }
+            child.stdout.on("data", read)
+            child.stderr.on("data", read)
+        })
+        const post = async (path: string, body: unknown, token: string) => {
+            const response = await fetch(`${claim.url}${path}`, {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify(body),
+            })
+            return (await response.json()) as Record<string, unknown>
+        }
+        const { secret } = await post("/v1/keys", { label: "test" }, claim.token)
+        const key = String(secret)
+
+        const deep = { user: "M", name: "Deep", purpose: "x", preset: "deepseek" }
+        const created = await post("/v1/agents", { answers: deep }, key)
+        expect(created.secretsFromEnv).toEqual(["apiKey"])
+        expect(created.adopted).toEqual(["deep"])
+        expect(JSON.stringify(created)).not.toContain("never-shown")
+
+        const here = { ...local, name: "Local", baseUrl: `http://127.0.0.1:${models.port}/v1` }
+        const written = await post("/v1/agents", { answers: here }, key)
+        expect(readFileSync(join(String(written.dir), "agent.yaml"), "utf8")).toMatch(
+            /^ {2}window: 4096$/m,
+        )
+        expect(written.warnings).toMatchObject([{ code: "model_window_small" }])
+        expect(created).not.toHaveProperty("warnings")
+
+        // What the console does: check the main model, check the fallback (which unloads it), create. A custom
+        // endpoint is never asked by the create, so there the check's answer is the only one.
+        const base = `http://127.0.0.1:${ollama.port}/v1`
+        for (const preset of ["ollama", "custom"]) {
+            const answers = {
+                ...local,
+                ...{ name: `Two ${preset}`, preset, baseUrl: base, model: `${preset}-main:1b` },
+                ...{ fallback: "ollama", fallbackBaseUrl: base, fallbackModel: "spare:1b" },
+                ...(preset === "custom" ? { apiKey: "sk-x" } : {}),
+            }
+            for (const slot of ["main", "fallback"])
+                expect(await post("/v1/provision/verify", { answers, slot }, key)).toMatchObject({
+                    ok: true,
+                })
+            expect(loaded).toBe("spare:1b")
+            const two = await post("/v1/agents", { answers }, key)
+            expect(two.warnings).toMatchObject([
+                { message: expect.stringContaining(`Ollama loaded ${preset}-main:1b`) },
+            ])
+            expect(readFileSync(join(String(two.dir), "agent.yaml"), "utf8")).toMatch(
+                /^ {2}window: 4096$/m,
+            )
+        }
+
+        const walk = async (preset: string) =>
+            (await post("/v1/provision/steps", { answers: { preset } }, key)).steps as {
+                step: string
+                prompt: string
+                fallback: string
+            }[]
+        const region = (await walk("amazon-bedrock")).find((step) => step.step === "region")
+        expect(region?.fallback).toBe("us-west-2")
+        // A `read` caller gets this walk, so it names no variable this host has set.
+        expect(JSON.stringify(await walk("deepseek"))).not.toContain("is set here")
+    } finally {
+        child.kill()
+        await models.stop(true)
+        await ollama.stop(true)
+    }
+}, 40_000)
+
+describe("a form's answers re-walk the questions (42b)", () => {
+    /**
+     * `GET /v1/provision` is walked from the defaults, so a form that picked DeepSeek was still offered
+     * OpenAI's endpoint, key prompt and gpt-5-6-sol — and sent them, because the form pre-fills every
+     * answer. The re-walk serves the defaults that follow the answers given.
+     */
+    async function withCatalogue(): Promise<Parameters<typeof provisionSteps>[0]> {
+        const { catalogue } = await loadCatalogue({
+            refresh: false,
+            cachePath: join(sandbox(), "c.json"),
+        })
+        return { agentDirBase: sandbox(), catalogue, keysTo: "agent" }
+    }
+    const fallbackOf = (steps: ReturnType<typeof provisionSteps>, step: string) =>
+        steps.find((entry) => entry.step === step)
+
+    test("what follows the provider is that provider's", async () => {
+        const steps = provisionSteps(await withCatalogue(), { preset: "deepseek" })
+        expect(fallbackOf(steps, "baseUrl")?.fallback).toBe("https://api.deepseek.com")
+        expect(fallbackOf(steps, "model")?.fallback).toBe("deepseek-flash")
+        expect(fallbackOf(steps, "apiKey")?.prompt).toBe("DeepSeek API key")
+        // The answer stays on the step it answers; the step's fallback is still the default.
+        expect(fallbackOf(steps, "preset")?.fallback).toBe("openai")
+    })
+
+    test("a choice the question asks for and does not offer takes the default", async () => {
+        // OpenAI's walk asks how to reach it and offers no AWS profile; taken as given, `auth: profile`
+        // put the profile step on OpenAI's path, unconditionally visible.
+        const steps = provisionSteps(await withCatalogue(), { preset: "openai", auth: "profile" })
+        expect(fallbackOf(steps, "profile")?.requires).toEqual({
+            step: "preset",
+            value: "amazon-bedrock",
+        })
+    })
+
+    test("a choice the question does not offer is passed over", async () => {
+        // `profile` is a Bedrock way in; left over after switching to DeepSeek it must not open the profile step.
+        const steps = provisionSteps(await withCatalogue(), {
+            preset: "deepseek",
+            auth: "profile",
+        })
+        // DeepSeek has one way in, so its walk asks no auth question and reaches no profile step:
+        // both are served only behind the provider that opens them, and a form for DeepSeek hides them.
+        expect(fallbackOf(steps, "auth")?.requires?.step).toBe("preset")
+        expect(fallbackOf(steps, "profile")?.requires).toEqual({
+            step: "preset",
+            value: "amazon-bedrock",
+        })
+    })
+
+    test("an answer the API refuses is refused here too", async () => {
+        const defaults = await withCatalogue()
+        expect(() => provisionSteps(defaults, { dir: "/tmp/x" })).toThrow(
+            expect.objectContaining({ code: "provision_directory_refused" }),
+        )
+    })
+
+    test("the key prompt does not promise the machine store over the API", async () => {
+        const { keysTo: _, ...machine } = await withCatalogue()
+        expect(fallbackOf(provisionSteps(machine, { preset: "deepseek" }), "apiKey")?.prompt).toBe(
+            "DeepSeek API key — saved on this machine for every agent",
+        )
+    })
+
+    test("the fallback's role is its own provider, endpoint and key", async () => {
+        const defaults = await withCatalogue()
+        const answers = {
+            preset: "deepseek",
+            apiKey: "sk-main",
+            model: "deepseek-v4-flash",
+            fallback: "anthropic",
+            fallbackApiKey: "sk-fallback",
+            fallbackModel: "claude-haiku-4-5",
+        }
+        const fallback = provisionRole(answers, defaults, "fallback")
+        expect(fallback.provider).toBe("anthropic")
+        expect(fallback.api).toBe("anthropic-messages")
+        expect(fallback.apiKey).toBe("sk-fallback")
+        expect(fallback.id).toBe("claude-haiku-4-5")
+        expect(provisionRole(answers, defaults, "main").apiKey).toBe("sk-main")
+        expect(() =>
+            provisionRole({ preset: "deepseek", fallback: "none" }, defaults, "fallback"),
+        ).toThrow(expect.objectContaining({ code: "provision_role_unknown" }))
+    })
+
+    test("a key sent over the API lands in the agent's .env under the provider's name", async () => {
+        const defaults = await withCatalogue()
+        const result = provisionAgent({
+            answers: {
+                user: "M",
+                name: "Deep",
+                purpose: "x",
+                preset: "deepseek",
+                apiKey: "sk-deep",
+                model: "deepseek-v4-flash",
+                fallback: "anthropic",
+                fallbackApiKey: "sk-anth",
+                fallbackModel: "claude-haiku-4-5",
+            },
+            defaults,
+        })
+        const env = readFileSync(join(result.dir, ".env"), "utf8")
+        expect(env).toContain("DEEPSEEK_API_KEY=sk-deep")
+        expect(env).toContain("ANTHROPIC_API_KEY=sk-anth")
+        const manifest = readFileSync(result.manifestPath, "utf8")
+        expect(manifest).toContain("baseUrl: https://api.deepseek.com")
+        expect(manifest).not.toContain("credential:")
+    })
+})

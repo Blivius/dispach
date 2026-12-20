@@ -78,20 +78,22 @@ export function flagsOf(key: KeyState): string {
  * Whether the keystroke is evidence that the kitty protocol negotiated.
  *
  * Ink does not expose whether its handshake succeeded, and asking the terminal a second time from here
- * would be a different question than the one Ink asked. So this reports *evidence* rather than a claim:
- * `super` cannot be expressed without the protocol, and an `eventType` only arrives under
- * `reportEventTypes`. Either one proves it is on. Neither one appearing proves nothing either way, which
- * the verdict below says in as many words rather than defaulting to "off".
+ * would be a different question than the one Ink asked. So this reports *evidence* rather than a claim: a
+ * `CSI <code>;<mods>u` in the bytes is the protocol's own encoding (no legacy terminal writes one: `⌥r` is
+ * `CSI 114;3u` under it and `ESC r` or `®` without), and `super` cannot be expressed without it. Releases
+ * are no longer evidence, because they are no longer asked for (decision 21.32). Neither appearing proves
+ * nothing either way, which the verdict below says in as many words rather than defaulting to "off".
  */
-export function provesProtocol(key: KeyState): boolean {
-    return key.super || key.eventType !== undefined
+export function provesProtocol(stroke: Pick<Keystroke, "bytes" | "key">): boolean {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape byte is the thing being matched
+    return stroke.key.super || /\u001B\[\d+(?:;\d+)?(?::\d+)?u/.test(stroke.bytes)
 }
 
 /** What can honestly be said about the protocol, given what has been pressed so far. */
 export function protocolVerdict(seen: readonly Keystroke[], asked: boolean): string {
     if (!asked) return "not requested — the override is set, so cmd chords cannot arrive"
-    if (seen.some((stroke) => provesProtocol(stroke.key))) {
-        return "active — a keystroke carried a modifier only the protocol can express"
+    if (seen.some((stroke) => provesProtocol(stroke))) {
+        return "active — a keystroke arrived in a form only the protocol produces"
     }
     return "requested; nothing pressed yet has proved it — try cmd+left, or option+r"
 }

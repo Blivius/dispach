@@ -2,7 +2,7 @@
  * `openai-responses`: OpenAI's Responses API over hand-rolled `fetch` (decision 18.3).
  *
  * It exists for Sign in with ChatGPT: a person's ChatGPT plan pays for Responses calls, and only those
- * (`options.auth: chatgpt`). With an API key (`options.auth` absent, `apiKeyEnv`, default
+ * (`options.auth: openai`, formerly `chatgpt`). With an API key (`options.auth` absent, `apiKeyEnv`, default
  * `OPENAI_API_KEY`) it is an ordinary OpenAI transport, so a role can fall back from the plan to a key
  * on the same protocol.
  *
@@ -49,12 +49,21 @@ const DEFAULT_KEY_ENV = "OPENAI_API_KEY"
 
 export const OpenAIResponsesOptionsSchema = z
     .object({
-        /** `chatgpt`: the signed-in person's ChatGPT plan pays. Absent: the key in `apiKeyEnv`. */
-        auth: z.enum(["chatgpt", "api-key"]).optional(),
-        /** Which signed-in account, by email; absent is the active one (`auth chatgpt status`). */
+        /**
+         * `openai`: the signed-in person's ChatGPT plan pays (`chatgpt` is the older name and still
+         * works, decision 21.7). Absent: the key in `apiKeyEnv`.
+         */
+        auth: z.enum(["openai", "chatgpt", "api-key"]).optional(),
+        /** Which signed-in account, by email; absent is the active one (`auth openai status`). */
         account: z.string().min(1).optional(),
     })
     .strict()
+
+/** Whether a role's `options` spend the signed-in plan: `auth: openai`, or its older name `chatgpt`. */
+export function usesPlan(options: unknown): boolean {
+    const auth = (options as { auth?: unknown } | undefined)?.auth
+    return auth === "openai" || auth === "chatgpt"
+}
 
 type Item = Record<string, unknown>
 
@@ -298,15 +307,15 @@ const PLAN_CODES: Record<string, { retry: boolean; hint: string }> = {
     },
     subscription_sharing_invalid_user: {
         retry: false,
-        hint: `OpenAI did not accept the sign-in. Run \`${BRAND.slug} auth chatgpt login\` again.`,
+        hint: `OpenAI did not accept the sign-in. Run \`${BRAND.slug} auth openai login\` again.`,
     },
     chatpass_v2_scope_not_authorized: {
         retry: false,
-        hint: `The sign-in lacks plan permission. Run \`${BRAND.slug} auth chatgpt login\` and allow plan usage.`,
+        hint: `The sign-in lacks plan permission. Run \`${BRAND.slug} auth openai login\` and allow plan usage.`,
     },
     chatpass_v2_invalid_authorization_context: {
         retry: false,
-        hint: `The sign-in is not valid for plan usage. Run \`${BRAND.slug} auth chatgpt login\` again.`,
+        hint: `The sign-in is not valid for plan usage. Run \`${BRAND.slug} auth openai login\` again.`,
     },
     subscription_sharing_usage_unavailable: {
         retry: true,
@@ -333,13 +342,13 @@ function errorCode(body: string): { code?: string; param?: string } {
 function hintFor(status: number, field: string, plan: boolean, keyEnv: string): string {
     if (status === 401)
         return plan
-            ? `The ChatGPT sign-in was refused. Run \`${BRAND.slug} auth chatgpt login\` again.`
+            ? `The ChatGPT sign-in was refused. Run \`${BRAND.slug} auth openai login\` again.`
             : `Check the key in ${keyEnv} (${field}.apiKeyEnv).`
     if (status === 403)
         return "Not permitted for this account or model. Not retried: an embedder may use a 403 as its budget stop."
     if (status === 404)
         return plan
-            ? `The model is not on this ChatGPT plan. \`${BRAND.slug} auth chatgpt status\` does not list models; OpenAI's /v1/models does, for the signed-in account.`
+            ? `The model is not on this ChatGPT plan. \`${BRAND.slug} auth openai status\` does not list models; OpenAI's /v1/models does, for the signed-in account.`
             : `The model id is not served here. Check ${field}.id.`
     if (status === 400) return "OpenAI refused the request as sent. The body above names the field."
     return "Retried already where the failure allowed it. A fallback role can take over."
@@ -366,7 +375,7 @@ function planBaseUrl(): string {
 export const OPENAI_RESPONSES_TRANSPORT: ModelTransport = {
     optionsSchema: OpenAIResponsesOptionsSchema,
     warnings: (config, field) => {
-        const plan = (config.options as { auth?: unknown } | undefined)?.auth === "chatgpt"
+        const plan = usesPlan(config.options)
         const ignored = plan
             ? (["temperature", "topP"] as const).filter((key) => config[key] !== undefined)
             : []
@@ -380,7 +389,7 @@ export const OPENAI_RESPONSES_TRANSPORT: ModelTransport = {
     create(context): ModelProvider {
         const { config, field } = context
         const options = (context.options ?? {}) as z.infer<typeof OpenAIResponsesOptionsSchema>
-        const plan = options.auth === "chatgpt"
+        const plan = usesPlan(options)
         const url = `${trimTrailingSlashes(plan ? planBaseUrl() : (config.baseUrl ?? DEFAULT_BASE_URL))}/responses`
         const policy = context.retry ?? DEFAULT_RETRY
         const doFetch = context.fetch ?? globalThis.fetch
@@ -402,7 +411,7 @@ export const OPENAI_RESPONSES_TRANSPORT: ModelTransport = {
             if (context.planCredentials === undefined)
                 throw planUnavailable(
                     "The ChatGPT plan is not available to this host.",
-                    `It is offered only to a local host: \`${BRAND.slug} run\`, or \`serve\` bound to 127.0.0.1. Sign in with \`${BRAND.slug} auth chatgpt login\`, or give the role an API-key fallback.`,
+                    `It is offered only to a local host: \`${BRAND.slug} run\`, or \`serve\` bound to 127.0.0.1. Sign in with \`${BRAND.slug} auth openai login\`, or give the role an API-key fallback.`,
                     403,
                 )
             return (await context.planCredentials.token(options.account)).accessToken

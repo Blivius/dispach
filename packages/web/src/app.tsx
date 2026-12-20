@@ -11,10 +11,10 @@
  *
  * ## Reattach is not a feature here, it is the default
  *
- * `POST /messages` returns and the turn runs detached; a refresh mid-turn must not lose it. So the
- * live turn id goes into `sessionStorage` and the page re-attaches on mount. That is the same
- * property `GET /approvals` exists for one layer down — a client that only *listens* loses a
- * pending question to a page reload.
+ * `POST /messages` returns and the turn runs detached; a refresh mid-turn must not lose it. So opening a
+ * conversation, by any route, asks the server whether a turn is running in it and follows that one
+ * (`lib/open.ts`). That is the same property `GET /approvals` exists for one layer down — a client that
+ * only *listens* loses a pending question to a page reload.
  */
 
 import type {
@@ -22,17 +22,20 @@ import type {
     AgentConfig,
     ChatGPTPlanLike,
     DispachClient,
+    ModelCheckLike,
+    ModelListingLike,
     PendingApproval,
     ProvisionedAgentLike,
     ProvisionOfferLike,
     ScheduleRecord,
     SessionSummary,
     ToolSummary,
+    TurnHandle,
 } from "@dispach/client"
 import { DispachError } from "@dispach/client"
 import { DEFAULT_BRAND, EVENT_TYPES, isChildSession } from "@dispach/core/wire"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { type Attachment, Composer, Rows } from "./chat.tsx"
+import { type Attachment, Composer, Rows, Waiting } from "./chat.tsx"
 import { Keys } from "./keys.tsx"
 import {
     type Credential,
@@ -45,8 +48,33 @@ import {
 import { hrefFor, type PanelName, placeFrom } from "./lib/deep-link.ts"
 import { afterUserScroll } from "./lib/follow.ts"
 import { type LiveStream, liveStream } from "./lib/live.ts"
+import { missingQuestion, nextWaiting, readConversation, stillWaiting } from "./lib/open.ts"
 import { paletteEntries } from "./lib/palette.ts"
-import { initialAnswers, missingAnswers, payloadFor } from "./lib/provision-form.ts"
+import {
+    CONSOLE_DEFAULTS,
+    carryAnswers,
+    checkInTurn,
+    initialAnswers,
+    missingAnswers,
+    payloadFor,
+    roleKey,
+    walkAnswers,
+} from "./lib/provision-form.ts"
+import {
+    conversationFor,
+    messageId,
+    nextSent,
+    type Place,
+    parseSent,
+    putBack,
+    SENT,
+    type Sent,
+    type StoredSent,
+    samePlace,
+    sentAgain,
+    stillSent,
+    type Unsent,
+} from "./lib/send.ts"
 import {
     conversationLabel,
     isPersonalConversation,
@@ -55,15 +83,24 @@ import {
     rememberedSession,
     rememberSession,
     sharesConversations,
+    writableKey,
 } from "./lib/session.ts"
-import { EMPTY, emptyFor, reduce, type Transcript, withUser } from "./lib/transcript.ts"
+import {
+    asOwn,
+    EMPTY,
+    emptyFor,
+    reduce,
+    settle,
+    type Transcript,
+    withUser,
+} from "./lib/transcript.ts"
 import {
     type ModelChange,
     ModelsPanel,
     type ResolvedCapabilities,
     type SecretRow,
 } from "./models.tsx"
-import { Onboarding } from "./onboarding.tsx"
+import { type ModelSlot, type ModelState, Onboarding } from "./onboarding.tsx"
 import {
     AddChannel,
     BackupPanel,
@@ -119,8 +156,22 @@ import { type Replay, type ReplayStep, type TurnRow, TurnsPanel } from "./turns.
 import { RANGES, type RangeKey, UsagePanel, type UsageReport } from "./usage.tsx"
 import { Wordmark } from "./wordmark.tsx"
 
-/** Where a live turn id is parked so a refresh can reattach. Per tab, not per browser. */
-const LIVE_TURN = `${DEFAULT_BRAND.slug}.turn`
+/** Messages this tab sent whose turns it has not seen end (`lib/send.ts`). */
+function storedSent(): readonly StoredSent[] {
+    try {
+        return parseSent(sessionStorage.getItem(SENT))
+    } catch {
+        return []
+    }
+}
+
+function storeSent(list: readonly StoredSent[]): void {
+    try {
+        sessionStorage.setItem(SENT, JSON.stringify(list))
+    } catch {
+        // Storage refused (a private window): the open page still knows.
+    }
+}
 
 export function App(props: { readonly baseUrl: string }): React.ReactElement {
     const [credential, setCredential] = useState<Credential | undefined>()
@@ -410,6 +461,29 @@ function Workspace(props: {
      * was, and a guard written against a component whose effects never mount could not fail.
      */
     const liveRef = useRef<LiveStream>(liveStream())
+    /** Which opening of a conversation the page is on: a message sent from an older one is not its. */
+    const viewRef = useRef(0)
+    /** Which read of it is the newest. Anything an older one brings is discarded. */
+    const readRef = useRef(0)
+    /** A conversation is being read: its rows, and any card in them, are not on the page yet. */
+    const readingRef = useRef(false)
+    /** Sent from this page and not seen to end: the turn on the page, and those waiting behind it. */
+    const [sent, setSent] = useState<readonly Sent[]>([])
+    const sentRef = useRef(sent)
+    const changeSent = useCallback((next: readonly Sent[]) => {
+        sentRef.current = next
+        setSent(next)
+    }, [])
+    const busy = state.running || sent.length > 0
+    /** Messages that did not go, with the conversation each was written in. */
+    const unsentRef = useRef<readonly Unsent<Attachment>[]>([])
+    /** The conversation on the page now, for an answer that arrives after it changed. */
+    const placeRef = useRef<Place>({ agentId, sessionKey })
+    placeRef.current = { agentId, sessionKey }
+    /** Questions already gone looking for, so a turn this page cannot stream is not looked up every poll. */
+    const triedRef = useRef(new Set<string>())
+    const dialectRef = useRef("nlt")
+    dialectRef.current = agents.find((entry) => entry.id === agentId)?.dialect ?? "nlt"
 
     /**
      * Which agent, and its name for the title.
@@ -499,6 +573,9 @@ function Workspace(props: {
         () => (agentId === undefined ? undefined : clientRef.current.agent(agentId)),
         [agentId],
     )
+    /** The agent on the page now, for an answer that arrives after it changed. */
+    const agentRef = useRef(agent)
+    agentRef.current = agent
 
     /**
      * The roles a message may run on, from `GET /config`'s rows — `model.main` plus every declared
@@ -565,7 +642,9 @@ function Workspace(props: {
         if (agent === undefined) return
         try {
             // Not a delegation's own session: those are a child of a turn, not a conversation.
-            setSessions((await agent.sessions()).filter((row) => !isChildSession(row.sessionKey)))
+            const rows = (await agent.sessions()).filter((row) => !isChildSession(row.sessionKey))
+            if (agentRef.current !== agent) return
+            setSessions(rows)
             // **Cleared on success, or one transient failure is permanent.** The old code set the
             // error and never unset it, and because the string was identical every time React
             // bailed out of the re-render — so the banner sat there with nothing retrying behind
@@ -601,87 +680,180 @@ function Workspace(props: {
      * cancel* and was never the same thing as hanging up.
      */
     const follow = useCallback(
-        async (turnId: string, forAgent: AgentClient) => {
+        async (first: string | undefined, forAgent: AgentClient) => {
             const live = liveRef.current
-            const signal = live.begin(turnId)
-            // Already following this turn. Opening a second stream is what produced six copies of
-            // one reply interleaved into a single accumulator.
-            if (signal === undefined) return
-            const handle = forAgent.turn(turnId)
-            stopRef.current = () => handle.stop()
-            try {
-                sessionStorage.setItem(LIVE_TURN, turnId)
-                // `children`: a routed call's subagent streams into its block under the tool row.
-                for await (const item of handle.stream({ chunks: true, children: true, signal })) {
-                    setState((previous) => reduce(previous, item))
+            /** Draw the message whose turn is next, when nothing is on the page in its way. */
+            const promote = () => {
+                if (readingRef.current || live.following() !== undefined) return undefined
+                const next = nextSent(sentRef.current)
+                if (next === undefined) return undefined
+                changeSent(
+                    sentRef.current.map((entry) =>
+                        entry.id === next.id ? { ...entry, drawn: true } : entry,
+                    ),
+                )
+                setState((previous) => withUser(previous, next.text))
+                return next.turnId
+            }
+            // One turn after another, as the server runs them: a message sent while another client's turn
+            // was waiting is behind it, and its reply is followed once that one has ended.
+            let turnId = first ?? promote()
+            while (turnId !== undefined) {
+                const current: string = turnId
+                const signal = live.begin(current)
+                // Already following this turn. Opening a second stream is what produced six copies of
+                // one reply interleaved into a single accumulator.
+                if (signal === undefined) return
+                const handle = forAgent.turn(current)
+                stopRef.current = () => handle.stop()
+                try {
+                    // `children`: a routed call's subagent streams into its block under the tool row.
+                    for await (const item of handle.stream({
+                        chunks: true,
+                        children: true,
+                        signal,
+                    })) {
+                        // One more item can arrive after the abort, and the page may be another one by then.
+                        if (signal.aborted) break
+                        setState((previous) => reduce(previous, asOwn(item, current)))
+                    }
+                } catch (caught) {
+                    // An abort is this page closing the stream on purpose: a session switch, an agent
+                    // switch, an unmount. Reporting it would put a transport error on screen for an
+                    // action the reader just took.
+                    if (!signal.aborted) {
+                        setError(describe(caught))
+                        setState((previous) => ({ ...previous, running: false }))
+                    }
                 }
-            } catch (caught) {
-                // An abort is this page closing the stream on purpose — a session switch, an agent
-                // switch, an unmount. Reporting it would put a transport error on screen for an
-                // action the reader just took.
-                if (!signal.aborted) {
-                    setError(describe(caught))
-                    setState((previous) => ({ ...previous, running: false }))
-                }
-            } finally {
-                live.finish(turnId)
-                sessionStorage.removeItem(LIVE_TURN)
+                // Closed or replaced before its end. A message it was showing stays recorded, and whatever
+                // is on the page now finds it again.
+                if (!live.finish(signal)) return
                 stopRef.current = undefined
-                if (!signal.aborted) void refreshSessions()
+                changeSent(sentRef.current.filter((entry) => entry.turnId !== current))
+                storeSent(storedSent().filter((entry) => entry.turnId !== current))
+                void refreshSessions()
+                turnId = promote()
             }
         },
-        [refreshSessions],
+        [refreshSessions, changeSent],
     )
 
     /**
-     * Reattach on mount, before anything else can start a turn.
+     * Put a conversation on the page: its history, and the turn in flight in it, live.
      *
-     * The turn is detached from the connection by design, so a refresh mid-turn leaves one running
-     * with nobody watching. Without this the page would come back looking idle while the agent was
-     * still working — which is the "looks live and is not" shape the TUI's `pinned` flag exists to
-     * prevent, one layer out.
+     * The turn is detached from the connection by design, so any way of arriving here (a reload, the
+     * sidebar, "waiting on you") can find one running with nobody watching. Without this the page looked
+     * idle while the agent was working, and a question waiting in it was nowhere to be answered.
+     *
+     * A message sent from here can be waiting behind that turn. It stays below it, and follows in order.
+     *
+     * `true` when it was shown; `false` when the page moved on meanwhile.
      */
+    const show = useCallback(
+        async (key: string, target: AgentClient, turnId?: string): Promise<boolean> => {
+            readRef.current += 1
+            const read = readRef.current
+            const stale = () => read !== readRef.current
+            readingRef.current = true
+            try {
+                const opened = await readConversation(target, key, { turnId, stale })
+                if (opened === undefined) return false
+                const following = liveRef.current.following()
+                // The turn the page has from here on: the one running, or the one it had, when that is
+                // only waiting to run.
+                const onPage = opened.turn?.turnId ?? following
+                changeSent(
+                    stillSent(
+                        sentRef.current,
+                        storedSent().filter((entry) =>
+                            samePlace(entry, { agentId: target.id, sessionKey: key }),
+                        ),
+                        onPage === undefined ? opened.shown : new Set([...opened.shown, onPage]),
+                    ),
+                )
+                // It is there already, and redrawing would lose what it has streamed.
+                if (following !== undefined && onPage === following) return true
+                const blank = { ...emptyFor(dialectRef.current), rows: opened.rows }
+                setState(opened.turn === undefined ? blank : withUser(blank, opened.turn.input))
+                if (opened.turn !== undefined) void follow(opened.turn.turnId, target)
+                return true
+            } catch (caught) {
+                if (stale()) return false
+                throw caught
+            } finally {
+                if (!stale()) {
+                    readingRef.current = false
+                    void follow(undefined, target)
+                }
+            }
+        },
+        [follow, changeSent],
+    )
+
+    /** Leave what is on the page: close its stream, and let nothing still being read for it land. */
+    const leave = useCallback(() => {
+        viewRef.current += 1
+        readRef.current += 1
+        readingRef.current = false
+        liveRef.current.abort()
+        stopRef.current = undefined
+        changeSent([])
+    }, [changeSent])
+
+    /**
+     * Put a message that failed after its conversation was left back in the box, now that it is open. One
+     * that was in the box of the conversation being left goes the way any draft does.
+     */
+    const restoreUnsent = useCallback((place: Place) => {
+        unsentRef.current = unsentRef.current.filter(
+            (entry) => !entry.inBox || samePlace(entry.place, place),
+        )
+        const here = unsentRef.current.filter(
+            (entry) => !entry.inBox && samePlace(entry.place, place),
+        )
+        if (here.length === 0) return
+        unsentRef.current = unsentRef.current.map((entry) =>
+            here.includes(entry) ? { ...entry, inBox: true } : entry,
+        )
+        setDraft((since) => here.reduceRight((box, entry) => putBack(entry.typed, box), since))
+        setImages((since) => [...here.flatMap((entry) => entry.images), ...since])
+    }, [])
+
     useEffect(() => {
         if (agent === undefined) return
         let stored: string | null = null
         try {
             stored = sessionStorage.getItem(OPEN_SESSION)
         } catch {}
-        // A reload reopens the conversation this tab had open (QA C1), and its history lands before
-        // the reattached stream does — the other order would replace rows the stream had written.
+        // A reload reopens the conversation this tab had open (QA C1).
         const remembered = agentId === undefined ? undefined : rememberedSession(stored, agentId)
-        const parked = sessionStorage.getItem(LIVE_TURN)
-        let cancelled = false
+        const view = viewRef.current
         void (async () => {
             // A tab with nothing remembered opens the person's own conversation when the agent keeps
             // one across surfaces, so what was said on Telegram this morning is on the screen.
             const key = remembered ?? (await currentConversation(agent))
-            if (key !== undefined && !cancelled) {
-                // Written here rather than through `remember`, a fresh closure every render that
-                // would re-run this effect — and re-follow a parked turn — on each one.
-                try {
-                    if (agentId !== undefined)
-                        sessionStorage.setItem(OPEN_SESSION, rememberSession(agentId, key))
-                } catch {}
-                setSessionKey(key)
-                try {
-                    const messages = await history(agent, key)
-                    if (!cancelled) setState({ ...EMPTY, rows: messages })
-                } catch {
-                    // A conversation that no longer exists opens empty, as a new one would.
-                }
+            // The page moved on while that was being asked, or a first message is already on its way.
+            if (view !== viewRef.current || sentRef.current.length > 0) return
+            restoreUnsent({ agentId, sessionKey: key })
+            if (key === undefined) return
+            // Written here rather than through `remember`, a fresh closure every render that would
+            // re-run this effect on each one.
+            try {
+                if (agentId !== undefined)
+                    sessionStorage.setItem(OPEN_SESSION, rememberSession(agentId, key))
+            } catch {}
+            setSessionKey(key)
+            try {
+                await show(key, agent)
+            } catch {
+                // A conversation that no longer exists opens empty, as a new one would.
             }
-            if (parked === null || cancelled) return
-            setState((previous) => ({ ...previous, running: true }))
-            void follow(parked, agent)
         })()
         // The cleanup this never had. Without it, a change of agent left the previous agent's
         // stream writing into a transcript the page had already replaced.
-        return () => {
-            cancelled = true
-            liveRef.current.abort()
-        }
-    }, [agent, agentId, follow])
+        return leave
+    }, [agent, agentId, show, leave, restoreUnsent])
 
     useEffect(() => {
         if (agent === undefined) return
@@ -710,48 +882,127 @@ function Workspace(props: {
         }
     }, [agent, agentGone])
 
+    const waiting = useMemo(
+        () => stillWaiting(pending, agentId, state.rows),
+        [pending, agentId, state.rows],
+    )
+
+    /**
+     * A question in the conversation on the page, from a turn somebody else started: show that turn. Also
+     * when a message of this page's own is being followed: that one is waiting behind the question.
+     */
+    useEffect(() => {
+        if (agent === undefined || readingRef.current) return
+        const question = missingQuestion(waiting, sessionKey, state.rows, {
+            tried: triedRef.current,
+            following: liveRef.current.following(),
+        })
+        if (question === undefined) return
+        const { approvalId } = question
+        triedRef.current.add(approvalId)
+        show(question.sessionKey, agent, question.turnId).then(
+            (shown) => {
+                if (!shown) triedRef.current.delete(approvalId)
+            },
+            // Not worth a banner: the next poll asks again.
+            () => triedRef.current.delete(approvalId),
+        )
+    }, [agent, waiting, sessionKey, state.rows, show])
+
     const send = async () => {
-        const sent = images
-        const text = draft.trim() === "" && sent.length > 0 ? "(image)" : draft.trim()
+        const typed = draft
+        const attached = images
+        const text = typed.trim() === "" && attached.length > 0 ? "(image)" : typed.trim()
         if (text === "" || agent === undefined) return
+        const bubble =
+            attached.length === 0
+                ? text
+                : `${text}\n[${attached.length} image${attached.length === 1 ? "" : "s"}]`
+        const open = writableKey(sessionKey)
+        const place: Place = { agentId: agent.id, sessionKey: open }
+        const again = sentAgain(unsentRef.current, { place, typed, images: attached })
+        // What was in the box is on its way, or was edited into a different message.
+        unsentRef.current = unsentRef.current.filter(
+            (entry) => !(entry.inBox && samePlace(entry.place, place)),
+        )
+        const random = (count: number) => crypto.getRandomValues(new Uint8Array(count))
+        const id = again?.id ?? messageId(random)
+        if (open !== sessionKey) {
+            leave()
+            setSessionKey(open)
+            setState(emptyFor(dialectRef.current))
+        }
         setDraft("")
         setImages([])
         setError(undefined)
-        setState((previous) =>
-            withUser(
-                previous,
-                sent.length === 0
-                    ? text
-                    : `${text}\n[${sent.length} image${sent.length === 1 ? "" : "s"}]`,
-            ),
-        )
+        changeSent([...sentRef.current, { id, text: bubble }])
+        const view = viewRef.current
+        let key = again?.sessionKey
+        let handle: TurnHandle
         try {
             // A new conversation gets its own key rather than the server's `api:default` (QA C1) — and
             // where the agent keeps one per person, "new" is a rotation, made now that it is used.
-            const rotated =
-                sessionKey === undefined && fresh && sharesConversations(scopeOf(agentId))
-                    ? await agent.rotateSession()
-                    : undefined
+            key ??= await conversationFor({
+                open,
+                fresh,
+                scope: scopeOf(agentId),
+                rotate: () => agent.rotateSession(),
+                mint: () => newConversationKey(random),
+            })
             if (fresh) setFresh(false)
-            const key =
-                sessionKey ??
-                rotated?.sessionKey ??
-                newConversationKey((count) => crypto.getRandomValues(new Uint8Array(count)))
             // `chunks` at the send, not only at the attach: a reply streamed before the stream
             // attached was otherwise missing from the replay, and the page showed no reply at all.
-            const handle = await agent.send(text, {
+            handle = await agent.send(text, {
                 sessionKey: key,
+                idempotencyKey: id,
                 chunks: true,
                 ...(role === undefined ? {} : { role }),
-                ...(sent.length === 0
+                ...(attached.length === 0
                     ? {}
                     : {
-                          images: sent.map((image) => ({
+                          images: attached.map((image) => ({
                               data: image.data,
                               mediaType: image.mediaType,
                           })),
                       }),
             })
+        } catch (caught) {
+            // It did not go, as far as this page can tell: no bubble claims otherwise, and what was typed
+            // goes back in the box of the conversation it was written in, never in another's.
+            changeSent(sentRef.current.filter((entry) => entry.id !== id))
+            const inBox = samePlace(placeRef.current, place)
+            // The id is spent when the server says it belongs to another message.
+            const spent = caught instanceof DispachError && caught.code === "idempotency_key_reused"
+            unsentRef.current = [
+                ...unsentRef.current,
+                {
+                    place,
+                    typed,
+                    images: attached,
+                    inBox,
+                    id: spent ? messageId(random) : id,
+                    sessionKey: key,
+                },
+            ]
+            if (inBox) {
+                setDraft((since) => putBack(typed, since))
+                setImages((since) => [...attached, ...since])
+                setError(describe(caught))
+            } else {
+                setError(
+                    `${describe(caught)}\nYour message is kept in the conversation you wrote it in.`,
+                )
+            }
+            if (view === viewRef.current) void follow(undefined, agent)
+            return
+        }
+        const taken: Sent = { id, text: bubble, turnId: handle.turnId }
+        storeSent([
+            ...storedSent().filter((entry) => entry.id !== id),
+            { ...taken, turnId: handle.turnId, agentId: agent.id, sessionKey: handle.sessionKey },
+        ])
+        if (view === viewRef.current) {
+            changeSent(sentRef.current.map((entry) => (entry.id === id ? taken : entry)))
             // The server answers the key the turn runs in, which `sessions.scope` may have moved into
             // the person's conversation: adopted whenever it differs, not only for a new one.
             if (handle.sessionKey !== sessionKey) {
@@ -759,17 +1010,27 @@ function Workspace(props: {
                 remember(handle.sessionKey)
                 void refreshSessions()
             }
-            await follow(handle.turnId, agent)
-        } catch (caught) {
-            setError(describe(caught))
-            setState((previous) => ({ ...previous, running: false }))
+            if (!handle.replayed) {
+                await follow(undefined, agent)
+                return
+            }
+        } else if (
+            !samePlace(placeRef.current, { agentId: agent.id, sessionKey: handle.sessionKey })
+        ) {
+            // The page moved to another conversation while this one was being sent. The turn runs, and
+            // opening its conversation shows it; following it here would write it into the wrong one.
+            void refreshSessions()
+            return
         }
+        // The turn may be anywhere by now: running, ended, or already on the page. Reading says which.
+        await show(handle.sessionKey, agent).catch((caught: unknown) => setError(describe(caught)))
     }
 
     const answer = async (approvalId: string, granted: boolean) => {
         if (agent === undefined) return
         try {
             await agent.approve(approvalId, granted)
+            setState((previous) => settle(previous, approvalId, granted ? "granted" : "denied"))
         } catch (caught) {
             // `approval_not_found` covers answered-already and abandoned-with-its-turn alike, and
             // neither is worth an error banner — `approval.resolved` is already arriving on the
@@ -792,22 +1053,39 @@ function Workspace(props: {
         // Close the live stream *before* replacing the transcript it is writing into. Without this
         // a turn started in one conversation went on appending rows to the next one — the
         // transcript was reset, the stream was not, and nothing connected the two.
-        liveRef.current.abort()
+        leave()
         setPanel("chat")
         setFresh(false)
         setSessionKey(key)
-        remember(key)
-        setState(EMPTY)
-        setDraft("")
+        remember(writableKey(key))
+        setState(emptyFor(dialectRef.current))
+        // Opening the one already open keeps what is being typed in it.
+        if (key !== sessionKey) setDraft("")
+        restoreUnsent({ agentId, sessionKey: key })
         if (key === undefined || agent === undefined) return
         // The stored conversation, so switching does not look like starting over. Prose only: turn
         // statistics were true of a process that has exited, which the TUI's `seedHistory` records.
         try {
-            const messages = await history(agent, key)
-            setState({ ...EMPTY, rows: messages })
+            await show(key, agent, missingQuestion(waiting, key, state.rows)?.turnId)
         } catch (caught) {
             setError(describe(caught))
         }
+    }
+
+    /** "Waiting on you": to the oldest question, and pressed again, to the next conversation with one. */
+    const openWaiting = () => {
+        const key = nextWaiting(waiting, { sessionKey, onScreen: panel === "chat" })
+        if (key === undefined) return
+        const following = liveRef.current.following()
+        if (
+            key !== sessionKey ||
+            missingQuestion(waiting, key, state.rows, { following }) !== undefined
+        ) {
+            void openSession(key)
+            return
+        }
+        goTo({ panel: "chat" })
+        document.querySelector(".ask .buttons")?.scrollIntoView({ block: "center" })
     }
 
     /**
@@ -1515,6 +1793,117 @@ function Workspace(props: {
     const [touched, setTouched] = useState(false)
     const [creating, setCreating] = useState(false)
     const [created, setCreated] = useState<ProvisionedAgentLike>()
+    /** Each model field's listing and check (42b). A check is for the answers it ran with, so any change clears it. */
+    const [models, setModels] = useState<Readonly<Partial<Record<ModelSlot, ModelState>>>>({})
+    /** A check failed: the next submit creates without checking again. */
+    const [unverified, setUnverified] = useState(false)
+    /** The newest re-walk; an older one answering late is dropped. */
+    const walkSeq = useRef(0)
+
+    /**
+     * An answer, and when it was a choice, the questions again from the server's walk.
+     *
+     * `GET /v1/provision` is walked from the defaults, so everything that follows the provider was
+     * OpenAI's. Re-asking on each choice keeps the per-provider rules on the server, in the walk the
+     * terminal uses; `carryAnswers` replaces only what was still a default.
+     */
+    const answerStep = useCallback(
+        (step: string, value: string) => {
+            const next = { ...answers, [step]: value }
+            setAnswers(next)
+            setUnverified(false)
+            setModels((previous) => ({
+                ...(previous.main === undefined
+                    ? {}
+                    : { main: { ...previous.main, check: undefined } }),
+                ...(previous.fallback === undefined
+                    ? {}
+                    : { fallback: { ...previous.fallback, check: undefined } }),
+            }))
+            const before = offer?.steps
+            if (before?.find((entry) => entry.step === step)?.choices === undefined) return
+            const seq = ++walkSeq.current
+            void (async () => {
+                try {
+                    const { steps } = await clientRef.current.provisionSteps(
+                        walkAnswers(before, next),
+                    )
+                    if (seq !== walkSeq.current) return
+                    setOffer((previous) =>
+                        previous === undefined ? previous : { ...previous, steps },
+                    )
+                    setAnswers((current) => carryAnswers(before, steps, current))
+                } catch (caught) {
+                    if (seq === walkSeq.current) setError(describe(caught))
+                }
+            })()
+        },
+        [answers, offer],
+    )
+
+    /** List what a model field's provider serves, once per provider, endpoint and key. */
+    const listModels = useCallback(
+        (slot: ModelSlot) => {
+            if (offer === undefined) return
+            const key = roleKey(offer.steps, answers, slot)
+            const known = models[slot]
+            if (known?.key === key && known.listing !== undefined) return
+            setModels((previous) => ({ ...previous, [slot]: { key, listing: "loading" } }))
+            void (async () => {
+                let listing: ModelListingLike
+                try {
+                    listing = await clientRef.current.provisionModels(
+                        payloadFor(offer.steps, answers),
+                        slot,
+                    )
+                } catch (caught) {
+                    listing = { ok: false, kind: "error", reason: describe(caught), hint: "" }
+                }
+                setModels((previous) =>
+                    previous[slot]?.key === key
+                        ? { ...previous, [slot]: { ...previous[slot], listing } }
+                        : previous,
+                )
+            })()
+        },
+        [offer, answers, models],
+    )
+
+    /** One short turn with a tool through each model the form names, before anything is written. */
+    const checkModels = useCallback(async (): Promise<boolean> => {
+        if (offer === undefined) return false
+        const payload = payloadFor(offer.steps, answers)
+        const slots: ModelSlot[] =
+            payload.fallback === undefined || payload.fallback === "none"
+                ? ["main"]
+                : ["main", "fallback"]
+        const checking = (check: ModelState["check"]) => (previous: typeof models) => {
+            const next: Partial<Record<ModelSlot, ModelState>> = { ...previous }
+            for (const slot of slots) next[slot] = { ...previous[slot], check }
+            return next
+        }
+        setModels(checking("checking"))
+        const results = await checkInTurn(slots, async (slot): Promise<ModelCheckLike> => {
+            try {
+                return await clientRef.current.provisionVerify(payload, slot)
+            } catch (caught) {
+                return {
+                    ok: false,
+                    toolCall: false,
+                    elapsedMs: 0,
+                    error: { message: describe(caught) },
+                }
+            }
+        })
+        setModels((previous) => {
+            const next: Partial<Record<ModelSlot, ModelState>> = { ...previous }
+            slots.forEach((slot, index) => {
+                next[slot] = { ...previous[slot], check: results[index] }
+            })
+            return next
+        })
+        return results.every((result) => result.ok)
+    }, [offer, answers])
 
     useEffect(() => {
         if (panel !== "new" || offer !== undefined) return
@@ -1560,7 +1949,15 @@ function Workspace(props: {
         setCreating(true)
         setError(undefined)
         try {
-            const result = await clientRef.current.createAgent(payloadFor(offer.steps, answers))
+            // Checked first, as `init` does (21.8). A failure stops here once; the next submit is "create anyway".
+            if (!unverified && !(await checkModels())) {
+                setUnverified(true)
+                return
+            }
+            const result = await clientRef.current.createAgent({
+                ...CONSOLE_DEFAULTS,
+                ...payloadFor(offer.steps, answers),
+            })
             setCreated(result)
             setAgents(await clientRef.current.agents())
         } catch (caught) {
@@ -1568,7 +1965,7 @@ function Workspace(props: {
         } finally {
             setCreating(false)
         }
-    }, [offer, answers])
+    }, [offer, answers, unverified, checkModels])
 
     /**
      * Move, and put it in the address bar.
@@ -1584,13 +1981,16 @@ function Workspace(props: {
             const agentNext = next.agentId ?? agentId
             setPanel(panelNext)
             if (next.agentId !== undefined && next.agentId !== agentId) {
+                leave()
                 setAgentId(next.agentId)
                 setAgentName(agents.find((entry) => entry.id === next.agentId)?.name)
                 // A different agent is a different conversation and a different transcript. Reset
                 // rather than carry: showing one agent's reply under another's name is the worst
                 // available outcome, and the store has the history either way.
                 setSessionKey(undefined)
-                setState(EMPTY)
+                setState(
+                    emptyFor(agents.find((entry) => entry.id === next.agentId)?.dialect ?? "nlt"),
+                )
                 setDraft("")
             }
             window.history.replaceState(
@@ -1602,7 +2002,7 @@ function Workspace(props: {
                 }),
             )
         },
-        [agentId, agents, panel],
+        [agentId, agents, panel, leave],
     )
     /** ⌘K / Ctrl+K: one listener for the whole page, so every panel gets the palette for free. */
     const [paletteOpen, setPaletteOpen] = useState(false)
@@ -1759,9 +2159,9 @@ function Workspace(props: {
                     </button>
                 </nav>
                 <footer>
-                    <span className={`dot ${state.running ? "busy" : "live"}`} />
+                    <span className={`dot ${busy ? "busy" : "live"}`} />
                     <span style={{ fontSize: 12, color: "var(--dim)" }}>
-                        {state.running ? "working" : "ready"}
+                        {busy ? "working" : "ready"}
                     </span>
                     {props.token === undefined ? (
                         <span style={{ fontSize: 11, color: "var(--warn)", marginLeft: "auto" }}>
@@ -1799,7 +2199,7 @@ function Workspace(props: {
                         <button
                             type="button"
                             className="ghost hide-narrow"
-                            disabled={state.running}
+                            disabled={busy}
                             onClick={() => {
                                 if (
                                     !window.confirm(
@@ -1809,7 +2209,7 @@ function Workspace(props: {
                                     return
                                 void write(`clear:${sessionKey}`, async (target) => {
                                     await target.clearSession(sessionKey)
-                                    setState(EMPTY)
+                                    setState(emptyFor(dialectRef.current))
                                     return "History cleared."
                                 })
                             }}
@@ -1821,7 +2221,7 @@ function Workspace(props: {
                         <SessionControls
                             {...(current === undefined ? {} : { session: current })}
                             {...(report.phases === undefined ? {} : { phases: report.phases })}
-                            busy={state.running}
+                            busy={busy}
                             onRecall={(recall) =>
                                 void write(`recall:${sessionKey}`, async (target) => {
                                     await target.setRecall(sessionKey, recall)
@@ -1853,11 +2253,7 @@ function Workspace(props: {
                         </span>
                     ) : null}
                     <span className="spacer" />
-                    {pending.length > 0 ? (
-                        <span style={{ color: "var(--warn)" }}>
-                            {pending.length} waiting on you
-                        </span>
-                    ) : null}
+                    <Waiting count={waiting.length} onOpen={openWaiting} />
                     <button
                         type="button"
                         className="ghost hide-narrow"
@@ -2043,12 +2439,16 @@ function Workspace(props: {
                                         touched={touched}
                                         {...(error === undefined ? {} : { error })}
                                         {...(created === undefined ? {} : { result: created })}
-                                        onAnswer={(step, value) =>
-                                            setAnswers((previous) => ({
-                                                ...previous,
-                                                [step]: value,
-                                            }))
-                                        }
+                                        models={models}
+                                        unverified={unverified}
+                                        onAnswer={answerStep}
+                                        onList={listModels}
+                                        onCheck={() => {
+                                            setCreating(true)
+                                            void checkModels()
+                                                .then((passed) => setUnverified(!passed))
+                                                .finally(() => setCreating(false))
+                                        }}
                                         onSubmit={() => void createAgent()}
                                         /*
                                          * Straight into the new agent's chat, and the listing was
@@ -2610,16 +3010,26 @@ function Workspace(props: {
                                 {error === undefined ? null : (
                                     <p className="row note bad">{error}</p>
                                 )}
-                                <Rows state={state} onAnswer={(id, ok) => void answer(id, ok)} />
-                                <Tail state={state} />
+                                <Rows
+                                    state={state}
+                                    queued={sent.filter((entry) => entry.drawn !== true)}
+                                    onAnswer={(id, ok) => void answer(id, ok)}
+                                />
+                                <Tail state={state} queued={sent.length} />
                             </div>
                         </div>
                         <Composer
                             value={draft}
-                            busy={state.running}
+                            busy={busy}
                             onChange={setDraft}
                             onSend={() => void send()}
-                            onStop={() => void stopRef.current?.()}
+                            // Refused for a turn this API did not start (a channel's, a schedule's),
+                            // and the server's hint is the only thing that says so.
+                            onStop={() =>
+                                void stopRef
+                                    .current?.()
+                                    .catch((caught: unknown) => setError(describe(caught)))
+                            }
                             roles={roles}
                             {...(role === undefined ? {} : { role })}
                             onRole={setRole}
@@ -2640,7 +3050,7 @@ function Workspace(props: {
  * scrolled up to read something gets yanked back down the instant a token arrives. The 40-pixel
  * tolerance is for fractional scroll heights, not for taste.
  */
-function Tail(props: { readonly state: Transcript }): React.ReactElement {
+function Tail(props: { readonly state: Transcript; readonly queued: number }): React.ReactElement {
     const anchor = useRef<HTMLDivElement>(null)
     /**
      * Whether to follow, owned by the reader's scrolling and nothing else (`lib/follow.ts`).
@@ -2664,7 +3074,10 @@ function Tail(props: { readonly state: Transcript }): React.ReactElement {
     // Named trigger dependencies: the lint rule offers to drop them, and without them the effect
     // runs on every render of the whole tree rather than when the transcript grew.
     const depth =
-        props.state.rows.length + props.state.live.length + props.state.liveReasoning.length
+        props.state.rows.length +
+        props.state.live.length +
+        props.state.liveReasoning.length +
+        props.queued
     const previous = useRef(0)
     useLayoutEffect(() => {
         const node = anchor.current
@@ -2677,47 +3090,6 @@ function Tail(props: { readonly state: Transcript }): React.ReactElement {
         if (pinned.current) node.scrollIntoView({ block: "end" })
     }, [depth])
     return <div ref={anchor} />
-}
-
-/**
- * Stored messages for a session, as transcript rows.
- *
- * Read through `fetch` rather than the client because the client has no messages method — and
- * adding one for a page that needs prose only would widen its surface for a convenience. The
- * origins the runtime stamps are what make this a filter rather than a guess: `observation`,
- * `call`, `repair` and `digest` are the runtime's own text, and only unstamped messages are prose
- * somebody wrote.
- */
-async function history(agent: AgentClient, sessionKey: string): Promise<Transcript["rows"]> {
-    // Through the client, so a refusal is a typed error the caller sees rather than an empty page.
-    const body = await agent.messages(sessionKey, { limit: 200 })
-    /**
-     * **Reversed, because the page is newest-first and the screen is oldest-first.**
-     *
-     * `GET …/messages` pages *backwards* on purpose — `store.ts`'s `pageFirst` is `ORDER BY id DESC`
-     * and `nextBefore` is the page's oldest id, which is how a chat scrolls up. Rendered in wire
-     * order the whole conversation came out upside down, with each assistant reply sitting *above*
-     * the question that prompted it, because the reply has the higher rowid. The CLI has always
-     * reversed here (`cli/src/lib/source.ts:393`) and said why; this consumer never did, and the
-     * wire spec documented no order at all, which is what let the two disagree.
-     */
-    return [...(body.messages ?? [])]
-        .reverse()
-        .filter(
-            // `origin` is what separates prose from what the runtime authored — an observation, a
-            // tool call, a repair, a digest. Under NLT the invocation *is* the content, so without
-            // this a resumed conversation shows `ACTION:` blocks as replies. It needs the field to
-            // actually be on the wire to do anything; see `MessagePage` in the wire spec.
-            (message) =>
-                message.origin === undefined &&
-                (message.role === "user" || message.role === "assistant") &&
-                (message.content ?? "") !== "",
-        )
-        .map((message, index) => ({
-            kind: message.role === "user" ? ("user" as const) : ("reply" as const),
-            id: `h${index}`,
-            text: message.content ?? "",
-        }))
 }
 
 /**

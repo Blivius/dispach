@@ -28,11 +28,13 @@
  * indistinguishable from a package that simply forgot.
  */
 
-import { mkdirSync } from "node:fs"
 import { join, resolve } from "node:path"
 import {
+    agentFiles,
     ConfigError,
+    commandReach,
     type MediaProviderFactory,
+    type Reach,
     type Tool,
     type ToolAvailability,
     type ToolProvider,
@@ -45,7 +47,7 @@ import { childEnv, type EnvPolicy, envPolicy } from "./env.ts"
 import { execTool } from "./exec.ts"
 import { fileTools } from "./files.ts"
 import { SYSTEM_PROVIDER_ID } from "./paths.ts"
-import { type Roots, resolveRoots } from "./root.ts"
+import { outputDir, resolveRoots } from "./root.ts"
 import { reapBackgrounded } from "./run.ts"
 import { searchTools } from "./search.ts"
 import { ShellSessions } from "./session.ts"
@@ -96,22 +98,23 @@ export class SystemProvider implements ToolProvider {
      */
     readonly #sessions = new ShellSessions()
     readonly #tools: readonly Tool[]
+    /** What every command of this agent runs inside, its skills' scripts included. */
+    readonly confinement: Confinement | undefined
 
     constructor(options: SystemProviderOptions) {
+        // `false` here is no confinement, which is a key left out of the manifest.
+        const reach = commandReach(
+            { confine: options.confine || undefined, writeRoots: options.writeRoots },
+            options.dir,
+        )
         const roots = resolveRoots(
             options.dir,
             options.writeRoots ?? [],
-            options.confineReads === true || !!options.confine,
+            options.confineReads === true || reach !== undefined,
+            reach,
         )
-        // 0.2.7 passed `true` here and so ran every command at `agent` scope: the workspace scope
-        // reached only skill scripts, and `exec` could still read the agent's `.env`.
-        const confine = options.confine
-            ? confinementFor(
-                  options.dir,
-                  roots,
-                  options.confine === "workspace" ? "workspace" : "agent",
-              )
-            : undefined
+        const confine = reach === undefined ? undefined : confinementFor(options.dir, reach)
+        this.confinement = confine
         const shared = {
             sessions: this.#sessions,
             agentDir: options.dir,
@@ -203,23 +206,21 @@ export const SYSTEM_READONLY_SLUGS: readonly string[] = ["file_read", "glob", "g
 const CONFIG_KEYS = ["protect", "writeRoots", "env", "confineReads", "confine"] as const
 
 /**
- * Everything a confined command may change. `agent`: the agent's directory and the operator's
- * writeRoots. `workspace` (0.2.7): the workspace and the agent's temp (made here, since Landlock can
- * only allow a path that exists) and the writeRoots, with the agent's skills readable for their scripts.
+ * Everything a confined command may change, which is core's `commandReach`. `agent`: the agent's
+ * directory and the operator's writeRoots. `workspace` (0.2.7): the workspace and the agent's temp (made
+ * here, since Landlock can only allow a path that exists) and the writeRoots, with the agent's skills
+ * readable for their scripts. Both may read the agent's own command output, whose path the model is given.
  */
-export function confinementFor(
-    dir: string,
-    roots: Roots,
-    scope: "agent" | "workspace" = "agent",
-): Confinement {
+export function confinementFor(dir: string, reach: Reach): Confinement {
     const agentDir = resolve(dir)
-    if (scope === "agent") return { agentDir, writable: [agentDir, ...roots.extra] }
-    const temp = confinedTemp(agentDir)
-    mkdirSync(temp, { recursive: true })
+    const files = agentFiles(reach)
+    const workspace = reach.scope === "workspace"
+    if (workspace) files.mkdirSync(confinedTemp(agentDir))
     return {
         agentDir,
-        writable: [join(agentDir, "workspace"), temp, ...roots.extra],
-        readable: [join(agentDir, "skills")],
+        writable: reach.places,
+        readable: [...(workspace ? [join(agentDir, "skills")] : []), outputDir(agentDir)],
+        files,
     }
 }
 
@@ -264,22 +265,7 @@ export function systemFromConfig(
     const declared = envPolicy(context.config.env)
     const policy: EnvPolicy =
         confine !== undefined && declared === "inherit" ? { scrub: true, pass: [] } : declared
-    const confinement =
-        confine === "agent" || confine === "workspace"
-            ? confinementFor(
-                  context.dir,
-                  resolveRoots(
-                      context.dir,
-                      Array.isArray(writeRoots) ? writeRoots.map(String) : [],
-                      true,
-                  ),
-                  confine,
-              )
-            : undefined
-    // The same policy, and the same confinement, reach the skill-script runner this agent's plugin
-    // setup registered.
-    onPolicy?.(policy, confinement)
-    return new SystemProvider({
+    const provider = new SystemProvider({
         env: childEnv(context.env, policy),
         dir: context.dir,
         ...(context.providers === undefined ? {} : { providers: context.providers }),
@@ -291,4 +277,8 @@ export function systemFromConfig(
         ...(confineReads === true ? { confineReads: true } : {}),
         ...(confine !== undefined ? { confine } : {}),
     })
+    // The same policy, and the same confinement, reach the skill-script runner this agent's plugin
+    // setup registered.
+    onPolicy?.(policy, provider.confinement)
+    return provider
 }

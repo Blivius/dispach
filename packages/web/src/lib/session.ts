@@ -7,7 +7,7 @@
  * alphabet with the confusable letters removed, because a key is something people read back.
  */
 
-import { DEFAULT_BRAND } from "@dispach/core/wire"
+import { DEFAULT_BRAND, isChildSession } from "@dispach/core/wire"
 
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
 
@@ -26,6 +26,14 @@ export function rememberedSession(stored: string | null, agentId: string): strin
 
 export function rememberSession(agentId: string, key: string): string {
     return `${agentId}\u001f${key}`
+}
+
+/**
+ * The open conversation as one a person can write in. A team member's run has a session of its own, opened
+ * only to answer what it asks: a message sent from there starts a conversation instead.
+ */
+export function writableKey(key: string | undefined): string | undefined {
+    return key === undefined || isChildSession(key) ? undefined : key
 }
 
 /** A rotation's suffix: `~` and six symbols (`docs/23-SPEC-SESSIONS.md`). */

@@ -464,6 +464,13 @@
             "measuredAt": "2026-09-13T11:18:19.831Z"
         },
         {
+            "name": "opentui-spike",
+            "title": "OpenTUI spike (decision 21.31)",
+            "results": [
+                "results.json"
+            ]
+        },
+        {
             "name": "phases",
             "title": "Phase-scoped tool visibility, measured — and the number is negative",
             "results": [

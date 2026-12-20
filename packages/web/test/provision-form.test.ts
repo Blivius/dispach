@@ -16,10 +16,14 @@ import type { ProvisionStepLike } from "@dispach/client"
 import {
     askable,
     blankSecrets,
+    carryAnswers,
+    checkInTurn,
     initialAnswers,
     missingAnswers,
     payloadFor,
+    roleKey,
     visibleSteps,
+    walkAnswers,
 } from "../src/lib/provision-form.ts"
 
 function step(partial: Partial<ProvisionStepLike> & { readonly step: string }): ProvisionStepLike {
@@ -31,6 +35,19 @@ function step(partial: Partial<ProvisionStepLike> & { readonly step: string }): 
         ...partial,
     }
 }
+
+test("models are checked one after the other, the main one first", async () => {
+    // Together, a server with room for one model unloads the main one before its size is read.
+    const log: string[] = []
+    const results = await checkInTurn(["main", "fallback"], async (slot) => {
+        log.push(`start ${slot}`)
+        await Promise.resolve()
+        log.push(`end ${slot}`)
+        return slot
+    })
+    expect(log).toEqual(["start main", "end main", "start fallback", "end fallback"])
+    expect(results).toEqual(["main", "fallback"])
+})
 
 /** Two levels of condition, because one level is right today and wrong at the next capability. */
 const STEPS: readonly ProvisionStepLike[] = [
@@ -170,5 +187,74 @@ describe("what is still missing afterwards", () => {
         expect(blankSecrets(STEPS, on).map((entry) => entry.step)).toEqual(["webKey"])
         expect(blankSecrets(STEPS, { ...on, webKey: "tvly-x" })).toEqual([])
         expect(blankSecrets(STEPS, { ...initialAnswers(STEPS), name: "milo" })).toEqual([])
+    })
+})
+
+describe("re-walking after a choice (42b)", () => {
+    const before: readonly ProvisionStepLike[] = [
+        step({ step: "name" }),
+        step({
+            step: "preset",
+            fallback: "openai",
+            choices: [
+                { value: "openai", label: "OpenAI" },
+                { value: "deepseek", label: "DeepSeek" },
+                { value: "amazon-bedrock", label: "Bedrock" },
+            ],
+        }),
+        step({
+            step: "auth",
+            fallback: "chain",
+            choices: [
+                { value: "chain", label: "chain" },
+                { value: "profile", label: "profile" },
+            ],
+        }),
+        step({ step: "baseUrl", fallback: "https://api.openai.com/v1" }),
+        step({ step: "apiKey", optional: true, secret: true }),
+        step({ step: "model", fallback: "gpt-5-6-sol" }),
+    ]
+    const after: readonly ProvisionStepLike[] = before.map((entry) =>
+        entry.step === "baseUrl"
+            ? { ...entry, fallback: "https://api.deepseek.com" }
+            : entry.step === "model"
+              ? { ...entry, fallback: "deepseek-v4-flash" }
+              : entry.step === "auth"
+                ? { ...entry, fallback: "key", choices: [{ value: "key", label: "key" }] }
+                : entry,
+    )
+
+    test("a re-walk is sent the choices, never text or a secret", () => {
+        const answers = {
+            name: "half-typ",
+            preset: "deepseek",
+            auth: "chain",
+            baseUrl: "x",
+            apiKey: "sk",
+        }
+        expect(walkAnswers(before, answers)).toEqual({ preset: "deepseek", auth: "chain" })
+    })
+
+    test("what was still a default follows the provider, and what was typed stays", () => {
+        const carried = carryAnswers(before, after, {
+            ...initialAnswers(before),
+            name: "Milo",
+            preset: "deepseek",
+            auth: "profile",
+            model: "my-own-model",
+        })
+        // The bug: a DeepSeek agent with OpenAI's endpoint, because the form kept OpenAI's default.
+        expect(carried.baseUrl).toBe("https://api.deepseek.com")
+        expect(carried.model).toBe("my-own-model")
+        expect(carried.name).toBe("Milo")
+        // A choice the new walk no longer offers is not sent as an answer to a question it does not ask.
+        expect(carried.auth).toBe("key")
+    })
+
+    test("a listing is kept for the same connection and dropped for another", () => {
+        const answers = { ...initialAnswers(before), preset: "deepseek", apiKey: "sk-1" }
+        const key = roleKey(before, answers, "main")
+        expect(roleKey(before, { ...answers, name: "other", model: "x" }, "main")).toBe(key)
+        expect(roleKey(before, { ...answers, apiKey: "sk-2" }, "main")).not.toBe(key)
     })
 })

@@ -25,6 +25,8 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"]
 export function Rows(props: {
     readonly state: Transcript
     readonly onAnswer: (approvalId: string, granted: boolean) => void
+    /** Sent and waiting behind the turn above, so below it. */
+    readonly queued?: readonly { readonly id: string; readonly text: string }[]
 }): React.ReactElement {
     return (
         <>
@@ -45,6 +47,11 @@ export function Rows(props: {
                     <Markdown text={props.state.live} />
                 </div>
             )}
+            {(props.queued ?? []).map((message) => (
+                <p key={message.id} className="row user">
+                    {message.text}
+                </p>
+            ))}
         </>
     )
 }
@@ -134,6 +141,11 @@ function RowView(props: {
                     <div>
                         <strong>{row.slug}</strong> needs permission — {row.reason}
                     </div>
+                    {row.workdir === undefined ? null : (
+                        <div className="where">
+                            in <code>{row.workdir}</code>
+                        </div>
+                    )}
                     {row.match === undefined ? null : <div className="what">{row.match}</div>}
                     {row.settled === undefined ? (
                         <div className="buttons">
@@ -175,6 +187,24 @@ function toolOutcome(row: Extract<Row, { kind: "tool" }>): string {
     const cut = row.truncated === true ? " · truncated to fit the observation budget" : ""
     const took = row.latencyMs === undefined ? "" : ` · ${row.latencyMs} ms`
     return `${row.ok ? " ok" : " failed"}${size}${took}${cut}`
+}
+
+/** The header's count of questions nobody has answered. Pressing it goes to the oldest. */
+export function Waiting(props: {
+    readonly count: number
+    readonly onOpen: () => void
+}): React.ReactElement | null {
+    if (props.count === 0) return null
+    return (
+        <button
+            type="button"
+            className="ghost waiting"
+            aria-label={`${props.count} waiting on you, open the conversation that is asking`}
+            onClick={props.onOpen}
+        >
+            {props.count} waiting on you
+        </button>
+    )
 }
 
 /** Each outcome gets its own sentence, because they call for different responses from a reader. */

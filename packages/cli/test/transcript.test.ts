@@ -1230,3 +1230,49 @@ describe("trim", () => {
         expect(state.items.length).toBe(MAX_TRANSCRIPT_ITEMS)
     })
 })
+
+describe("questions a turn is waiting on", () => {
+    const asked = (approvalId: string, parentTurnId?: string): TranscriptAction => ({
+        kind: "event",
+        event: {
+            ...ev("approval.requested", {
+                approvalId,
+                slug: "exec",
+                callId: "c1",
+                match: "git push",
+                workdir: "/srv/other",
+                mutating: true,
+                reason: "No rule matched exec.",
+            }),
+            ...(parentTurnId === undefined ? {} : { parentTurnId }),
+        } as AnyEvent,
+    })
+    const settled = (approvalId: string): TranscriptAction => ({
+        kind: "event",
+        event: ev("approval.resolved", {
+            approvalId,
+            slug: "exec",
+            granted: false,
+            by: "abandoned",
+        }),
+    })
+
+    test("queue oldest first, and a resolution from anywhere takes one down", () => {
+        const state = run([START, asked("ap_1"), asked("ap_2"), asked("ap_1")])
+        expect(state.approvals?.map((view) => view.approvalId)).toEqual(["ap_1", "ap_2"])
+        expect(state.approvals?.[0]).toMatchObject({
+            slug: "exec",
+            match: "git push",
+            workdir: "/srv/other",
+            mutating: true,
+        })
+        expect(run([settled("ap_1")], state).approvals?.map((view) => view.approvalId)).toEqual([
+            "ap_2",
+        ])
+    })
+
+    test("a subagent's question is queued too, or its turn waits on nobody", () => {
+        const state = run([START, asked("ap_child", "turn_parent")])
+        expect(state.approvals?.map((view) => view.approvalId)).toEqual(["ap_child"])
+    })
+})

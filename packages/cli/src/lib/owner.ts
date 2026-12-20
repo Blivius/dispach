@@ -10,7 +10,14 @@
 import { randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { BRAND, HarnessError, keySymbols, manifestValueAt, type Store } from "@dispach/core"
+import {
+    BRAND,
+    HarnessError,
+    keySymbols,
+    manifestFiles,
+    manifestValueAt,
+    type Store,
+} from "@dispach/core"
 
 export function ownerPath(agentsBase: string): string {
     return join(agentsBase, ".owner")
@@ -108,7 +115,7 @@ export async function claimManifest(
     readonly owner: string
     readonly channelIds: readonly string[]
 }> {
-    const source = readFileSync(manifestPath, "utf8")
+    const source = manifestFiles(manifestPath).readFileSync(manifestPath, "utf8")
     const agentId = String(manifestValueAt(source, ["id"]) ?? "")
     const channels = manifestValueAt(source, ["channels"])
     const owner = sandboxOwner(agentsBase)

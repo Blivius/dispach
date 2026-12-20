@@ -344,6 +344,10 @@ select:focus {
     text-decoration: none;
     background: var(--raised-2);
 }
+.bar .waiting {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
+}
 
 .scroll {
     flex: 1;
@@ -628,6 +632,11 @@ select:focus {
     font-size: 12px;
     margin: 6px 0 10px;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.ask .where {
+    font-size: 12px;
+    margin-top: 6px;
     overflow-wrap: anywhere;
 }
 .ask .buttons {

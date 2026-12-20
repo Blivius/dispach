@@ -29,6 +29,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve, sep } from "node:path"
 import {
+    type ErrorDetail,
     HarnessError,
     loadManifest,
     resolveCapabilities,
@@ -36,29 +37,49 @@ import {
     ruleBudgetFailure,
 } from "@dispach/core"
 import {
+    COMPOSIO_KEY_ENV,
+    composioEnabled,
     dirFor,
     type GeneratedFile,
+    INIT_DEFAULTS,
     type InitAnswers,
     type InitStep,
     nextQuestion,
     type PartialAnswers,
     planFiles,
-    presetById,
+    providerFor,
     type Question,
     type QuestionDefaults,
+    type RoleAnswer,
+    type RoleSlot,
+    roleFor,
     SECRET_STEPS,
     STEP_ORDER,
     slugify,
+    TELEGRAM_TOKEN_ENV,
     validateAnswer,
+    webBackendByValue,
+    windowKey,
 } from "#lib/init-flow"
+import { type MeasuredWindow, measuredWindow, smallWindowWarning } from "#lib/measure-window"
 import { sharedHostToken } from "#lib/sandbox"
 
 export const FLAG_FOR: Record<InitStep, string> = {
     user: "--user",
     name: "--name",
     purpose: "--purpose",
-    preset: "--preset",
+    // `--preset` sets it too, and stays (21.21).
+    preset: "--provider",
+    auth: "--auth",
+    profile: "--profile",
+    credential: "--credential",
     model: "--model",
+    fallback: "--fallback-provider",
+    fallbackBaseUrl: "--fallback-base-url",
+    fallbackRegion: "--fallback-region",
+    // No flag, same reason as the model key.
+    fallbackApiKey: "(asked at the prompt only)",
+    fallbackModel: "--fallback-model",
     baseUrl: "--base-url",
     region: "--region",
     apiKeyEnv: "--api-key-env",
@@ -66,6 +87,7 @@ export const FLAG_FOR: Record<InitStep, string> = {
     // is written with an empty value and the next steps say where to put it.
     apiKey: "(asked at the prompt only)",
     system: "--system",
+    approvals: "--approvals",
     web: "--web",
     webBackend: "--web-backend",
     // No flag, same reason as the model key.
@@ -126,7 +148,7 @@ export function fillDefaults(
             partial[question.step] = "(missing)"
             continue
         }
-        const checked = validateAnswer(question.step, question.fallback)
+        const checked = validateAnswer(question.step, question.fallback, defaults)
         if (checked.ok) partial[question.step] = checked.value
     }
     if (missing.length > 0) {
@@ -171,9 +193,27 @@ export function complete(
             | "dirChoice"
             | "region"
             | "baseUrl"
+            | "approvals"
+            | "system"
+            | "web"
+            | "composio"
+            | "telegram"
+            | "skills"
+            | "daemon"
         >,
         string
     > & {
+        /**
+         * Undefined unless a flag or an HTTP answer gave them: `init` no longer asks (decision 21.34), and
+         * each takes `INIT_DEFAULTS` below. Optional here so a missed default is a type error rather than an
+         * agent quietly written with `none`, which is what `planFiles` reads an undefined `system` as.
+         */
+        system?: string
+        web?: string
+        composio?: string
+        telegram?: string
+        skills?: string
+        daemon?: string
         /**
          * Undefined unless `--schedules` was passed: this capability has no wizard step at all.
          * Defaulted below, at the funnel, for the reason `apiKeyEnv` is.
@@ -181,6 +221,8 @@ export function complete(
         schedules?: string
         /** Undefined unless `--traces` was passed. Flag-only, like `schedules`. */
         traces?: string
+        /** Not asked (21.34); `ask` by default, which only an agent with a shell reads. */
+        approvals?: string
         /**
          * Undefined unless `--server` was passed. Same shape as `schedules`, and for the same
          * reason: the question was withdrawn in 0.1.2 and the flag stayed.
@@ -188,7 +230,7 @@ export function complete(
         server?: string
         /** Undefined unless the skills answer was `find`; its question is skipped otherwise. */
         skillsSearch?: string
-        /** Undefined unless the wizard's catalogue step ran and something was ticked. */
+        /** Nothing in `init` sets it since 21.34; refs a caller passes are still installed. */
         skillsPick?: string
         apiKeyEnv?: string
         apiKey?: string
@@ -204,17 +246,26 @@ export function complete(
         /** Asked only for the `bedrock` preset; every other transport asks for `baseUrl`. */
         region?: string
         baseUrl?: string
-        /** Undefined unless `dirChoice` was `custom`; derived below otherwise. */
+        /** From `--dir`; derived below otherwise. */
         dir?: string
-        /** Undefined when `--dir` answered the question, which is what skips it. */
+        /** Not asked since 21.34; `INIT_DEFAULTS.dirChoice` when absent. */
         dirChoice?: string
     }
     // Which variable holds the key is no longer asked — it comes from `--api-key-env`, or from the
     // preset. Defaulted HERE, at the one funnel both the wizard and the scripted path pass through:
     // when this lived in the question list, removing the question silently dropped `apiKeyEnv` from
     // the manifest altogether and generated an agent with no key configuration at all.
-    const preset = presetById(answers.preset)
-    const keyVar = answers.apiKeyEnv ?? preset?.apiKeyEnv
+    // The provider's own variable, or `--api-key-env` (21.19), resolved with the rest of the role in `roleFor`.
+    const main = roleFor(partial, defaults, "main")
+    if (main === undefined) {
+        throw new HarnessError({
+            code: "cli_init_provider_unknown",
+            message: `The provider answer was ${JSON.stringify(answers.preset)}, which is not a provider here.`,
+            hint: "Pass --provider with an id from the catalogue (openai, anthropic, deepseek…), or `custom` with --base-url.",
+        })
+    }
+    const fallback = roleFor(partial, defaults, "fallback")
+    const keyVar = main.apiKeyEnv
     /**
      * Resolved **once**, above the literal, because two things read it.
      *
@@ -226,16 +277,17 @@ export function complete(
      */
     const server = answers.server ?? "local"
 
-    // `dir` stops being asked the moment the answer is `sandbox` or `here`, so its value has to be
+    // `dir` is not asked (21.34), so unless `--dir` names one its value has to be
     // derived at this funnel — the same rule `apiKeyEnv` above is a monument to. `dirFor` is the one
     // derivation, shared with the confirm screen, so the summary cannot describe a directory other
     // than the one written. An explicit answer still wins: `--dir` sets both fields.
-    const dir = answers.dir ?? dirFor(answers.dirChoice, answers.name, defaults)
+    const dir =
+        answers.dir ?? dirFor(answers.dirChoice ?? INIT_DEFAULTS.dirChoice, answers.name, defaults)
     if (dir === undefined) {
         throw new HarnessError({
             code: "cli_init_no_directory",
             message: `The directory answer was ${JSON.stringify(answers.dirChoice)}, which resolves to no path.`,
-            hint: "This is a bug in the CLI: every dirChoice except `custom` must derive a path in `dirFor`, and `custom` must have asked the dir question. Pass --dir <path> to get past it.",
+            hint: "This is a bug in the CLI: every dirChoice except `custom` must derive a path in `dirFor`, and `custom` needs `--dir`. Pass --dir <path> to get past it.",
         })
     }
 
@@ -243,23 +295,34 @@ export function complete(
         user: answers.user,
         name: answers.name,
         purpose: answers.purpose,
-        preset: answers.preset as InitAnswers["preset"],
+        preset: main.provider,
+        ...(answers.auth === undefined ? {} : { auth: answers.auth }),
+        ...(main.profile === undefined ? {} : { profile: main.profile }),
+        ...(main.credential === undefined ? {} : { credential: main.credential }),
+        ...(answers.fallback === undefined ? {} : { fallback: answers.fallback }),
+        ...(fallback === undefined ? {} : { fallbackModel: fallback.id }),
+        ...(answers.fallbackApiKey === undefined || answers.fallbackApiKey === ""
+            ? {}
+            : { fallbackApiKey: answers.fallbackApiKey }),
+        roles: { main, ...(fallback === undefined ? {} : { fallback }) },
         model: answers.model,
         // Bedrock has no URL; `fillDefaults` never asked for one, so the field is empty rather than
         // the preset's "" by accident — and the renderer branches on `region`, not on it.
         baseUrl: answers.baseUrl ?? "",
         ...(answers.region === undefined ? {} : { region: answers.region }),
-        system: answers.system,
-        web: answers.web,
+        // The withdrawn questions (21.34), each defaulted from the one table the confirm screen also reads.
+        system: answers.system ?? INIT_DEFAULTS.system,
+        approvals: answers.approvals ?? INIT_DEFAULTS.approvals,
+        web: answers.web ?? INIT_DEFAULTS.web,
         ...(answers.webBackend === undefined ? {} : { webBackend: answers.webBackend }),
         ...(answers.webKey === undefined || answers.webKey === ""
             ? {}
             : { webKey: answers.webKey }),
-        composio: answers.composio,
+        composio: answers.composio ?? INIT_DEFAULTS.composio,
         ...(answers.composioKey === undefined || answers.composioKey === ""
             ? {}
             : { composioKey: answers.composioKey }),
-        telegram: answers.telegram,
+        telegram: answers.telegram ?? INIT_DEFAULTS.telegram,
         ...(answers.telegramToken === undefined || answers.telegramToken === ""
             ? {}
             : { telegramToken: answers.telegramToken }),
@@ -270,7 +333,7 @@ export function complete(
         // `schedules` and `server` are, and for the reason `apiKeyEnv` records: a field that is not
         // listed in this literal is silently dropped, with no type error, because the return type's
         // field is optional. `whatsapp` is required precisely so that cannot happen to it.
-        whatsapp: answers.whatsapp ?? "none",
+        whatsapp: answers.whatsapp ?? INIT_DEFAULTS.whatsapp,
         ...(answers.whatsappNumber === undefined || answers.whatsappNumber === ""
             ? {}
             : { whatsappNumber: answers.whatsappNumber }),
@@ -291,7 +354,7 @@ export function complete(
          * `schedules` question one field above. Resolved at `server` near the top of this function.
          */
         server,
-        skills: answers.skills,
+        skills: answers.skills ?? INIT_DEFAULTS.skills,
         // Carried explicitly. This funnel is a literal, not a spread, so a step that is collected and not
         // listed here is silently dropped — which is what happened: `--skills "pdf tables"` set the answer
         // to `find` and lost the words, and init reported "no words to search for" about a phrase the
@@ -302,7 +365,7 @@ export function complete(
         ...(answers.skillsPick === undefined || answers.skillsPick === ""
             ? {}
             : { skillsPick: answers.skillsPick }),
-        daemon: answers.daemon,
+        daemon: answers.daemon ?? INIT_DEFAULTS.daemon,
         // Minted here rather than in the flow, which is a PURE module and must stay deterministic.
         // Only for an agent that asked for a server: an unused 64-hex string in every generated
         // .env is a secret nobody chose and one more thing to wonder about.
@@ -476,8 +539,8 @@ export interface ProvisionStep {
  * and landed in `answers`, and **only `init.ts` ever reads it** — so
  * `POST /v1/agents {"answers":{"daemon":"service"}}` answered `201` and installed no service. It is
  * also the question a running host has already answered: the response's `adopted` field *is* "yes,
- * it is running in the background". It stayed invisible because the walk skips it unless a channel
- * or the server is on, which the default path never is.
+ * it is running in the background". Since 21.34 it is not a step at all; the entry stays so an answer
+ * to it is refused rather than ignored.
  */
 const REFUSED_STEPS: ReadonlyMap<InitStep, { readonly code: string; readonly hint: string }> =
     new Map([
@@ -496,6 +559,13 @@ const REFUSED_STEPS: ReadonlyMap<InitStep, { readonly code: string; readonly hin
             },
         ],
         [
+            "credential",
+            {
+                code: "provision_credential_refused",
+                hint: "A key saved on this host belongs to its operator, and an agent created over the API is somebody else's. Send the key as answers.apiKey; it is written to that agent's own .env (decision 21.20).",
+            },
+        ],
+        [
             "daemon",
             {
                 code: "provision_daemon_refused",
@@ -507,8 +577,8 @@ const REFUSED_STEPS: ReadonlyMap<InitStep, { readonly code: string; readonly hin
 /**
  * Choices a step offers at a terminal and the API cannot honour, with the reason.
  *
- * `skills: find` is a **screen**, not an answer: the terminal mounts a catalogue picker and writes
- * the chosen refs into `skillsPick`. Over the wire it was accepted and produced `skills/.keep` —
+ * `skills: find` is a search that runs in `init.ts` after the files are written (`--skills "<phrase>"`),
+ * not something this module does. Over the wire it was accepted and produced `skills/.keep`:
  * byte-identical to `none`, while the choice's own label promises a catalogue search. Filtered out
  * of the served choices *and* refused, for the same reason `REFUSED_STEPS` is one map.
  */
@@ -516,6 +586,25 @@ const REFUSED_CHOICES: ReadonlyMap<
     InitStep,
     ReadonlyMap<string, { readonly code: string; readonly hint: string }>
 > = new Map([
+    [
+        "auth",
+        new Map([
+            [
+                "signin",
+                {
+                    code: "provision_sign_in_refused",
+                    hint: "A sign-in opens a browser on this host for its operator. Sign in with `auth openai login` or `auth openrouter login` at a terminal, or send answers.apiKey.",
+                },
+            ],
+            [
+                "saved",
+                {
+                    code: "provision_credential_refused",
+                    hint: "A key saved on this host belongs to its operator, and an agent created over the API is somebody else's. Send the key as answers.apiKey; it is written to that agent's own .env (decision 21.20).",
+                },
+            ],
+        ]),
+    ],
     [
         "skills",
         new Map([
@@ -538,8 +627,8 @@ const REFUSED_CHOICES: ReadonlyMap<
  * does not validate (the empty one on a required text question) passes through unchanged: empty is
  * what "you must answer this" looks like on the wire, and `optional` says which it is.
  */
-function canonical(question: Question): string {
-    const checked = validateAnswer(question.step, question.fallback)
+function canonical(question: Question, defaults?: QuestionDefaults): string {
+    const checked = validateAnswer(question.step, question.fallback, defaults)
     return checked.ok ? checked.value : question.fallback
 }
 
@@ -578,7 +667,7 @@ export function toProvisionStep(question: Question, opened?: StepRequirement): P
     }
 }
 
-/** How far a single walk may go before something is wrong. `STEP_ORDER` is 21 long. */
+/** How far a single walk may go before something is wrong: well past the length of `STEP_ORDER`. */
 const WALK_GUARD = 64
 
 /**
@@ -593,11 +682,12 @@ const WALK_GUARD = 64
  * ## Why one walk is not enough
  *
  * `nextQuestion` skips a question whose opening answer was not given, so following the **default**
- * path lists thirteen of the eighteen askable steps and omits every credential but the model key:
- * `telegramToken`, `telegramAllow`, `webBackend`, `webKey`, `composioKey`. A browser built on that
- * could ask for a Telegram agent and not for its token, and would write an agent whose `.env` has
- * to be filled at a terminal before it can start — which is the opposite of what provisioning from
- * a browser is for.
+ * path omits every step a choice opens: the region for Bedrock, the profile, the fallback's endpoint,
+ * key and model. A browser built on that could offer a fallback provider and not ask for its model.
+ *
+ * Since decision 21.34 the web, Composio and channel questions are not asked, so their follow-ups
+ * (`webKey`, `telegramToken` and the rest) are never reached by this walk and not served. They stay in
+ * `STEP_ORDER` for the flags, and an answer to any of them is still accepted.
  *
  * So the default path is walked first and its finds carry no `requires`; then every choice it
  * offered is walked as a **branch**, and a step seen for the first time there is attributed to the
@@ -615,7 +705,16 @@ const WALK_GUARD = 64
  * `REFUSED_STEPS` is omitted rather than offered: a question the route rejects is a field that
  * cannot be submitted, which is worse than not asking.
  */
-export function provisionSteps(defaults: QuestionDefaults): readonly ProvisionStep[] {
+export function provisionSteps(
+    defaults: QuestionDefaults,
+    given: Readonly<Record<string, string>> = {},
+): readonly ProvisionStep[] {
+    /**
+     * Answers already given, which the walk takes where it would take a default (42b). A step's
+     * `fallback` is still the default *in that context*, so a form re-asking with `preset: deepseek`
+     * is served DeepSeek's endpoint, key prompt and model rather than OpenAI's.
+     */
+    const chosen = provisionAnswers(given, defaults)
     const found = new Map<InitStep, ProvisionStep>()
     const walked = new Set<string>()
 
@@ -632,7 +731,14 @@ export function provisionSteps(defaults: QuestionDefaults): readonly ProvisionSt
         for (let guard = 0; guard < WALK_GUARD; guard += 1) {
             const question: Question | undefined = nextQuestion(answers, defaults)
             if (question === undefined) break
-            const value = canonical(question)
+            // A given answer counts only where this question offers it: `auth: profile` left over from Bedrock
+            // must not walk DeepSeek into an AWS profile question.
+            const given = chosen[question.step]
+            const offered =
+                given !== undefined &&
+                (question.options === undefined ||
+                    question.options.some((option) => option.value === given))
+            const value = offered ? given : canonical(question)
             if (!REFUSED_STEPS.has(question.step) && !found.has(question.step)) {
                 found.set(question.step, toProvisionStep(question, opened))
             }
@@ -674,32 +780,19 @@ export function provisionSteps(defaults: QuestionDefaults): readonly ProvisionSt
     )
 }
 
-export interface ProvisionRequest {
-    /** A subset of the steps. Anything absent takes its default, as `init --yes` does. */
-    readonly answers: Readonly<Record<string, string>>
-    readonly defaults: QuestionDefaults
-}
-
-export interface ProvisionResult {
-    readonly agentId: string
-    readonly dir: string
-    readonly manifestPath: string
-    /** Relative paths written, so a caller can report what it made without re-reading the disk. */
-    readonly files: readonly string[]
-}
-
 /**
- * Validate a partial answer set, fill the rest from defaults, and write the agent.
+ * A caller's answers, each refused by name or validated by the step's own validator.
  *
- * The HTTP twin of `init --yes --name x --preset y`, and deliberately built from the same three
- * calls in the same order: `validateAnswer` per supplied step, `fillDefaults` for the rest,
- * `complete` as the funnel. A route that assembled answers any other way would be a second
- * definition of what a valid agent is.
+ * One function for every route that takes answers — create, the re-walk and the role routes — so a
+ * value the form may send to one is a value the others accept.
  */
-export function provisionAgent(input: ProvisionRequest): ProvisionResult {
+export function provisionAnswers(
+    raw: Readonly<Record<string, string>>,
+    defaults: QuestionDefaults,
+): PartialAnswers {
     const partial: PartialAnswers = {}
 
-    for (const [key, raw] of Object.entries(input.answers)) {
+    for (const [key, value] of Object.entries(raw)) {
         const step = key as InitStep
         if (!(step in FLAG_FOR)) {
             throw new HarnessError({
@@ -734,25 +827,148 @@ export function provisionAgent(input: ProvisionRequest): ProvisionResult {
          * question, and the problem is that the half implementing it lives in `init.ts`. Refusing
          * it after validation would report it as an invalid value, which is a lie about why.
          */
-        const refusedChoice = REFUSED_CHOICES.get(step)?.get(raw.trim().toLowerCase())
+        const refusedChoice = REFUSED_CHOICES.get(step)?.get(value.trim().toLowerCase())
         if (refusedChoice !== undefined) {
             throw new HarnessError({
                 code: refusedChoice.code,
-                message: `${key} is ${JSON.stringify(raw)}, which this runtime cannot do over the API.`,
+                message: `${key} is ${JSON.stringify(value)}, which this runtime cannot do over the API.`,
                 hint: refusedChoice.hint,
                 field: key,
             })
         }
-        const checked = validateAnswer(step, raw)
+        const checked = validateAnswer(step, value, defaults)
         if (!checked.ok) {
             throw new HarnessError({
                 code: "provision_answer_invalid",
-                message: `${key} is ${JSON.stringify(raw)}, which ${checked.reason}`,
+                message: `${key} is ${JSON.stringify(value)}, which ${checked.reason}`,
                 hint: "GET /v1/provision lists every step with its prompt, its default and its choices, generated from the same walk the terminal wizard uses.",
                 field: key,
             })
         }
         partial[step] = checked.value
+    }
+    return partial
+}
+
+/**
+ * The role a form's answers describe, for the listing and the check (42b).
+ *
+ * `roleFor`, the derivation `complete()` writes the manifest from, so the role listed and checked
+ * over the wire is the role `POST /v1/agents` then writes.
+ */
+export function provisionRole(
+    raw: Readonly<Record<string, string>>,
+    defaults: QuestionDefaults,
+    slot: RoleSlot,
+): RoleAnswer {
+    const role = roleFor(provisionAnswers(raw, defaults), defaults, slot)
+    if (role === undefined) {
+        throw new HarnessError({
+            code: "provision_role_unknown",
+            message: "The answers name no provider for this model.",
+            hint: "Send answers.preset with a provider id from GET /v1/providers, and for the fallback answers.fallback too.",
+            field: slot === "main" ? "preset" : "fallback",
+        })
+    }
+    return role
+}
+
+export interface ProvisionRequest {
+    /** A subset of the steps. Anything absent takes its default, as `init --yes` does, except `WIRE_DEFAULTS`. */
+    readonly answers: Readonly<Record<string, string>>
+    readonly defaults: QuestionDefaults
+    /** What the model's server loaded it with, from `provisionWindow`. Absent, only the registry sizes the prompt. */
+    readonly window?: MeasuredWindow | undefined
+}
+
+export interface ProvisionResult {
+    readonly agentId: string
+    readonly dir: string
+    readonly manifestPath: string
+    /** Relative paths written, so a caller can report what it made without re-reading the disk. */
+    readonly files: readonly string[]
+    /** Secret answers left empty whose variable the server's environment already sets. Step names, never a value. */
+    readonly secretsFromEnv?: readonly string[]
+    /** What will work badly though nothing failed: a local server's small context (`smallWindowWarning`). */
+    readonly warnings?: readonly ErrorDetail[]
+}
+
+/**
+ * The window a *local* model server loaded its model with, asked once before `provisionAgent` writes.
+ *
+ * Local only: a hosted model's window is in the registry or the catalogue, and a create must not wait on somebody
+ * else's endpoint. Undefined for answers that name no local model; `provisionAgent` then refuses or defaults them.
+ *
+ * Asked again here because the server may have been raised since the check. When it no longer says, what the check
+ * read (`defaults.windows`) stands: Ollama unloads the main model to check a fallback on a machine with room for one.
+ */
+export async function provisionWindow(
+    raw: Readonly<Record<string, string>>,
+    defaults: QuestionDefaults,
+): Promise<MeasuredWindow | undefined> {
+    const role = roleFor(provisionAnswers(raw, defaults), defaults, "main")
+    if (role === undefined || role.id === "" || role.baseUrl === undefined) return undefined
+    const checked = defaults.windows?.[windowKey(role)]
+    if (providerFor(role.provider, defaults)?.group !== "local") return checked
+    // The typed key only: one of this host's own does not go to a URL a caller chose.
+    const now = await measuredWindow(role.baseUrl, role.id, {
+        ...(role.apiKey === undefined ? {} : { apiKey: role.apiKey }),
+    })
+    return now ?? checked
+}
+
+/** See `ProvisionResult.secretsFromEnv`. */
+function secretsFromEnv(answers: InitAnswers, defaults: QuestionDefaults): readonly string[] {
+    const variables: readonly (readonly [InitStep, string | undefined, string | undefined])[] = [
+        ["apiKey", answers.apiKey, answers.roles?.main.apiKeyEnv],
+        ["fallbackApiKey", answers.fallbackApiKey, answers.roles?.fallback?.apiKeyEnv],
+        [
+            "webKey",
+            answers.webKey,
+            answers.web === "search"
+                ? webBackendByValue(answers.webBackend ?? "tavily")?.apiKeyEnv
+                : undefined,
+        ],
+        [
+            "composioKey",
+            answers.composioKey,
+            composioEnabled(answers) ? COMPOSIO_KEY_ENV : undefined,
+        ],
+        [
+            "telegramToken",
+            answers.telegramToken,
+            answers.telegram === "connected" ? TELEGRAM_TOKEN_ENV : undefined,
+        ],
+    ]
+    return variables.flatMap(([step, typed, name]) =>
+        typed === undefined && name !== undefined && defaults.envKeys?.has(name) === true
+            ? [step]
+            : [],
+    )
+}
+
+/**
+ * What `POST /v1/agents` writes when `system` and `web` are left out: no shell and no web, as it always has.
+ *
+ * `init` and the console default to a shell that asks first (`INIT_DEFAULTS`, decision 21.34; no web since 21.36),
+ * because the person creating the agent is the one the approval card asks. An embedder provisions somebody else's
+ * agent, and a shell that agent's owner never agreed to is decision 4.31's objection one layer out, so a caller
+ * that sends nothing keeps getting nothing. The console sends both answers.
+ */
+export const WIRE_DEFAULTS: PartialAnswers = { system: "none", web: "none" }
+
+/**
+ * Validate a partial answer set, fill the rest from defaults, and write the agent.
+ *
+ * The HTTP twin of `init --yes --name x --preset y`, and deliberately built from the same three
+ * calls in the same order: `validateAnswer` per supplied step, `fillDefaults` for the rest,
+ * `complete` as the funnel. A route that assembled answers any other way would be a second
+ * definition of what a valid agent is.
+ */
+export function provisionAgent(input: ProvisionRequest): ProvisionResult {
+    const partial: PartialAnswers = {
+        ...WIRE_DEFAULTS,
+        ...provisionAnswers(input.answers, input.defaults),
     }
 
     // Everything unanswered takes its default, and anything with no default is refused by name,
@@ -800,13 +1016,21 @@ export function provisionAgent(input: ProvisionRequest): ProvisionResult {
         })
     }
     const targetDir = resolve(derived)
-    const files = planFiles({ ...answers, dir: targetDir })
+    const files = planFiles({ ...answers, dir: targetDir }, input.window)
     writeAgentFiles(targetDir, files)
+    const fromEnv = secretsFromEnv(answers, input.defaults)
+    const small = smallWindowWarning(
+        providerFor(answers.roles?.main.provider, input.defaults),
+        answers.model,
+        input.window,
+    )
 
     return {
         agentId: slug,
         dir: targetDir,
         manifestPath: join(targetDir, "agent.yaml"),
         files: files.map((file) => file.relPath),
+        ...(fromEnv.length === 0 ? {} : { secretsFromEnv: fromEnv }),
+        ...(small === undefined ? {} : { warnings: [small] }),
     }
 }

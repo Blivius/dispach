@@ -69,6 +69,18 @@ test("the listing carries every settable field, its meaning and its current valu
     expect(byPath.has("tools.providers.<id>.writeRoots")).toBe(false)
 })
 
+test("a policy rule the next load would refuse is refused here, and the file is unchanged", async () => {
+    const { call, dir } = await harness({ manifest: EDITABLE })
+    const file = join(dir, "agent.yaml")
+    const before = readFileSync(file, "utf8")
+    const response = await call("PATCH", "/v1/agents/assistant/config", {
+        body: { path: "tools.policy.allow", value: '["exec(command:git *)"]' },
+    })
+    expect(response.status).toBe(400)
+    expect(JSON.stringify(await response.json())).toContain("Write exec(git *).")
+    expect(readFileSync(file, "utf8")).toBe(before)
+})
+
 test("a set writes the file, applies it, and reports both", async () => {
     const { call, dir, runtime } = await harness({ manifest: EDITABLE })
     const response = await call("PATCH", "/v1/agents/assistant/config", {

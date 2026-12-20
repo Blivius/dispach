@@ -16,9 +16,8 @@
  * hint rather than as a parse error.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
-import { BRAND } from "@dispach/core"
+import { type AgentFiles, BRAND, isLinkRefusal, plainFiles } from "@dispach/core"
 import type { ComposioTool } from "./map.ts"
 
 /** Bumped when the cached shape changes, so an old file is ignored rather than misread. */
@@ -52,11 +51,12 @@ function isTool(value: unknown): value is ComposioTool {
 /**
  * Read the cache, or return an empty one.
  *
- * Never throws. Every reason this can fail — absent, unreadable, truncated, written by an older
- * version — has the same correct response at boot: behave as though nothing is cached, so the caller
- * reports a cache miss naming the slugs and the command that fixes it.
+ * Every reason this can fail — absent, unreadable, truncated, written by an older version — has the
+ * same correct response at boot: behave as though nothing is cached, so the caller reports a cache miss
+ * naming the slugs and the command that fixes it. The one throw is a link a command planted
+ * (`AgentFiles`), which is never a cold cache.
  */
-export function readCache(dir: string): CacheFile {
+export function readCache(dir: string, files: AgentFiles = plainFiles): CacheFile {
     const empty: CacheFile = {
         version: CACHE_VERSION,
         provider: "composio",
@@ -66,8 +66,9 @@ export function readCache(dir: string): CacheFile {
     }
     let raw: string
     try {
-        raw = readFileSync(cachePath(dir), "utf8")
-    } catch {
+        raw = files.readFileSync(cachePath(dir), "utf8")
+    } catch (error) {
+        if (isLinkRefusal(error)) throw error
         return empty
     }
     try {
@@ -96,9 +97,10 @@ export function writeCache(
     tools: Readonly<Record<string, ComposioTool>>,
     baseUrl: string,
     now: () => Date,
+    files: AgentFiles = plainFiles,
 ): string {
     const path = cachePath(dir)
-    mkdirSync(dirname(path), { recursive: true })
+    files.mkdirSync(dirname(path))
     const file: CacheFile = {
         version: CACHE_VERSION,
         provider: "composio",
@@ -108,8 +110,6 @@ export function writeCache(
     }
     // Temp-then-rename: a reader either sees the previous complete file or the new complete one, never
     // half of either. Same directory, so the rename stays on one filesystem and is atomic.
-    const temp = `${path}.${process.pid}.tmp`
-    writeFileSync(temp, `${JSON.stringify(file, null, 2)}\n`, "utf8")
-    renameSync(temp, path)
+    files.replaceSync(path, `${JSON.stringify(file, null, 2)}\n`)
     return path
 }

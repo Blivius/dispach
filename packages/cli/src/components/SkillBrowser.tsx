@@ -20,12 +20,13 @@
  * otherwise have both reading the same keystroke.
  */
 
-import { Box, Text, useInput } from "ink"
+import { Box, Text } from "ink"
 import { useCallback, useEffect, useState } from "react"
 import { CheckList } from "#components/CheckList"
 import { Screen } from "#components/Screen"
 import { SelectList } from "#components/SelectList"
 import { Spinner } from "#components/Spinner"
+import { useKeys } from "#hooks/useKeys"
 import { useTerminalSize } from "#hooks/useTerminalSize"
 import { keyToCheckIntent, keyToListIntent } from "#keymap"
 import type { BrowseRow, InstallReport } from "#lib/browse"
@@ -138,7 +139,7 @@ export function SkillBrowser({
         [rows, picked.chosen, install],
     )
 
-    useInput(
+    useKeys(
         (input, key) => {
             if (stage.kind === "done") {
                 onDone(stage.report)

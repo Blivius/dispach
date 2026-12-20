@@ -29,16 +29,18 @@ import { EventBus } from "../events/bus.ts"
 import type { EnvSource } from "../manifest/env.ts"
 import { type ManifestHeader, readManifestHeader } from "../manifest/header.ts"
 import {
+    beforeLoad,
+    filesOf,
     type LoadedManifest,
     loadManifest,
     loadManifestFromObject,
-    manifestEnv,
 } from "../manifest/load.ts"
 import { resolveProviders } from "../manifest/providers.ts"
 import type { AgentManifest, TeamMemberConfig } from "../manifest/schema.ts"
 import type { MediaProviderFactory } from "../media/provider.ts"
 import type { PlanCredentials } from "../model/chatgpt-plan.ts"
 import type { FetchLike } from "../model/provider.ts"
+import type { CredentialSource } from "../model/roles.ts"
 import { BUILT_IN_TRANSPORTS, type ModelTransport } from "../model/transport.ts"
 import {
     agentPluginSupply,
@@ -63,7 +65,7 @@ import {
     type RemotePeer,
 } from "../team/relay.ts"
 import { handoffTool } from "../team/supervisor.ts"
-import type { ApprovalRequest } from "../tools/execute.ts"
+import type { Approver } from "../tools/execute.ts"
 import { ToolRegistry } from "../tools/registry.ts"
 import type { ScriptRunner, Tool, ToolProvider, ToolProviderFactory } from "../tools/types.ts"
 import { VERSION } from "../version.ts"
@@ -186,7 +188,7 @@ export interface RuntimeOptions {
      * Absent means nobody is reachable, which is the honest state for a schedule, a pipe, or an
      * unattended container, and `tools.policy.onNoApprover` decides what `ask` means there.
      */
-    readonly approve?: (request: ApprovalRequest) => Promise<boolean>
+    readonly approve?: Approver
     /** Directory for relative paths in object-form manifests. Defaults to `process.cwd()`. */
     readonly dir?: string
     readonly store?: StoreSource
@@ -208,9 +210,14 @@ export interface RuntimeOptions {
     /**
      * The signed-in ChatGPT plan (decision 18.3). A host passes it only when it is local — `run`, or
      * `serve` bound to loopback — so a public or shared host never spends one person's plan. Absent,
-     * a role on `options.auth: chatgpt` fails over to its fallbacks.
+     * a role on `options.auth: openai` fails over to its fallbacks.
      */
     readonly planCredentials?: PlanCredentials
+    /**
+     * Keys saved on this machine (decision 21.5), for a role that names one with `credential:`.
+     * Absent, such a role refuses the load and says to use `apiKeyEnv`.
+     */
+    readonly credentials?: CredentialSource
     /**
      * Media providers beyond the built-in `openai`, by the name `media.*.provider` selects. Supplied
      * by the host or by a plugin through `defineMediaProvider` — `aws` from media-aws.
@@ -2322,7 +2329,11 @@ async function prepareAgents(input: {
                 },
                 // The agent's `.env` under the real environment, as `PluginContext.env` promises.
                 // This was `options.env ?? process.env`, so a plugin never saw the agent's own file.
-                env: manifestEnv(manifestPath, envOptions(options)),
+                // Its files come from the same read, as a channel or a tool provider gets them.
+                ...beforeLoad(source, {
+                    ...envOptions(options),
+                    dir: options.dir ?? process.cwd(),
+                }),
                 bus,
                 ...(options.builtInPlugins === undefined
                     ? {}
@@ -2769,6 +2780,7 @@ function instantiateAgent(input: {
         ...(options.planCredentials === undefined
             ? {}
             : { planCredentials: options.planCredentials }),
+        ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
         mediaProviders: new Map(Object.entries(supply.mediaProviders)),
         // The manifest's live env, not the ambient one: it layers the real environment
         // over any `.env` beside the manifest, which is what the load-time key check
@@ -2939,6 +2951,7 @@ function buildProviders(
             providers.push(
                 factory({
                     dir: entry.dir,
+                    files: filesOf(entry),
                     env: entry.env,
                     config: selection.config,
                     agentId: entry.manifest.id,
@@ -3037,6 +3050,7 @@ export function buildChannels(
                 const transport = factory({
                     agentId: entry.manifest.id,
                     dir: entry.dir,
+                    files: filesOf(entry),
                     env: entry.env,
                     config,
                     id: channel.id,

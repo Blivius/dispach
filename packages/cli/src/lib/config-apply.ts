@@ -11,9 +11,15 @@
  * prints to a terminal and a caller that shows a line in a frame both get the same words.
  */
 
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { editManifest, HarnessError, manifestValueAt, parseSettingValue } from "@dispach/core"
+import {
+    type AgentFiles,
+    editManifest,
+    HarnessError,
+    manifestFiles,
+    manifestValueAt,
+    parseSettingValue,
+} from "@dispach/core"
 import { upsertEnv } from "#lib/dotenv-edit"
 import { telegramHandle } from "#lib/init-flow"
 import { MEDIA_PROVIDERS, TOOL_PROVIDERS } from "#lib/providers"
@@ -64,7 +70,8 @@ export async function applyAllow(
     channelId: string,
     handles: readonly string[],
 ): Promise<Applied> {
-    const source = readFileSync(manifestPath, "utf8")
+    const files = manifestFiles(manifestPath)
+    const source = files.readFileSync(manifestPath, "utf8")
     const channels = manifestValueAt(source, ["channels"])
     if (!Array.isArray(channels)) {
         throw new HarnessError({
@@ -99,6 +106,7 @@ export async function applyAllow(
         value: entries.map((entry, index) =>
             index === at ? { ...entry, allowFrom: unique } : entry,
         ),
+        files,
     })
     return {
         note:
@@ -117,8 +125,16 @@ export async function applyAllow(
  * credentials take — launchd hands a job almost no environment and a plist carries none on purpose — so
  * tightening it is right even when this command did not create it. `writeFileSync`'s mode applies only
  * when it creates the file, which is why the check afterwards is not redundant.
+ *
+ * `files` is `Agent.files` for a running agent. Under `confine` a `.env` that is a link to another
+ * agent's is refused, rather than read and rewritten.
  */
-export function applySecret(manifestPath: string, name: string, value: string): Applied {
+export function applySecret(
+    manifestPath: string,
+    name: string,
+    value: string,
+    files: AgentFiles = manifestFiles(manifestPath),
+): Applied {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
         throw new HarnessError({
             code: "cli_config_env_name_invalid",
@@ -136,11 +152,11 @@ export function applySecret(manifestPath: string, name: string, value: string): 
     }
 
     const path = envPathOf(manifestPath)
-    const before = existsSync(path) ? readFileSync(path, "utf8") : ""
+    const before = files.existsSync(path) ? files.readFileSync(path, "utf8") : ""
     const upsert = upsertEnv(before, name, value)
-    writeFileSync(path, upsert.text, { encoding: "utf8", mode: 0o600 })
-    const loose = (statSync(path).mode & 0o077) !== 0
-    if (loose) chmodSync(path, 0o600)
+    files.writeFileSync(path, upsert.text, { mode: 0o600 })
+    const loose = (files.statSync(path).mode & 0o077) !== 0
+    if (loose) files.chmodSync(path, 0o600)
 
     return {
         note: `${name} ${upsert.replaced ? "replaced" : "written"} in ${path}${loose ? " (tightened to 0600)" : ""}`,

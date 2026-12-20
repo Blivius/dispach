@@ -59,7 +59,6 @@ export {
 export {
     backgroundable,
     backgroundedCommands,
-    buildWrapper,
     commandLine,
     MAX_BACKGROUNDED,
     type RunEnding,

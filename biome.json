@@ -10,7 +10,8 @@
             "!developer-docs/reference/openapi.json",
             "!site/public/schema/agent.json",
             "!evals/**/results.json",
-            "!evals/index.json"
+            "!evals/index.json",
+            "!packages/cli/src/generated"
         ]
     },
     "formatter": {

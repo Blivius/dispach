@@ -23,6 +23,7 @@ import {
 } from "#lib/providers"
 import { ago } from "#lib/render"
 import { pluginRoot, storePath } from "#lib/sandbox"
+import { savedKeySource } from "#lib/saved-keys"
 import type { SessionsOptions } from "#lib/schema"
 
 function pad(value: string, width: number): string {
@@ -165,6 +166,7 @@ export async function sessionsCommand(options: SessionsOptions): Promise<number>
         mediaProviders: MEDIA_PROVIDERS,
         builtInPlugins: BUILT_IN_PLUGINS,
         pluginRoot: pluginRoot(),
+        credentials: savedKeySource(),
         scriptRunner: scriptRunner(),
         channels: CHANNELS,
         env: ambientEnv([options.manifestPath]),
