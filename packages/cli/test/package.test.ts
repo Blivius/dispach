@@ -17,7 +17,6 @@ import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { BRAND } from "@dispach/core"
-import { SANDHOLD_PLATFORMS } from "../../../scripts/lib/sandhold-version.ts"
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const ROOT = resolve(CLI, "..", "..")
@@ -85,34 +84,7 @@ describe("one published package", () => {
          * `verify:package` proves that install; this pins the shape.
          */
         expect(manifest.dependencies ?? {}).toEqual({})
-        expect(Object.keys(manifest.optionalDependencies ?? {}).sort()).toEqual([
-            "ink",
-            "react",
-            ...SANDHOLD_PLATFORMS.map((platform) => `sandhold-${platform}`),
-        ])
-    })
-
-    /**
-     * sandhold's platform packages are pinned at this package's own version, and each one says that
-     * version and its platform. npm installs the one matching `os` and `cpu` and skips a pin it cannot
-     * find **without an error**, so a mismatch here ships no sandbox and a green release.
-     */
-    test("pins sandhold's platform packages at its own version", () => {
-        for (const platform of SANDHOLD_PLATFORMS) {
-            const name = `sandhold-${platform}`
-            expect(manifest.optionalDependencies?.[name]).toBe(manifest.version)
-            const wrapper = JSON.parse(
-                readFileSync(
-                    join(ROOT, "crates", "sandhold", "npm", platform, "package.json"),
-                    "utf8",
-                ),
-            ) as { name: string; version: string; os: string[]; cpu: string[]; files: string[] }
-            const [os, cpu] = platform.split("-")
-            expect(wrapper).toMatchObject({ name, version: manifest.version, os: [os], cpu: [cpu] })
-            expect(wrapper.files).toEqual(["bin"])
-        }
-        const crate = readFileSync(join(ROOT, "crates", "sandhold", "Cargo.toml"), "utf8")
-        expect(crate).toContain(`\nversion = "${manifest.version}"`)
+        expect(Object.keys(manifest.optionalDependencies ?? {}).sort()).toEqual(["ink", "react"])
     })
 })
 

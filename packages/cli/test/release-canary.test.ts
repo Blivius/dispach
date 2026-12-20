@@ -4,12 +4,10 @@
  */
 
 import { describe, expect, test } from "bun:test"
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { canaryVersion } from "../../../scripts/canary.ts"
 import { canarySummary, schemaVersion } from "../../../scripts/canary-summary.ts"
-import { SANDHOLD_PLATFORMS, stampSandhold } from "../../../scripts/lib/sandhold-version.ts"
 import { compareVersions, parseVersion } from "../../../scripts/semver.ts"
 import { MIGRATIONS } from "../../core/src/store/sqlite/migrations.ts"
 
@@ -36,49 +34,6 @@ describe("canary versions", () => {
         expect(() => canaryVersion("next", 1)).toThrow()
         expect(() => canaryVersion("0.2.14", Number.NaN)).toThrow()
         expect(() => canaryVersion("0.2.14", 0)).toThrow()
-    })
-})
-
-describe("sandhold's version", () => {
-    /**
-     * Run on copies of the real files, so a file whose layout changed under the stamp fails here and
-     * not in a release job. Every copy moves, and a stamp from a version the files do not hold refuses.
-     */
-    test("moves every copy together, and refuses a tree that disagrees", () => {
-        const root = join(import.meta.dirname, "..", "..", "..")
-        const current = (
-            JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8")) as {
-                version: string
-            }
-        ).version
-        const copy = mkdtempSync(join(tmpdir(), "stamp-"))
-        try {
-            for (const file of [
-                "bun.lock",
-                "Cargo.lock",
-                "packages/cli/package.json",
-                "crates/sandhold/Cargo.toml",
-                ...SANDHOLD_PLATFORMS.map((p) => `crates/sandhold/npm/${p}/package.json`),
-            ]) {
-                cpSync(join(root, file), join(copy, file), { recursive: true })
-            }
-            stampSandhold(copy, current, "9.9.9-canary.1")
-            const read = (file: string) => readFileSync(join(copy, file), "utf8")
-            for (const p of SANDHOLD_PLATFORMS) {
-                expect(read(`crates/sandhold/npm/${p}/package.json`)).toContain(
-                    '"version": "9.9.9-canary.1"',
-                )
-                expect(read("packages/cli/package.json")).toContain(
-                    `"sandhold-${p}": "9.9.9-canary.1"`,
-                )
-            }
-            expect(read("crates/sandhold/Cargo.toml")).toContain('\nversion = "9.9.9-canary.1"')
-            expect(read("Cargo.lock")).toContain('name = "sandhold"\nversion = "9.9.9-canary.1"')
-            expect(read("bun.lock")).not.toContain(`"sandhold-linux-x64": "${current}"`)
-            expect(() => stampSandhold(copy, current, "9.9.9")).toThrow(/expected one/)
-        } finally {
-            rmSync(copy, { recursive: true, force: true })
-        }
     })
 })
 
