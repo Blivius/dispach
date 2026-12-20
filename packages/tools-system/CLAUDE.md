@@ -64,19 +64,14 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   runtime leak was the same bug: `unref()` is not reaping. There is now a registry, a cap of 8, and
   `ToolProvider.stop()`, which `Runtime.stop` calls. Kill by process *group* — `sh -c "a | b | c"`
   killed by pid orphans two of three.
-- **sandhold's settings file must live where a confined command cannot write.** It decides the next
-  command's reach, so one written into the agent's `.tmp` (a write root) could be rewritten by the
-  command it confines and widen every later one. It goes in the runtime's spill directory, named by its
-  content. The same goes for anything the runtime opens by path: command output lived in `.tmp/spill`, and a
-  command replaced the folder with a link to another agent's (21.52). And read `HOME` before `homedir()`: Bun's keeps the value it started with, so a test that
-  moves `HOME` saw macOS's deny list built from the real one.
+- **Nothing the runtime opens by path may live where a confined command can write.** Command output
+  used to live in `.tmp/spill`, and a command replaced the folder with a link to another agent's
+  (21.52); it now lives in the runtime's own output directory. And read `HOME` before `homedir()`:
+  Bun's keeps the value it started with.
 - **`/bin/sh` is bash on macOS and dash in the image, so test a change to `WRAPPER` under both.** dash has no
   two-digit descriptors and bash keeps saved ones at 10: a command's own `exec 10>file` landed on the status
-  under bash only. Use `bash --posix`, which is what `sh` is there. The sandhold half of the suite runs only
-  with `DISPACH_SANDHOLD` set or the platform package built; without either it tests the Python launcher.
-- **Under `confine` on Linux a command's places go to the sandbox as held descriptors** (`heldPlaces`,
+  under bash only. Use `bash --posix`, which is what `sh` is there.
+- **Under `confine` on Linux a command's places go to the launcher as held descriptors** (`heldPlaces`,
   `/proc/self/fd/N` from fd 3), because another agent's write root can contain this one's and swap it
-  for a link between the check and the sandbox reading it (21.56). Anything that adds a place goes
-  through `heldPlaces`, and the launcher closes fds 3 and up before it runs the command. A race test
-  under sandhold must keep the swapping shell in the foreground (`wait`): sandhold ends background
-  children when the shell exits, so the test passes without racing.
+  for a link between the check and the launcher reading it (21.56). Anything that adds a place goes
+  through `heldPlaces`, and the launcher closes fds 3 and up before it runs the command.

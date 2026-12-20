@@ -16,14 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # sandhold at the canary's version: `dispach@canary` pins its platform packages exactly.
-  sandhold:
-    uses: ./.github/workflows/sandhold.yml
-    with:
-      canary: ${{ github.run_number }}
-
   npm:
-    needs: sandhold
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -56,14 +49,8 @@ jobs:
         run: echo "version=$(bun scripts/canary.ts ${{ github.run_number }})" >> "$GITHUB_OUTPUT"
 
       # Packs the stamped tree, installs it into an empty directory and runs it, as release.yml does.
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: sandhold-*
-          merge-multiple: true
-      - run: for t in sandhold-*.tar; do tar -xf "$t"; done && ls -l crates/sandhold/npm/*/bin/sandhold
-
       - name: verify the package
-        run: bun run verify:package --sandhold
+        run: bun run verify:package
 
       - name: NPM_TOKEN is set
         run: |
@@ -75,15 +62,6 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       # `--tag canary` is what keeps `npm i dispach` on the last release.
-      # sandhold's packages before dispach, which pins them; npm would install a missing one as nothing.
-      - name: publish sandhold
-        run: |
-          for dir in crates/sandhold/npm/*/; do
-            (cd "$dir" && npm publish --access public --provenance --tag canary)
-          done
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
       - name: publish
         working-directory: packages/cli
         run: npm publish --access public --provenance --tag canary

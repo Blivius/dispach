@@ -77,14 +77,6 @@ result yet), **fix** (the prose and the evidence disagree), **remove** (no evide
 | Delegation cuts the parent's prompt by 31.6% | Fixture-only run, no results file | — | Never run against a real endpoint; total tokens went **up** | needs-run |
 | Routing bulk tool work to a subagent pays for itself | `evals/subagents/results.json` is a dry run against canned answers | — | The README says so: mechanics only, pass rates meaningless | needs-run |
 
-## Sandbox (sandhold)
-
-| Claim | Evidence | Scope | Limitation | Status |
-| --- | --- | --- | --- | --- |
-| On Linux sandhold adds about 1 ms to a command, with or without a domain list; the mount layer adds a walk of the write roots, about 170 ms for a 131,000-entry checkout | `evals/sandhold/results.json` (2026-12-13) | `sh -c true`, median of 50, Docker Desktop's 7.0 kernel, both modes | One machine; the walk grows with the workspace. macOS's numbers (decision 21.38) are not committed here | verified |
-| sandhold's measured limits stop a command a little past the limit: a fork bomb against 64 processes at 71 to 183, Python allocating as fast as it can against 256 MB at 308 to 427 MB; a command with measured limits still costs under 1 ms more than unconfined (0.75 ms against 0.2) | `evals/sandhold/results.json` (2026-12-14) | Linux, Docker's default seccomp profile (the bomb) and both modes (memory), five runs each | One machine; the overshoot grows with how fast the command forks or allocates. With a user namespace the kernel holds the process count exactly | verified |
-| The escape suite's attacks fail under sandhold on macOS and Linux, and srt agrees except where `EXPLAINED` says why | `crates/sandhold/README.md` (Tests), `crates/sandhold/tests/escape.rs`, `crates/sandhold/tests/linux/run.sh` | 82 cases; srt 0.0.83 as the oracle | Cases of our own design; a pass is not proof of no escape | verified |
-
 ## Self-configuration
 
 | Claim | Evidence | Scope | Limitation | Status |

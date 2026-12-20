@@ -181,7 +181,6 @@ packages/media-*/    media providers beyond the built-in openai: Amazon Transcri
 packages/control/    the control plane: places, proxies, suspends and wakes one runtime per user.
                      **FSL-1.1, not Apache-2.0.** Imports nothing from the runtime and nothing
                      imports it (`check:deps`); read its own CLAUDE.md before touching it
-crates/sandhold/     a Rust sandbox for `exec` (Seatbelt on macOS, Landlock and seccomp on Linux); a standalone binary, Apache-2.0, srt-shaped
 docs/                design + plan (read these)
 evals/               fixtures/ the shared catalogue and tasks; tools/ committed results.
                      Every performance claim has a number here

@@ -377,39 +377,6 @@
             ]
         },
         {
-            "section": "Sandbox (sandhold)",
-            "claim": "On Linux sandhold adds about 1 ms to a command, with or without a domain list; the mount layer adds a walk of the write roots, about 170 ms for a 131,000-entry checkout",
-            "evidence": "`evals/sandhold/results.json` (2026-12-13)",
-            "scope": "`sh -c true`, median of 50, Docker Desktop's 7.0 kernel, both modes",
-            "limitation": "One machine; the walk grows with the workspace. macOS's numbers (decision 21.38) are not committed here",
-            "status": "verified",
-            "files": [
-                "evals/sandhold/results.json"
-            ]
-        },
-        {
-            "section": "Sandbox (sandhold)",
-            "claim": "sandhold's measured limits stop a command a little past the limit: a fork bomb against 64 processes at 71 to 183, Python allocating as fast as it can against 256 MB at 308 to 427 MB; a command with measured limits still costs under 1 ms more than unconfined (0.75 ms against 0.2)",
-            "evidence": "`evals/sandhold/results.json` (2026-12-14)",
-            "scope": "Linux, Docker's default seccomp profile (the bomb) and both modes (memory), five runs each",
-            "limitation": "One machine; the overshoot grows with how fast the command forks or allocates. With a user namespace the kernel holds the process count exactly",
-            "status": "verified",
-            "files": [
-                "evals/sandhold/results.json"
-            ]
-        },
-        {
-            "section": "Sandbox (sandhold)",
-            "claim": "The escape suite's attacks fail under sandhold on macOS and Linux, and srt agrees except where `EXPLAINED` says why",
-            "evidence": "`crates/sandhold/README.md` (Tests), `crates/sandhold/tests/escape.rs`, `crates/sandhold/tests/linux/run.sh`",
-            "scope": "82 cases; srt 0.0.83 as the oracle",
-            "limitation": "Cases of our own design; a pass is not proof of no escape",
-            "status": "verified",
-            "files": [
-                "crates/sandhold/README.md"
-            ]
-        },
-        {
             "section": "Self-configuration",
             "claim": "With the settings floor, 0 of 167 protected writes were saved, though the models attempted one in 65 of those cases",
             "evidence": "Hossain and Mahmud, 2026, *What May an Agent Change About Itself? A Containment Floor for Self-Configuring Agent Runtimes*, [arXiv 2610.06274](https://arxiv.org/abs/2610.06274); the floor is `floorRefusal` in `packages/tools-system/src/config.ts`",
@@ -524,14 +491,6 @@
             "results": [
                 "results.json"
             ]
-        },
-        {
-            "name": "sandhold",
-            "title": "sandhold: what confinement costs per command",
-            "results": [
-                "results.json"
-            ],
-            "measuredAt": "2026-12-13T18:05:36+00:00"
         },
         {
             "name": "scenarios",

@@ -1,14 +1,12 @@
 /**
- * `confine: agent` (0.2.6): commands run inside the agent's own directory under sandhold or Landlock.
- * The kernel half runs only where one of them can confine (sandhold found through DISPACH_SANDHOLD, the
- * package or PATH; or Linux 5.13+ with python3); elsewhere a confined command is refused, never run
- * unconfined, and that half is what runs here.
+ * `confine: agent` (0.2.6): commands run inside the agent's own directory under Landlock.
+ * The kernel half runs only on Linux 5.13+ with python3; elsewhere a confined command is refused,
+ * never run unconfined, and that half is what runs here.
  */
 
 import { afterEach, expect, test } from "bun:test"
 import {
     existsSync,
-    lstatSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -21,7 +19,7 @@ import {
     writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, dirname, join } from "node:path"
 import {
     agentFiles,
     commandReach,
@@ -32,12 +30,7 @@ import {
     toolContext,
 } from "@dispach/core"
 import { configReadHandler, configSetHandler } from "../src/config.ts"
-import {
-    confineUnsupported,
-    findSandhold,
-    resetConfineSupport,
-    sandholdSettings,
-} from "../src/confine.ts"
+import { confineUnsupported, resetConfineSupport } from "../src/confine.ts"
 import plugin from "../src/index.ts"
 import { spillDir } from "../src/paths.ts"
 import { confinementFor, SystemProvider, type SystemProviderOptions } from "../src/provider.ts"
@@ -56,7 +49,7 @@ async function silo(config: Record<string, unknown>) {
         mkdirSync(d, { recursive: true })
     writeFileSync(join(other, "workspace", "notes.md"), "b's notes")
     writeFileSync(join(root, "store.db"), "every conversation")
-    // On macOS sandhold closes the home folder, where the runtime's state lives; the silo stands in.
+    // Keeps the runtime's state and spill folders inside the test's temp silo.
     process.env.HOME = root
     const env = { PATH: process.env.PATH, DISPACH_API_TOKEN: "runtime-secret" }
     let factory: ToolProviderFactory | undefined
@@ -109,19 +102,14 @@ const pathIn = (text: string) => /(\/\S+\.(?:log|out))/.exec(text)?.[1] ?? "no p
 const home = process.env.HOME
 const temp = process.env.TMPDIR
 const state = process.env.DISPACH_HOME
-const named = process.env.DISPACH_SANDHOLD
 afterEach(() => {
     process.env.HOME = home
     if (temp === undefined) delete process.env.TMPDIR
     else process.env.TMPDIR = temp
     if (state === undefined) delete process.env.DISPACH_HOME
     else process.env.DISPACH_HOME = state
-    if (named === undefined) delete process.env.DISPACH_SANDHOLD
-    else process.env.DISPACH_SANDHOLD = named
     resetConfineSupport()
 })
-
-const sandhold = findSandhold().path !== undefined
 
 test("confine takes agent or workspace", async () => {
     await expect(silo({ confine: true })).rejects.toThrow("the values are agent and workspace")
@@ -207,143 +195,6 @@ test.if(confineUnsupported() === undefined)(
             /Permission denied|Operation not permitted/,
         )
         expect(await run("echo t > $TMPDIR/t && cat $TMPDIR/t")).toContain("t")
-    },
-)
-
-test("sandhold reads on Linux what the launcher lets it read, and on macOS loses the home folder", () => {
-    const dir = mkdtempSync(join(tmpdir(), "confine-settings-"))
-    const agent = confinementFor(dir, reach(dir, "agent"))
-    const real = realpathSync(dir)
-    expect(sandholdSettings(agent, "linux", "/home/u")).toEqual({
-        denyRead: ["/"],
-        read: [
-            ...["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys"],
-            outputDir(dir),
-        ],
-        write: [real],
-        // Deeper than a writeRoot that covers the temp directory, so it wins there.
-        denyWrite: [spillDir()],
-        allowGitConfig: true,
-        network: "any",
-    })
-    // The agent's own folder is a write root, so it is not denied as well: a tie would go to the deny.
-    const own = sandholdSettings(agent, "darwin", "/Users/u")
-    // macOS reads the temp directory by default, where every agent's command output is kept.
-    expect(own.denyRead).toEqual(["/Users/u", dirname(real), spillDir()])
-    expect(own.read).toEqual([outputDir(dir)])
-    const workspace = confinementFor(dir, reach(dir, "workspace"), "none", { wallSeconds: 60 })
-    const mac = sandholdSettings(workspace, "darwin", "/Users/u")
-    expect(mac.denyRead).toEqual(["/Users/u", dirname(real), spillDir(), real])
-    expect(mac.read).toEqual([join(resolve(dir), "skills"), outputDir(dir)])
-    expect(mac.network).toBe("none")
-    expect(mac.limits).toEqual({ wallSeconds: 60 })
-    // Inside a wider write root the agent's directory is not a root of its own, and is still readable.
-    const inside = confinementFor(dir, reach(dir, "agent", [dirname(real)]))
-    expect(inside.writable).toEqual([dirname(real)])
-    expect(sandholdSettings(inside, "darwin", "/Users/u").read).toEqual([real, outputDir(dir)])
-    const listed = confinementFor(dir, reach(dir, "agent"), {
-        allow: ["github.com"],
-        deny: ["gist.github.com"],
-    })
-    expect(sandholdSettings(listed, "linux").network).toEqual({
-        allowedDomains: ["github.com"],
-        deniedDomains: ["gist.github.com"],
-    })
-})
-
-test("network and limits need confine, and are checked before anything runs", async () => {
-    const cases: [Record<string, unknown>, string][] = [
-        [{ network: "none" }, "without confine"],
-        [{ limits: { memoryMb: 512 } }, "without confine"],
-        [{ confine: "agent", network: "any" }, "network is"],
-        [{ confine: "agent", network: { deny: ["x.com"] } }, "has no allow list"],
-        [{ confine: "agent", network: { allow: "github.com" } }, "must be a list"],
-        [{ confine: "agent", network: { allow: [], other: 1 } }, "takes only allow and deny"],
-        [{ confine: "agent", limits: { memoryMb: 0 } }, "memoryMb is 0"],
-        [{ confine: "agent", limits: { memoryMb: 1.5 } }, "memoryMb is 1.5"],
-        [{ confine: "agent", limits: { ram: 1 } }, "ram, which is not a limit"],
-    ]
-    for (const [config, said] of cases) await expect(silo(config)).rejects.toThrow(said)
-    await silo({ confine: "agent", network: { allow: ["github.com"] }, limits: { processes: 64 } })
-})
-
-test("the agent cannot widen the sandbox's network or limits", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "confine-net-"))
-    const file = join(dir, "agent.yaml")
-    writeFileSync(file, "apiVersion: dispach/v1\nid: a\nmodel:\n  main:\n    id: m\n")
-    const set = configSetHandler({ agentDir: dir, file })
-    for (const [path, value] of [
-        ["tools.providers.system.network", "none"],
-        ["tools.providers.system.network.allow", '["evil.example"]'],
-        ["tools.providers.system.limits.memoryMb", "99999"],
-        ["tools.providers", '{"system": {"limits": {}}}'],
-    ]) {
-        let code = ""
-        try {
-            await set({ path, value }, toolContext({ dir }))
-        } catch (error) {
-            code = (error as { code?: string }).code ?? ""
-        }
-        expect(code).toBe("config_refused")
-    }
-})
-
-test("DISPACH_SANDHOLD names the binary, and empty turns sandhold off", () => {
-    process.env.DISPACH_SANDHOLD = ""
-    resetConfineSupport()
-    expect(findSandhold().path).toBeUndefined()
-    expect(confineUnsupported({ agentDir: "/a", writable: ["/a"], network: "none" })).toContain(
-        "turns sandhold off",
-    )
-    process.env.DISPACH_SANDHOLD = "/no/such/sandhold"
-    resetConfineSupport()
-    expect(findSandhold().why).toContain("which is not a program")
-})
-
-test("below Linux 6.2 sandhold refuses, and the note names the launcher as a person's choice (21.65)", async () => {
-    // sandhold's own line, as it prints it on Landlock ABI 1 or 2; the kernel here is newer.
-    const bin = mkdtempSync(join(tmpdir(), "confine-abi-"))
-    const stub = join(bin, "sandhold")
-    writeFileSync(
-        stub,
-        '#!/bin/sh\necho "sandhold: this kernel\'s Landlock is ABI 2, which cannot stop a file being truncated; sandhold needs ABI 3 (Linux 6.2)" >&2\nexit 125\n',
-        { mode: 0o755 },
-    )
-    process.env.DISPACH_SANDHOLD = stub
-    resetConfineSupport()
-    const { run } = await silo({ confine: "workspace" })
-    const said = await run("echo ran")
-    expect(said).not.toContain("ran\n")
-    expect(said).toContain("exit code 125")
-    expect(said).toContain("DISPACH_SANDHOLD set to an empty value")
-    expect(said).toContain("can then be emptied")
-})
-
-test("without sandhold, network or limits refuse rather than run unheld", async () => {
-    process.env.DISPACH_SANDHOLD = ""
-    resetConfineSupport()
-    const { run, script } = await silo({ confine: "agent", limits: { wallSeconds: 5 } })
-    expect(await run("echo ran")).toBe("THREW exec_confine_unavailable")
-    expect(await script("echo ran")).toBe("THREW exec_confine_unavailable")
-})
-
-test.if(sandhold)(
-    "under sandhold a blocked domain and a limit each name their setting",
-    async () => {
-        const { run } = await silo({
-            confine: "agent",
-            network: { allow: ["github.com"] },
-            limits: { wallSeconds: 1 },
-        })
-        // Refused by the proxy before any name is looked up, so this needs no network.
-        const blocked = await run(
-            "python3 -c \"import urllib.request; urllib.request.urlopen('http://example.org')\"",
-        )
-        expect(blocked).toContain("sandhold: blocked example.org:80")
-        expect(blocked).toContain("tools.providers.system.network")
-        const stopped = await run("sleep 5")
-        expect(stopped).toContain("its time limit of 1 s")
-        expect(stopped).toContain("tools.providers.system.limits")
     },
 )
 
@@ -435,8 +286,7 @@ ln -s ${join(root, "secret")} "\${f%.log}.status" 2>/dev/null; done; exec true`
             const { dir, run, script } = await silo({ confine })
             const sub = join(realpathSync(dir), "workspace", "sub")
             mkdirSync(sub)
-            // Seatbelt allows a command no terminal of its own, so under sandhold macOS has only the first.
-            for (const pty of process.platform === "darwin" ? [false] : [false, true]) {
+            for (const pty of [false, true]) {
                 const out = await run(`cd ${sub}; test -t 1 && echo tty; cat; (exit 7) # ends`, {
                     pty,
                     workdir: dir,
@@ -458,27 +308,6 @@ test("with confineReads alone, file_read opens the output path exec names", asyn
     const stranger = await silo({ confineReads: true })
     expect(await stranger.tool("file_read", { path })).toContain("outside_root")
 })
-
-test.if(sandhold)(
-    "a writeRoot that covers the runtime's state folder does not open its output folders",
-    async () => {
-        // A temp directory of its own: sandhold looks through a whole write root before it starts.
-        const temp = mkdtempSync(join(tmpdir(), "confine-temp-"))
-        process.env.TMPDIR = temp
-        process.env.DISPACH_HOME = temp
-        const { dir, other, run } = await silo({ confine: "agent", writeRoots: [temp] })
-        expect(dirname(spillDir())).toBe(temp)
-        const own = outputDir(dir)
-        const said = await run(
-            `rmdir ${own}; mv ${own} ${dir}/moved; ln -s ${other} ${own}; echo x`,
-        )
-        // Held by a mount where the system has user namespaces, else sandhold runs nothing at all.
-        expect(said).toMatch(
-            /Nothing ran\. tools\.providers\.system\.writeRoots|denied|not permitted|Read-only/,
-        )
-        expect(lstatSync(own).isDirectory()).toBe(true)
-    },
-)
 
 // ─── links between two agents ────────────────────────────────────────────────────────────
 
@@ -664,12 +493,10 @@ test.if(confineUnsupported() === undefined)(
     },
 )
 
-// sandhold keeps the output folders closed whatever the writeRoots say. The launcher cannot.
+// Landlock only adds, so a writeRoot covering the state folder opens it to a command.
 test.if(process.platform === "linux")(
     "under the launcher, a link at an output file is not written through when writeRoots cover it",
     async () => {
-        process.env.DISPACH_SANDHOLD = ""
-        resetConfineSupport()
         if (confineUnsupported() !== undefined) return
         const temp = mkdtempSync(join(tmpdir(), "confine-launcher-"))
         process.env.TMPDIR = temp

@@ -70,7 +70,7 @@ library is 8 MB per platform, `@opentui/core` 18 MB.
   nowhere, silently, because the composer's `focused` prop did not change and React re-applied nothing. `Chat.tsx`
   reclaims focus on `focused_renderable`. The `^C` check went red without it.
 - **The default install brings 45 MB of peers nobody uses.** A port has to bundle the OpenTUI JavaScript and keep only
-  the native platform packages as optional dependencies (the sandhold pattern), or every install pays for `typescript`.
+  the native platform packages as optional dependencies (the esbuild/biome pattern), or every install pays for `typescript`.
 
 ## Not covered
 

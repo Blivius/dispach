@@ -245,6 +245,6 @@ export function execConfineUnavailable(why: string): ToolError {
     return new ToolError({
         code: "exec_confine_unavailable",
         message: `Commands cannot run here: this agent is confined to its own directory, and ${why}.`,
-        hint: `Use the file tools instead, which are confined without the kernel's help. Whoever runs this agent needs sandhold (the sandhold-<os>-<arch> package, or ${BRAND.envPrefix}SANDHOLD naming the binary), or on Linux without network or limits, Landlock (5.13 or later) and python3; or to remove tools.providers.system.confine.`,
+        hint: "Use the file tools instead, which are confined without the kernel's help. Whoever runs this agent needs Linux with Landlock (5.13 or later) and python3, or to remove tools.providers.system.confine.",
     })
 }

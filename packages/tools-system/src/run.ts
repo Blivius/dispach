@@ -131,7 +131,7 @@ export interface RunRequest {
     /** Merged stdout and stderr. */
     readonly outPath: string
     /**
-     * Run inside the agent's own directory under sandhold or Landlock (`confine.ts`). `TMPDIR` and `HOME` move
+     * Run inside the agent's own directory under Landlock (`confine.ts`). `TMPDIR` and `HOME` move
      * to its private temp; `outPath` must be somewhere the command cannot write.
      */
     readonly confine?: Confinement
@@ -215,8 +215,8 @@ export const WRAPPER = [
 ].join("\n")
 
 /**
- * Confined, the status arrives as stdin and moves to 3 here: sandhold lets nothing above 2 through to a
- * command on Linux, so that no file its caller holds open escapes the sandbox.
+ * Confined, the status arrives as stdin and moves to 3 here: the launcher receives held descriptors
+ * from 3 on and closes them before running the command.
  */
 const STATUS_FROM_STDIN = 'exec 3<&0 </dev/null; exec "$@"'
 
@@ -297,7 +297,7 @@ export async function runCommand(request: RunRequest): Promise<RunResult> {
     const { file, args, held } =
         request.confine === undefined
             ? { ...line, held: [] }
-            : await confinedCommand(request.confine, "/bin/sh", [
+            : confinedCommand(request.confine, "/bin/sh", [
                   "-c",
                   STATUS_FROM_STDIN,
                   "sh",

@@ -30,7 +30,6 @@
 import { realpath, stat } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
 import {
-    BRAND,
     plainFiles,
     type Tool,
     type ToolContext,
@@ -168,7 +167,7 @@ export function execHandler(options: ExecOptions): ToolHandler {
     return async (args, context) => {
         const command = typeof args.command === "string" ? args.command.trim() : ""
         if (options.confine !== undefined) {
-            const why = confineUnsupported(options.confine)
+            const why = confineUnsupported()
             if (why !== undefined) throw execConfineUnavailable(why)
         }
         if (command === "") throw execCommandEmpty()
@@ -242,7 +241,6 @@ export function execHandler(options: ExecOptions): ToolHandler {
             clamped,
             timeoutMs,
             path: outPath,
-            confined: options.confine !== undefined,
         })
     }
 }
@@ -267,8 +265,6 @@ interface RenderInput {
     readonly clamped: boolean
     readonly timeoutMs: number
     readonly path: string
-    /** Under `confine`, where sandhold's own refusals carry the setting that decides them. */
-    readonly confined?: boolean
 }
 
 /**
@@ -303,36 +299,6 @@ export function render(input: RenderInput): string {
         notes.push(`Failed with exit code ${input.run.code}.`)
     } else if (input.run.killedBy !== undefined) {
         notes.push(`Ended on signal ${input.run.killedBy}.`)
-    }
-
-    if (input.confined === true) {
-        const said = `${input.observation.head}\n${input.observation.tail}`
-        if (/^sandhold: blocked /m.test(said)) {
-            notes.push(
-                "The sandbox refused a connection: only the domains in tools.providers.system.network are reachable. A person sets that list; you cannot.",
-            )
-        }
-        if (/^sandhold: the command (passed|wrote a file past)/m.test(said)) {
-            notes.push(
-                "A resource limit stopped it (tools.providers.system.limits), which a person sets. Do less at once, or ask them for more.",
-            )
-        }
-        if (
-            /^sandhold: this kernel's Landlock is ABI \d+, which cannot stop a file being truncated/m.test(
-                said,
-            )
-        ) {
-            // The launcher is reachable only by asking for it: below ABI 3 it cannot stop a command
-            // emptying any file this user owns, other agents' and the store included (21.65).
-            notes.push(
-                `Nothing ran. This kernel is older than Linux 6.2, where the sandbox cannot stop a command emptying files that are not the agent's. A person upgrades the kernel, or starts the runtime with ${BRAND.envPrefix}SANDHOLD set to an empty value, which uses the python3 launcher: it still keeps writes inside the agent's places, but any file this user owns can then be emptied. You cannot change this.`,
-            )
-        }
-        if (/^sandhold: .* is denied inside a write root/m.test(said)) {
-            notes.push(
-                `Nothing ran. tools.providers.system.writeRoots covers the folder the runtime keeps command output in, and this system cannot keep it closed. A person narrows writeRoots, or starts the runtime with ${BRAND.envPrefix}HOME outside them; you cannot.`,
-            )
-        }
     }
 
     if (input.run.cwdAfter !== undefined && input.run.cwdAfter !== input.cwd) {

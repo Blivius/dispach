@@ -19,8 +19,6 @@ node_modules
 dist
 **/dist
 *.tsbuildinfo
-# Cargo's output, hundreds of MB. The image's sandhold stage builds its own.
-target
 
 # History. Large, and carries every secret ever committed and reverted.
 .git

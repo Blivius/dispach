@@ -982,16 +982,3 @@ repository-wide brief, hard rules and cross-cutting gotchas are in the root `CLA
   binary imports or the command runs yesterday's provider code from a stale `dist`. Both were
   undocumented until the README grew a setup section; the second is already a recorded hazard, and it
   presents as "your change is correct, the test fails, and the stack trace points into `dist`".
-
-- **npm installs an optional dependency it cannot find as nothing, and exits 0.** Measured on npm 11
-  and bun 1.4.5 alike. The four `sandhold-<os>-<arch>` pins are optional, because each machine
-  installs only the one matching its `os` and `cpu`. So a release whose platform packages did not
-  publish, or whose pins name another version, ships green with no sandbox in it. The CLI then falls
-  back to Python on Linux and refuses `confine` on macOS. Three things hold this:
-  `package.test.ts` pins the versions together, `verify:package --sandhold` installs the wrapper
-  tarball **beside** the CLI's (the only way to satisfy the pin before publishing), and release.yml's
-  `npm-installs` installs from the registry on three platforms and resolves the package the way
-  tools-system does. The standalone builder strips whichever `sandhold-*` npm installed for the
-  builder, because one install serves four targets. **Homebrew hits the same hole on purpose:** it
-  runs npm with `--min-release-age=1`, so for a day after each release the pin is too young and is
-  skipped. The formula therefore installs sandhold from its own `resource`, never from the pin.

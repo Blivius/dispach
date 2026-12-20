@@ -1,7 +1,7 @@
-# 29 — Onboarding, sign-in, model discovery, approvals, the TUI and `sandhold`
+# 29 — Onboarding, sign-in, model discovery, approvals and the TUI
 
-Planned with Moeen on 2026-12-10, after a grill and five read-throughs of other harnesses and providers. Decisions 21.1–21.16 hold the
-reasoning, and 21.17–21.35 what changed while building. This file sets the order and the bar. Each phase gets one GitHub issue and one branch off `development`.
+Planned with Moeen on 2026-12-10, after a grill and five read-throughs of other harnesses and providers. Decisions 21.1–21.10 hold the
+reasoning, and 21.17–21.36 what changed while building. This file sets the order and the bar. Each phase gets one GitHub issue and one branch off `development`.
 
 | Phase | What | Status |
 | --- | --- | --- |
@@ -10,12 +10,11 @@ reasoning, and 21.17–21.35 what changed while building. This file sets the ord
 | 42 | The wizard and web onboarding: provider → auth → endpoint → key → models → primary + fallback → verify | 42a (CLI wizard) and 42b (web) built 2026-12-11; container runs done 2026-12-15, the Telegram turn pending |
 | 43 | Approvals in the TUI: an approver for `run`, the approval card, "don't ask again", `ask` for new agents | built, 2026-12-12; live embedded, attached and in the image |
 | 44 | Input on Ink 8: one key per keypress in every terminal (21.30) | built, 2026-12-13; `keys` in Warp still to confirm by hand |
-| 45 | `sandhold`: a Rust sandbox for `exec` (macOS + Linux, network allowlist, limits) | macOS filesystem and network, Linux, limits, `confine` and the release, built 2026-12-13/14 (21.37 to 21.42) |
 | 46 | Lean `init`: the approval card asks, so `init` stops asking about access, the web, apps, channels, skills, the service and the location (21.34) | built, 2026-12-13 |
 | 47 | The chat on OpenTUI (21.43) | planned, after 0.5.0 |
 | 48 | The `init` wizard on `@clack/prompts` (21.43) | planned, after 47 |
 
-40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44, then 46. 45 touches none of the others' files.
+40, 41 and 42 ship together as one onboarding release. 43 comes next, then 44, then 46.
 
 ## What was wrong (2026-12-10, `development` at 0.4.3)
 
@@ -46,7 +45,6 @@ reasoning, and 21.17–21.35 what changed while building. This file sets the ord
 | OpenTUI 0.9.17 (2026-12-07) | Node through `node:ffi` (Stability 1, flag), Node tests on 3 platforms, no Node CI for `@opentui/react`, 7–10 MB native binary per platform, roughly weekly 0.x releases | npm, `gh api anomalyco/opentui` |
 | Ink 8.0.0 (2026-10-03) | Requires React ≥ 19.3. Mouse reports no longer reach `useInput` | npm |
 | Claude Code permissions doc | The card: tool type title, intent line, exact command, numbered options, "don't ask again for `<prefix>`" shown in full, Tab to amend, Esc cancels | code.claude.com/docs/en/permissions |
-| `@anthropic-ai/sandbox-runtime` 0.0.83 | The oracle for sandhold's escape suite on macOS (`blivius-hq/research/2026-12-10-sandbox-runtime.md`) | npm |
 
 ## Phase 40 — provider foundation
 
@@ -152,7 +150,7 @@ Built in 42b (decision 21.22):
 - An optional `note` on the resolution (append-only).
 - New agents get `mode: ask` plus a read-only allow-list.
 
-**Non-goals.** Approvals from Telegram; sandbox auto-allow (21.16).
+**Non-goals.** Approvals from Telegram; sandbox auto-allow.
 
 Built in 43 (decisions 21.23 to 21.28):
 - Core: `Approver` may answer `{granted, note}`, and the note becomes the refusal the model reads. `unattended` on
@@ -244,69 +242,6 @@ changing what an existing agent has.
 - The wizard never shows a withdrawn question, and a flag that sets a parent still asks its follow-up.
 - `channels pair <agent> telegram` adds, saves the token and validates.
 - The suite passes with a real host running on the machine.
-
-## Phase 45 — `sandhold`
-
-**Deliverables.**
-- `crates/sandhold`, run as `sandhold --settings <file> -- <cmd>`.
-  - macOS: a Seatbelt profile.
-  - Linux: Landlock filesystem rules plus ABI v4 TCP.
-  - A CONNECT allowlist proxy.
-  - Resource limits.
-  - An escape suite run against srt on macOS and the Python launcher on Linux.
-- A `sandhold` backend for `confine`, and the manifest fields `tools.providers.system.network.allow` and `.limits`.
-- A cargo release matrix. The binary ships as unscoped npm packages `sandhold-<os>-<arch>` (no `@dispach` scope exists, O.2),
-  and also inside the archives, the brew formula and the image.
-
-**Non-goals.** UDP filtering via seccomp (21.14 ceiling); Windows; a sandbox that auto-allows approvals.
-
-**Built so far (2026-12-14): the macOS filesystem (21.37) and network (21.38), Linux (21.39), and limits (21.40).** `crates/sandhold` (Rust, serde and libc), `sandhold --settings <file>
-[--print-profile] -- <cmd>`; the settings and their rules are in its `README.md`. The escape suite (`tests/escape.rs`, 62 cases on a
-fake machine, 5 of them online behind `SANDHOLD_NET=1`) runs every case unconfined first, where each attack must succeed, then under
-sandhold, then under srt when `SANDHOLD_SRT` names it. srt 0.0.83 agrees on every case but six, each explained in the suite: two
-files srt leaves open, the write root inside a `denyRead`, UDP to the proxy's port, and two HTTPS clients that srt breaks (its
-trust services are closed and it does not set `NODE_USE_ENV_PROXY`). A separate test proves that what the command leaves running
-dies with it. The filesystem's nine mechanisms (the unlink-and-create twins, the pinned folders, the
-built-in denies, git's redirects, the pinned `.git`, a readable write root, `deny default`, the rename deny on globs, canonical paths)
-each turn the suite red when removed, and so do the network's twenty (deny before allow, ports, the address guard and its
-loopback, listed-address, own-address, carried-address and digit rules, case-blind wildcards, mapped entries, both rewritten
-heads, credentials in a URL, the profile's single TCP port held on both loopbacks, the proxy variables, and the group kill).
-Nine of those came from an adversarial review (21.38). Release binary 857 KB; `sh -c true` costs 7 to 9 ms more under sandhold,
-proxy or not, and 106 ms more under srt.
-
-Linux (21.39): Landlock everywhere, a mount layer where user namespaces work, a seccomp filter, and a
-connect supervisor for domain lists; the README's Linux section has the rules and ceilings. The
-suite runs in two containers, Docker's default seccomp (Landlock alone, where the denies inside the
-workspace are left out and a test proves they are refused) and seccomp unconfined (the mount layer,
-with srt 0.0.83 as the oracle). It has 82 cases now, 78 on Linux; srt agrees on all but thirteen there,
-each explained, and `FLOOR` lists the 21 expected to get through without the mount layer. Each of 30
-mechanisms, removed in turn, turns a test red. An adversarial review confirmed about 40 issues, all
-fixed or documented (21.39). Release binary 1.11 MB; `sh -c true` costs about 1 ms more, plus 170 ms
-with the mount layer in a 131,000-entry checkout (`evals/sandhold/`, Linux only).
-
-Limits (21.40): `memoryMb`, `processes`, `cpuSeconds`, `wallSeconds` and `fileSizeMb`. Memory, CPU and
-processes are measured over the whole tree (processes by the kernel inside a user namespace), and a
-breach exits 137 with the limit named. `tests/limits.rs` has 13 bounded cases; each of 12 mechanisms,
-removed in turn, turns one red in the mode that uses it. A fork bomb against 64 stops at 71 to 183
-where the count is measured.
-
-`confine` (21.41): sandhold is the backend wherever it is found, with the launcher as Linux's
-fallback, and `tools.providers.system.network` and `.limits` are read. In Docker, through the CLI and
-a scripted model, `git ls-remote` to github.com is refused with a hint naming the setting while the
-model endpoint and the allowed `registry.npmjs.org` answer. The confine suite passes through sandhold
-in both Linux modes, through the launcher, and through Seatbelt on macOS; each of 9 mechanisms,
-removed in turn, turns a test red.
-
-The release (21.42): four `sandhold-<os>-<arch>` npm packages that the CLI pins at its own version,
-musl static on Linux, built and tested by `sandhold.yml` on native runners for CI, the release and the
-canary. The standalone archives, the image (a Rust stage) and the GitHub Release carry the binaries,
-and crates.io gets the crate. A published release is installed on three platforms to prove each
-finds its sandhold, because npm skips a missing optional pin with exit 0.
-
-**Acceptance.**
-- The escape suite agrees with the oracle on each platform.
-- `git push` to an unlisted host is refused in the container, while the model API is still reached.
-- A kernel older than ABI v4 with an allowlist set refuses, with a hint.
 - Per-`exec` overhead is in `evals/`.
 - With the package removed, Dispach falls back to the Python launcher.
 

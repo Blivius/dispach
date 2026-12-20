@@ -236,15 +236,9 @@ tools:
   #                       #   print. Not the whole story: a command runs as this process's user and
   #                       #   can read /proc/<pid>/environ — pass secrets as X_FILE, or mount /proc
   #                       #   with hidepid=2. The agent's config_set can never change this.
-  #     confine: workspace # every exec and skill script in a sandbox: workspace (its workspace and
-  #                        #   .tmp) or agent (its whole directory). sandhold where installed, else
-  #                        #   Landlock on Linux; refused where neither can, never run unconfined.
-  #     network:          # under confine only. Left out: every connection. Or: network: none
-  #       allow: [github.com, "*.npmjs.org"]
-  #     limits:           # under confine only; the command and all it starts, together
-  #       memoryMb: 1024
-  #       processes: 256
-  #       wallSeconds: 900
+  #     confine: workspace # every exec and skill script under Landlock on Linux: workspace (its
+  #                        #   workspace and .tmp) or agent (its whole directory); refused where
+  #                        #   Landlock and python3 are unavailable, never run unconfined.
   #
   #   # @dispach/tools-web — the public internet, read-only.
   #   #

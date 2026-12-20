@@ -23,22 +23,12 @@
  * Measured on a Docker Desktop bind mount from macOS (virtiofs): the rules did not match the agent's
  * own directory, so its own writes were refused too. That fails closed, never open. A named volume,
  * which is what a silo uses, and an ordinary Linux filesystem both behave.
- *
- * **sandhold** (Phase 45, decision 21.41) is used instead wherever it is found: it confines on macOS
- * too, holds `network` and `limits`, and on Linux gives a command the same reach as the launcher. The
- * launcher stays as Linux's fallback for a confinement with neither network nor limits.
  */
 
 import { spawnSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import { closeSync, statSync } from "node:fs"
-import { writeFile } from "node:fs/promises"
-import { createRequire } from "node:module"
-import { homedir } from "node:os"
-import { delimiter, dirname, join } from "node:path"
-import { type AgentFiles, BRAND, holdPlace, isLinkRefusal, plainFiles, within } from "@dispach/core"
-import { spillDir } from "./paths.ts"
-import { makeOutputDir, real } from "./root.ts"
+import { closeSync } from "node:fs"
+import { join } from "node:path"
+import { type AgentFiles, holdPlace, isLinkRefusal, plainFiles } from "@dispach/core"
 
 /** What a confined command may read on Linux besides its own roots: the system's programs and libraries. */
 const SYSTEM_READ = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys"]
@@ -101,135 +91,19 @@ export interface Confinement {
     /** How the runtime opens anything these commands could have replaced with a link. */
     readonly files?: AgentFiles
     readonly readable?: readonly string[]
-    /** `tools.providers.system.network`: absent, every connection is allowed, as before sandhold. */
-    readonly network?: Network
-    /** `tools.providers.system.limits`, passed to sandhold as they are. */
-    readonly limits?: Limits
 }
-
-export type Network =
-    | "none"
-    | { readonly allow: readonly string[]; readonly deny?: readonly string[] }
-
-export interface Limits {
-    readonly memoryMb?: number
-    readonly processes?: number
-    readonly cpuSeconds?: number
-    readonly wallSeconds?: number
-    readonly fileSizeMb?: number
-}
-
-export const LIMIT_KEYS = [
-    "memoryMb",
-    "processes",
-    "cpuSeconds",
-    "wallSeconds",
-    "fileSizeMb",
-] as const
 
 /** The agent's private temp: `TMPDIR` and `HOME`. The command's, so nothing the runtime opens is here. */
 export function confinedTemp(agentDir: string): string {
     return join(agentDir, ".tmp")
 }
 
-/** Where sandhold was found, or why it was not. Looked up once, at the first confined command. */
-let found: { path?: string; why: string } | null = null
-
 /**
- * `<PREFIX>SANDHOLD` names the binary (empty turns sandhold off), then the `sandhold-<os>-<arch>`
- * package beside this one, then `PATH`. A walk of the disk, never an execution.
- */
-export function findSandhold(env: NodeJS.ProcessEnv = process.env): { path?: string; why: string } {
-    found ??= lookFor(env)
-    return found
-}
-
-function runnable(path: string): boolean {
-    try {
-        const stat = statSync(path)
-        return stat.isFile() && (stat.mode & 0o111) !== 0
-    } catch {
-        return false
-    }
-}
-
-function lookFor(env: NodeJS.ProcessEnv): { path?: string; why: string } {
-    const variable = `${BRAND.envPrefix}SANDHOLD`
-    const named = env[variable]
-    if (named === "") return { why: `${variable} is empty, which turns sandhold off` }
-    if (named !== undefined) {
-        return runnable(named)
-            ? { path: named, why: "" }
-            : { why: `${variable} names ${named}, which is not a program` }
-    }
-    const pkg = `sandhold-${process.platform}-${process.arch}`
-    try {
-        const at = createRequire(import.meta.url).resolve(`${pkg}/package.json`)
-        const path = join(dirname(at), "bin", "sandhold")
-        if (runnable(path)) return { path, why: "" }
-    } catch {
-        // Not installed: optional, and PATH may have it.
-    }
-    for (const dir of (env.PATH ?? "").split(delimiter)) {
-        if (dir !== "" && runnable(join(dir, "sandhold"))) {
-            return { path: join(dir, "sandhold"), why: "" }
-        }
-    }
-    return { why: `sandhold is not installed (no ${pkg} package, and none on PATH)` }
-}
-
-/**
- * The sandhold settings for a confinement. Linux reads what the Python launcher lets it read, the
- * system's folders and the agent's roots; macOS keeps its tools all over the disk, so there the home
- * folder and the folder of agents are closed instead, the agent's own roots excepted. `.git/config`
- * stays writable, as under the launcher; sandhold still keeps `.git/hooks` and the shell's startup files.
- *
- * The runtime's output folders are closed, the agent's own excepted for reading: an operator's
- * writeRoots may cover them. Landlock only adds, so under the Python launcher such a writeRoot does
- * open them to a command.
- */
-export function sandholdSettings(
-    confinement: Confinement,
-    platform: string = process.platform,
-    // HOME first, as Node reads it; Bun's homedir() keeps the value it started with.
-    home: string = process.env.HOME || homedir(),
-): Record<string, unknown> {
-    const agentDir = real(confinement.agentDir)
-    const open = confinement.writable.some((root) => within(agentDir, root))
-    // Inside a wider write root, the agent's directory is not one itself, and macOS needs it named.
-    const readable = [
-        ...(open && platform !== "linux" && !confinement.writable.includes(agentDir)
-            ? [agentDir]
-            : []),
-        ...(confinement.readable ?? []),
-    ]
-    const network = confinement.network
-    return {
-        denyRead:
-            platform === "linux"
-                ? ["/"]
-                : [home, dirname(agentDir), spillDir(), ...(open ? [] : [agentDir])],
-        read: platform === "linux" ? [...SYSTEM_READ, ...readable] : readable,
-        write: confinement.writable,
-        denyWrite: [spillDir()],
-        allowGitConfig: true,
-        network:
-            network === undefined
-                ? "any"
-                : network === "none"
-                  ? "none"
-                  : { allowedDomains: network.allow, deniedDomains: network.deny ?? [] },
-        ...(confinement.limits === undefined ? {} : { limits: confinement.limits }),
-    }
-}
-
-/**
- * The places as a sandbox is given them, at each command. Each is first followed by the agent's own
+ * The places as the launcher is given them, at each command. Each is first followed by the agent's own
  * rule, so one a command has since replaced with a link out is refused. On Linux each is then held open
  * and named as `/proc/self/fd/N`, the descriptor the child gets at N (from 3), so a link swapped in
  * after this is not followed: another agent's write root can contain this one's, and its commands can
  * replace it. A readable place that now leads out is left out, as the skills loader has said already.
- * Without `/proc` (macOS) the real paths are given, and the swap after this check remains.
  */
 function heldPlaces(confinement: Confinement): {
     readonly confinement: Confinement
@@ -262,31 +136,15 @@ function heldPlaces(confinement: Confinement): {
 }
 
 /**
- * `file args` wrapped in sandhold where it is found, in the Python launcher otherwise. The settings
- * file is named by its content and kept where the runtime writes and a confined command cannot.
- * `held` go to the child from descriptor 3 on, and the caller closes them once it has started.
+ * `file args` wrapped in the Python Landlock launcher. `held` go to the child from descriptor 3 on,
+ * and the caller closes them once it has started.
  */
-export async function confinedCommand(
+export function confinedCommand(
     confinement: Confinement,
     file: string,
     args: readonly string[],
-): Promise<{ file: string; args: string[]; held: readonly number[] }> {
-    const sandhold = findSandhold().path
-    // Held only after the settings folder is made, so nothing below can leave one open.
-    if (sandhold !== undefined) await makeOutputDir()
+): { file: string; args: string[]; held: readonly number[] } {
     const { confinement: given, held } = heldPlaces(confinement)
-    if (sandhold !== undefined) {
-        try {
-            const settings = JSON.stringify(sandholdSettings(given))
-            const name = createHash("sha256").update(settings).digest("hex").slice(0, 16)
-            const path = join(spillDir(), `sandhold-${name}.json`)
-            await writeFile(path, settings, { mode: 0o600 })
-            return { file: sandhold, args: ["--settings", path, "--", file, ...args], held }
-        } catch (error) {
-            for (const fd of held) closeSync(fd)
-            throw error
-        }
-    }
     return {
         file: "python3",
         args: [
@@ -305,20 +163,11 @@ export async function confinedCommand(
 
 let support: string | undefined | null = null
 
-/**
- * Why this confinement cannot be applied here, or undefined when it can. sandhold, where found, says
- * itself when the kernel falls short (exit 125 and a `sandhold:` line). Without it Linux has the Python
- * launcher, which holds the filesystem and neither the network nor limits.
- */
-export function confineUnsupported(confinement?: Confinement): string | undefined {
-    const sandhold = findSandhold()
-    if (sandhold.path !== undefined) return undefined
-    if (confinement?.network !== undefined || confinement?.limits !== undefined) {
-        return `its network or limits need sandhold, and ${sandhold.why}`
-    }
+/** Why confinement cannot be applied here, or undefined when it can. Checked once per process. */
+export function confineUnsupported(): string | undefined {
     if (support !== null) return support
     if (process.platform !== "linux") {
-        support = `this runs on ${process.platform}, where only sandhold can confine a command, and ${sandhold.why}`
+        support = `this runs on ${process.platform}, and Landlock is Linux-only`
         return support
     }
     const probe = spawnSync(
@@ -336,8 +185,7 @@ export function confineUnsupported(confinement?: Confinement): string | undefine
     return support
 }
 
-/** For tests: forget the cached answers. */
+/** For tests: forget the cached answer. */
 export function resetConfineSupport(): void {
     support = null
-    found = null
 }

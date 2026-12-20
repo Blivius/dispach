@@ -464,22 +464,21 @@ path and nested in a `tools.providers` value. It cannot stop a command reading t
 reads into `X` at start without putting the value in the process's environment block) or mount `/proc`
 with `hidepid=2`.
 
-`tools.providers.system.confine` (since 0.2.6) runs every `exec` and skill script inside a sandbox:
-`agent` gives a command the agent's directory and its `writeRoots`, `workspace` (since 0.2.7) only the
-workspace, the agent's private `.tmp` and its writeRoots, with `skills/` readable, so the agent's
-`.env` and `agent.yaml` are out of reach. `agent` keeps a command away from the rest of the machine, not from other
-agents in one runtime: a command can edit the agent's own `agent.yaml`, `.env` and plugins, and the
-next load acts on them, so it can drop `confine` or add a write root (21.58). Where agents that must
-not reach each other share a runtime, use `workspace`. Either one also confines reads as `confineReads` does and scrubs the
-environment unless `env` lists names. On Linux a command reads nothing else but the system's folders
-(`/usr`, `/etc`, `/proc` and the like); on macOS the home folder and the folder holding the agents are
-closed, the agent's own roots excepted. `.git/config` stays writable; `.git/hooks` and the shell's
-startup files do not where sandhold runs. Output too long to show is kept in the runtime's state folder
+`tools.providers.system.confine` (since 0.2.6) runs every `exec` and skill script inside a Linux
+Landlock sandbox via a `python3` launcher: `agent` gives a command the agent's directory and its
+`writeRoots`, `workspace` (since 0.2.7) only the workspace, the agent's private `.tmp` and its
+`writeRoots`, with `skills/` readable, so the agent's `.env` and `agent.yaml` are out of reach.
+`agent` keeps a command away from the rest of the machine, not from other agents in one runtime: a
+command can edit the agent's own `agent.yaml`, `.env` and plugins, and the next load acts on them, so
+it can drop `confine` or add a write root (21.58). Where agents that must not reach each other share a
+runtime, use `workspace`. Either one also confines reads as `confineReads` does and scrubs the
+environment unless `env` lists names. A confined command reads nothing else but the system's folders
+(`/usr`, `/etc`, `/proc` and the like). Output too long to show is kept in the runtime's state folder
 (`~/.dispach/output`, or under `DISPACH_HOME`), in a folder the agent can read and not write, and no
-other agent can read (21.52, 21.64). So keep that folder out of `writeRoots`: where sandhold cannot keep that folder closed, as in a default Docker
-container, it refuses every command, and without sandhold the folder is open to a command, with no
-warning. Where nothing can confine, a confined command is refused
-(`exec_confine_unavailable`), never run unconfined.
+other agent can read (21.52, 21.64). Keep that folder out of `writeRoots`: Landlock only adds, so a
+write root covering it opens it to a command. Where Landlock (Linux 5.13 or later) or `python3` is not
+available, including macOS, a confined command is refused (`exec_confine_unavailable`), never run
+unconfined. `config_set` refuses `confine`.
 
 **Under `confine` the runtime follows a link a command could have made only to another place commands
 can write** (21.55). Those places are the agent's directory (`agent`) or `workspace/` and `.tmp`
@@ -495,36 +494,8 @@ inside another writable place is dropped, since it is writable already; one that
 writable place leads outside fails the load, as does `workspace/` under `confine: agent`. If `confine`
 or `writeRoots` uses a variable only `.env` supplies, `.env` has to stay inside the agent's directory.
 On macOS, which has no `/proc`, a small race remains. Two limits: under `confine: agent` a command can
-edit its own `agent.yaml` (21.58), and the store (`store.db`) is opened by path, so keep it outside a confined
-agent's directory. Without `confine` links are followed as before.
-
-The sandbox is **sandhold** (`crates/sandhold`) wherever it is found, at the first command and never
-at boot: `DISPACH_SANDHOLD` naming the binary (empty turns it off), then the `sandhold-<os>-<arch>`
-package, then `PATH`. Without it Linux falls back to a Landlock launcher in `python3`, which holds the
-filesystem and nothing else; macOS has no fallback. Two settings need sandhold and `confine`, and
-`validate` refuses either without `confine`:
-
-```yaml
-tools:
-  providers:
-    system:
-      confine: workspace
-      network:                       # left out: every connection, as before. Or: network: none
-        allow: [github.com, "*.npmjs.org"]
-        deny: [gist.github.com]
-      limits:                        # each optional, a whole number above 0
-        memoryMb: 1024               # the command and everything it starts, together
-        processes: 256               # threads included
-        cpuSeconds: 600
-        wallSeconds: 900
-        fileSizeMb: 512
-```
-
-`network.allow` and `deny` take names, `*.name`, `localhost` and addresses, each with an optional
-`:port`, as sandhold's `allowedDomains` and `deniedDomains` do. A refused connection prints
-`sandhold: blocked <host>:<port>`, and a command past a limit is stopped with exit 137 and a line
-naming the limit; `exec`'s result then names the setting, which a person changes. The rules and
-ceilings are in `crates/sandhold/README.md`. `config_set` refuses `confine`, `network` and `limits`.
+edit its own `agent.yaml` (21.58), and the store (`store.db`) is opened by path, so keep it outside a
+confined agent's directory. Without `confine` links are followed as before.
 
 `exec` takes `command`, `workdir`, `timeoutMs`, `pty`, and `background`. It takes **no `env`
 argument**, deliberately: a per-call environment map is invisible to the policy engine, which matches

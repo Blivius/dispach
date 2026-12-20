@@ -4,10 +4,9 @@ name: release
 # the three places that must agree and cuts the CHANGELOG section; a person reviews, commits and
 # pushes `v<version>`. This workflow turns that tag into artefacts and publishes nothing on its own.
 #
-# Order: sandhold's four binaries first, because npm publishes them as the platform packages dispach
-# pins; then npm, because the formula's URL and digest are of the tarball the registry serves; then
-# the GitHub Release (notes from CHANGELOG.md), the tap commit, the standalone archives, the image and
-# the sandhold crate, in parallel.
+# Order: npm first, because the formula's URL and digest are of the tarball the registry serves;
+# then the GitHub Release (notes from CHANGELOG.md), the tap commit, the standalone archives and the
+# image, in parallel.
 on:
   push:
     tags: ["v*"]
@@ -23,13 +22,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # sandhold, tested and built on each platform it ships for (`sandhold.yml`).
-  sandhold:
-    uses: ./.github/workflows/sandhold.yml
-
   # ─────────────────────────────────────────────────────────────────────────────────────────
-  # The npm package — one name, `dispach`, carrying the CLI and the client, and sandhold's four
-  # platform packages, which it pins at its own version.
+  # The npm package — one name, `dispach`, carrying the CLI and the client.
   #
   # **Fails, rather than skips, when `NPM_TOKEN` is absent.** It used to skip with a note, on the
   # argument that a registry credential should not turn a release of binaries and an image red.
@@ -42,7 +36,6 @@ jobs:
   # `dispach/client`. Reading the bundle instead is not an option, because it is minified and a
   # regex for `from "x"` matches the word *from* inside a help string.
   npm:
-    needs: sandhold
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # `--provenance` needs `id-token: write`, and without it `npm publish` fails at the last
@@ -73,18 +66,10 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: bun install --frozen-lockfile
 
-      # Each binary into its package, `crates/sandhold/npm/<os>-<arch>/bin/sandhold`.
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: sandhold-*
-          merge-multiple: true
-      - run: for t in sandhold-*.tar; do tar -xf "$t"; done && ls -l crates/sandhold/npm/*/bin/sandhold
-
       # Packs, installs into a clean directory, and runs it. Also the thing that would have caught
-      # the 2,693-file tarball: nothing used to clean `dist/`, and `dist/` is gitignored. With
-      # `--sandhold`, linux-x64's package is installed beside it and must resolve and run.
+      # the 2,693-file tarball: nothing used to clean `dist/`, and `dist/` is gitignored.
       - name: verify the package
-        run: bun run verify:package --sandhold
+        run: bun run verify:package
 
       # The three places a version lives must agree before anything is published: the tag, the
       # package manifest and `VERSION` in core. `bun run release` writes all three; this refuses a tag
@@ -122,25 +107,6 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # sandhold's packages before dispach, which pins them: npm installs an optional dependency it
-      # cannot find as nothing, with exit 0. One already at this version is skipped, so a re-run after
-      # a failure further down does not stop here.
-      - name: publish sandhold
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version="${{ steps.version.outputs.version }}"
-          for dir in crates/sandhold/npm/*/; do
-            name=$(node -p "require('./${dir}package.json').name")
-            [ -x "${dir}bin/sandhold" ] || { echo "::error::no binary in ${dir}bin"; exit 1; }
-            if npm view "${name}@${version}" version >/dev/null 2>&1; then
-              echo "${name}@${version} is already published"
-              continue
-            fi
-            (cd "$dir" && npm publish --access public --provenance ${{ steps.version.outputs.prerelease == 'true' && '--tag next' || '' }})
-          done
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
       # A pre-release goes to `next`: `npm i dispach` must keep installing the last release, and an
       # npm publish without `--tag` would move `latest` to the pilot.
       - name: publish
@@ -149,40 +115,6 @@ jobs:
         run: npm publish --access public --provenance ${{ steps.version.outputs.prerelease == 'true' && '--tag next' || '' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-  # ─────────────────────────────────────────────────────────────────────────────────────────
-  # What `npm i -g dispach` now installs, on each kind of machine, from the registry. The check that
-  # the pins found their packages: npm skips one it cannot find and exits 0, so without this a
-  # release with no sandbox in it is green. Tag-only, since a manual run publishes nothing to install.
-  npm-installs:
-    needs: npm
-    if: startsWith(github.ref, 'refs/tags/v')
-    strategy:
-      matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 26.13.0
-      - name: install the published version, and find its sandhold
-        run: |
-          version="${{ needs.npm.outputs.version }}"
-          for _ in $(seq 1 90); do
-            npm view "dispach@${version}" version >/dev/null 2>&1 && break
-            sleep 20
-          done
-          npm install --global "dispach@${version}"
-          [ "$(dispach --version)" = "$version" ] || { echo "::error::dispach@${version} did not install"; exit 1; }
-          root=$(npm root --global)
-          platform=$(node -p 'process.platform + "-" + process.arch')
-          found=$(node -e 'console.log(require("node:module").createRequire(process.argv[1]).resolve(process.argv[2]))' \
-            "$root/dispach/dist/index.js" "sandhold-${platform}/package.json") ||
-            { echo "::error::dispach@${version} installed without sandhold-${platform}"; exit 1; }
-          said=$("$(dirname "$found")/bin/sandhold" --version)
-          echo "$found: $said"
-          [ "$said" = "sandhold ${version}" ] || { echo "::error::sandhold-${platform} says '$said'"; exit 1; }
 
   # ─────────────────────────────────────────────────────────────────────────────────────────
   # The GitHub Release, with the CHANGELOG section as its body. Tag-only.
@@ -247,17 +179,10 @@ jobs:
           curl -fsSL "$url" -o dispach.tgz
           sha256sum dispach.tgz | cut -d' ' -f1 > dispach.sha256
           cat dispach.sha256
-          # sandhold's four tarballs, which the formula names as resources: published before dispach,
-          # so they resolve once it does.
-          mkdir sandhold
-          for p in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
-            npm pack "sandhold-${p}@${version}" --pack-destination sandhold
-          done
-          sha256sum sandhold/*
 
       - name: generate
         run: |
-          bun scripts/brew-formula.ts --version "${{ needs.npm.outputs.version }}" --sha256 "$(cat dispach.sha256)" --sandhold sandhold > dispach.rb
+          bun scripts/brew-formula.ts --version "${{ needs.npm.outputs.version }}" --sha256 "$(cat dispach.sha256)" > dispach.rb
           ruby -c dispach.rb
           cat dispach.rb
 
@@ -366,16 +291,11 @@ jobs:
   # both installs. The archives are uploaded only after the installer has worked on Linux and macOS,
   # because `latest/download` serves whatever is attached the moment it is attached.
   standalone:
-    needs: [npm, sandhold]
+    needs: npm
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: sandhold-*
-          merge-multiple: true
-      - run: for t in sandhold-*.tar; do tar -xf "$t"; done
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -398,9 +318,9 @@ jobs:
       - name: build
         run: |
           if [ -f "$RUNNER_TEMP/dispach.tgz" ]; then
-            bun scripts/build-standalone.ts --tarball "$RUNNER_TEMP/dispach.tgz" --sandhold crates/sandhold/npm
+            bun scripts/build-standalone.ts --tarball "$RUNNER_TEMP/dispach.tgz"
           else
-            bun scripts/build-standalone.ts --sandhold crates/sandhold/npm
+            bun scripts/build-standalone.ts
           fi
           cp scripts/install.sh dist-standalone/
           cat dist-standalone/SHA256SUMS
@@ -411,9 +331,7 @@ jobs:
           (cd dist-standalone && python3 -m http.server 8765 >/dev/null 2>&1 &)
           sleep 1
           DISPACH_DOWNLOAD_BASE=http://127.0.0.1:8765 sh dist-standalone/install.sh
-          version="${{ needs.npm.outputs.version }}"
-          test "$("$HOME/.dispach/bin/dispach" --version)" = "$version"
-          test "$("$HOME/.dispach/versions/$version/lib/node_modules/sandhold-linux-x64/bin/sandhold" --version)" = "sandhold $version"
+          test "$("$HOME/.dispach/bin/dispach" --version)" = "${{ needs.npm.outputs.version }}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -435,9 +353,7 @@ jobs:
           (cd dist-standalone && python3 -m http.server 8765 >/dev/null 2>&1 &)
           sleep 1
           DISPACH_DOWNLOAD_BASE=http://127.0.0.1:8765 sh dist-standalone/install.sh
-          version="${{ needs.npm.outputs.version }}"
-          test "$("$HOME/.dispach/bin/dispach" --version)" = "$version"
-          test "$("$HOME/.dispach/versions/$version/lib/node_modules/sandhold-darwin-arm64/bin/sandhold" --version)" = "sandhold $version"
+          test "$("$HOME/.dispach/bin/dispach" --version)" = "${{ needs.npm.outputs.version }}"
 
   standalone-publish:
     needs: [npm, release, standalone, standalone-macos]
@@ -538,46 +454,3 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  # ─────────────────────────────────────────────────────────────────────────────────────────
-  # The sandhold crate, to crates.io. After npm, because a crate version can be yanked but never
-  # deleted. Never for a pre-release, like the tap: a crate is somebody's `cargo install`. A manual
-  # run packages it with `--dry-run` and publishes nothing. `CARGO_REGISTRY_TOKEN` is a crates.io
-  # token with publish-update on `sandhold`; **absent, the job fails and names it**.
-  crate:
-    needs: [npm, sandhold]
-    if: needs.npm.outputs.prerelease != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      # rustup rather than a toolchain action: no third-party code in a job holding a publish token.
-      - name: rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-
-      - name: package it
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: cargo publish --locked --dry-run -p sandhold
-
-      - name: CARGO_REGISTRY_TOKEN is set
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "::error::CARGO_REGISTRY_TOKEN is not set. npm has sandhold ${{ needs.npm.outputs.version }}; crates.io does not. Add a crates.io token with publish-update on sandhold and re-run this job."
-            exit 1
-          fi
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-
-      - name: publish
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version="${{ needs.npm.outputs.version }}"
-          code=$(curl -s -o /dev/null -w '%{http_code}' -A "release (github.com/blivius/dispach)" "https://crates.io/api/v1/crates/sandhold/${version}")
-          if [ "$code" = 200 ]; then
-            echo "sandhold ${version} is already on crates.io"
-          else
-            cargo publish --locked -p sandhold
-          fi
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
