@@ -34,6 +34,7 @@ import type { EventBus } from "../events/bus.ts"
 import type {
     DeliveryAttachment,
     DeliveryRecord,
+    DeliveryReplyTo,
     EnqueueDelivery,
     OutboxStore,
 } from "../store/store.ts"
@@ -132,6 +133,8 @@ export interface EnqueueReply {
     /** Required when `turnId` is absent — see `DeliveryGroupParts`. */
     readonly key?: string
     readonly thread?: string
+    /** The message this answers. On the first part only: one question is quoted once. */
+    readonly replyTo?: DeliveryReplyTo
     readonly text: string
     /**
      * Files sent after the text, one chunk each, in order. On a channel whose transport declares no
@@ -255,6 +258,7 @@ export class Outbox {
             chunkTotal: chunks.length,
             body,
             ...(attachment === undefined ? {} : { attachment }),
+            ...(reply.replyTo === undefined || index > 0 ? {} : { replyTo: reply.replyTo }),
         }))
 
         const results = await this.#store.enqueue(deliveries)
@@ -392,6 +396,7 @@ export class Outbox {
             chunkIndex: row.chunkIndex,
             chunkTotal: row.chunkTotal,
             ...(row.attachment === undefined ? {} : { attachment: row.attachment }),
+            ...(row.replyTo === undefined ? {} : { replyTo: row.replyTo }),
         }
 
         const controller = new AbortController()

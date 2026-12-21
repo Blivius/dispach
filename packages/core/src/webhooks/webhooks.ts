@@ -290,6 +290,8 @@ export interface ChannelClaimData {
     readonly channelId: string
     readonly channelType: string
     readonly peerId: string
+    /** The group's name, when the channel knows it: written by its members, so shown, never obeyed. */
+    readonly peerName?: string
     readonly sessionKey: string
     readonly text: string
     readonly senderId?: string
@@ -306,16 +308,19 @@ export interface ChannelClaimData {
 export type ChannelClaimOutcome =
     | { readonly kind: "none" }
     | { readonly kind: "handled"; readonly reply?: string }
-    | { readonly kind: "pass" }
+    /** `note` is the embedder's word to the agent about this message, for this turn only. */
+    | { readonly kind: "pass"; readonly note?: string }
     | { readonly kind: "failed"; readonly detail: ErrorDetail }
 
 const DEFAULT_CLAIM_TIMEOUT_MS = 5_000
+/** What `POST /messages` allows a `runtimeNote` to be: the two are the same note. */
+const MAX_CLAIM_NOTE_CHARS = 8_000
 
 function claimFailed(url: string, why: string): ErrorDetail {
     return {
         code: "channel_claim_failed",
         message: `The channel.claim hook at ${url} gave no usable answer (${why}), so the message went on to allowFrom and a turn as if it had passed.`,
-        hint: 'Answer within the claim timeout with a 2xx and {"action":"handled","reply":"…"} or {"action":"pass"}. Check the receiver is up and reachable from the runtime.',
+        hint: 'Answer within the claim timeout with a 2xx and {"action":"handled","reply":"…"} or {"action":"pass"}, with a note of at most 8,000 characters if any. Check the receiver is up and reachable from the runtime.',
     }
 }
 
@@ -490,7 +495,15 @@ export class WebhookDispatcher {
                 typeof answer === "object" && answer !== null
                     ? (answer as Record<string, unknown>)
                     : {}
-            if (record.action === "pass") return { kind: "pass" }
+            if (record.action === "pass") {
+                const note = typeof record.note === "string" ? record.note.trim() : ""
+                // Refused whole, as POST /messages refuses one: cut, it would lose whatever its end said.
+                if (note.length > MAX_CLAIM_NOTE_CHARS)
+                    return failed(
+                        `a note of ${note.length} characters, over the ${MAX_CLAIM_NOTE_CHARS} allowed`,
+                    )
+                return note === "" ? { kind: "pass" } : { kind: "pass", note }
+            }
             if (record.action !== "handled") return failed("no action of handled or pass")
             return typeof record.reply === "string" && record.reply.trim() !== ""
                 ? { kind: "handled", reply: record.reply }

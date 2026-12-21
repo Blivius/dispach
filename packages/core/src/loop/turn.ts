@@ -304,6 +304,12 @@ export interface TurnInput {
     readonly taintedBy?: string
     /** A subagent's parent turn, stamped on every event this turn emits. */
     readonly parent?: { readonly turnId: string; readonly sessionKey: string }
+    /**
+     * What the same person said since the turn began, taken: asked before each model call and once more
+     * when the model is about to finish, so a correction changes this answer instead of getting a
+     * second one. Whatever is added after the last asking is the caller's to run.
+     */
+    readonly interject?: () => string | undefined
     /** Caller's cancellation. A disconnect must never be wired to this. */
     readonly signal?: AbortSignal
     readonly turnId?: string
@@ -940,8 +946,19 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
             return []
         }
 
+        /** The person's later words as a message of this turn: theirs, so it carries no `origin`. */
+        const hearMore = (draft: readonly ChatMessage[] = []): boolean => {
+            const more = input.interject?.()
+            if (more === undefined) return false
+            const messages: ChatMessage[] = [...draft, { role: "user", content: more }]
+            history.push(...messages)
+            trace.push(...messages)
+            return true
+        }
+
         while (steps < input.limits.maxSteps) {
             if (link.signal.aborted) break
+            if (steps > 0) hearMore()
 
             // The window as this step sees it: reduced by whatever the dialect puts in the request body
             // rather than in a block. Named once because two readers need it — `assembleContext`'s
@@ -1493,6 +1510,23 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     error = detail
                     input.bus.emit("agent.warning", detail, context)
                     break
+                }
+                // The person added something while this answer was being written. The draft leaves the
+                // reply, as a wrong one does above: they asked for December, and sending November first
+                // is the second answer this exists to avoid. With no step left it stands, and what they
+                // added waits for a turn of its own.
+                if (
+                    steps < input.limits.maxSteps &&
+                    hearMore(
+                        parsed.text === ""
+                            ? []
+                            : [{ role: "assistant", content: parsed.text, origin: "repair" }],
+                    )
+                ) {
+                    text = textBefore
+                    finalText = finalBefore
+                    pendingProse = ""
+                    continue
                 }
                 // The model chose to stop. Recorded, because this is the *only* exit that means the
                 // work is finished, and it is indistinguishable afterwards from the cap being reached:

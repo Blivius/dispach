@@ -65,6 +65,7 @@ Rules for the factory:
 | `stop()` | yes | Stop receiving. Called on shutdown, on removal, and before a reload restarts the agent. |
 | `send(message, signal?)` | yes | Send one chunk. Return a `SendResult`; do not throw for a provider refusal. |
 | `typing?(recipient, thread?)` | no | Show a typing indicator. |
+| `react?(recipient, providerMessageId, emoji)` | no | Put an emoji on a message, or take it off with `""`. What `ackReaction` needs. |
 | `webhook?(delivery)` | no | Handle one inbound HTTP delivery. Its presence is what makes the webhook route answer for this channel. |
 | `reset?()` | no | Forget a pairing the channel obtained itself, such as WhatsApp's linked device. |
 | `alwaysAllow?` | no | Senders you vouch for, admitted whatever `allowFrom` says. One case: the account owner of a channel paired to their number. |
@@ -79,8 +80,9 @@ Report through the `ChannelHost` you are handed:
 | --- | --- |
 | `host.status("starting" \| "connected" \| "disconnected" \| "error", detail?)` | `agent.channel.status`, and the state `GET /v1/agents/:id` returns |
 | `host.status("needs_input", detail, { kind, payload, expiresAt? })` | The same, carrying what a person must act on: `kind: "qr"` or `"pairing_code"`. The payload is required, and the runtime stamps `issuedAt`. |
-| `host.error({ code, message, hint })` | `agent.channel.error`, for a failure that did not stop the channel |
+| `host.error({ code, message, hint })` | `agent.channel.error`, for a failure that did not stop the channel. Add `peerId` and `peerName` when it is about one chat |
 | `host.receive(raw)` | An inbound message. Never throws, never awaits the turn. |
+| `host.withdraw?({ peerId, providerMessageId })` | Its author deleted a message: its question is not answered. |
 
 Core reports `starting` before calling `start`. If `start` throws, the channel is set to `error` and `channel_start_failed` is emitted, and the runtime keeps serving.
 
@@ -93,13 +95,19 @@ Hand each message to `host.receive` as a `RawInbound`:
 | Field | Notes |
 | --- | --- |
 | `peerId` | The provider's id for the conversation. Becomes the peer segment of the session key and the default reply recipient. |
+| `peerName` | The name people gave the conversation, when the provider says (a WhatsApp group's subject). Passed on to `channel.claim`, never to the model. |
 | `text` | The words. May be empty when `audio` is present. |
 | `receivedAt` | RFC 3339 UTC: the provider's timestamp when it has one. |
 | `providerMessageId` | The provider's message id. Supply it when there is one: it is how a redelivery is dropped. |
 | `senderHandle`, `senderName` | A human-facing handle (`@ada`, a phone number) and a display name. `allowFrom` matches the handle as well as `peerId`. |
 | `senderId` | The person, when it differs from the conversation (a member of a group). Becomes the turn's acting participant, `<type>:<senderId>`. |
 | `thread` | A thread or topic id, so a forum topic gets its own session. |
-| `group: true` | More people than this sender can read the reply (a WhatsApp or Telegram group, a Slack channel, a Teams group chat or channel). The turn reads memory as a room does (shared scopes only, no private writes), keeps its session key under any `sessions.scope`, and the input reaches the model as `Name: text`. |
+| `group: true` | More people than this sender can read the reply (a WhatsApp or Telegram group, a Slack channel, a Teams group chat or channel). The turn reads memory as a room does (shared scopes only, no private writes), keeps its session key under any `sessions.scope`, and the input reaches the model as `Name (tag): text`. |
+| `senderTag` | What tells two people of one name apart, shown beside it: a phone number. The handle when absent. |
+| `quoted` | The message this one replies to: its words, its author, its photos and files. |
+| `overheard: true` | Said in a group and not to the agent. Starts no turn; shown with the next question where `groupHistory` is set. |
+| `edited: true` | New words for a message already delivered under the same `providerMessageId`. |
+| `late: true` | It waited at the provider while the channel was away. Not answered past `maxAgeMs`, or 10 minutes. |
 | `senderKind: "agent"` | The sender is another agent: its text is fenced as untrusted and the turn acts for nobody. |
 | `audio`, `images` | Lazy fetchers; see below. |
 
@@ -109,13 +117,13 @@ Core then applies three steps, in this order ([`channels/inbox.ts`](../../../pac
 2. **Authorise** against `allowFrom`. Absent or empty permits nobody, `"*"` permits anyone. Matching folds case, makes a leading `@` optional, reduces a phone number to its digits, and checks both `senderHandle` and `peerId`. A refusal is an `agent.channel.rejected` event that names the sender and the line to add, and nothing is persisted.
 3. **Route** to the session key `<channel id>:<peerId>[:<thread>]`.
 
-Accepted messages for one session run one turn at a time, in arrival order; different sessions run concurrently. `receive` returns immediately, so a poll loop is never deaf while a turn runs.
+Accepted messages for one session run one turn at a time, in arrival order; different sessions run concurrently. In a group, more words from a person whose question waits or runs join that question instead of queueing behind it. `receive` returns immediately, so a poll loop is never deaf while a turn runs.
 
 **`allowFrom` is inbound-only.** It grants nothing on the way out and denies nothing either. Delivering to a conversation needs the provider to accept the recipient, and nothing in `allowFrom` arranges that. In the worked example, a notice delivered to `grace`, who is not in `allowFrom`, went out normally. Validate a handle against the system that issues it: one that cannot exist matches nobody, and every refusal after that is correct behaviour applied to a wrong fact.
 
 ## Outbound: the idempotent outbox
 
-When a turn ends with text, core enqueues the reply, splits it into chunks of at most `limits.maxMessageChars` UTF-16 code units, and gives each chunk a key derived from the session, the channel, the recipient, the turn and the chunk index. Enqueuing the same reply twice is a no-op. Your `send` is handed one chunk at a time as an `OutboundMessage`: `recipient`, `text`, `thread`, `chunkIndex`, `chunkTotal`, `idempotencyKey`, and possibly an `attachment`.
+When a turn ends with text, core enqueues the reply, splits it into chunks of at most `limits.maxMessageChars` UTF-16 code units, and gives each chunk a key derived from the session, the channel, the recipient, the turn and the chunk index. Enqueuing the same reply twice is a no-op. Your `send` is handed one chunk at a time as an `OutboundMessage`: `recipient`, `text`, `thread`, `chunkIndex`, `chunkTotal`, `idempotencyKey`, and possibly an `attachment` and, for an answer in a group, `replyTo`: the question to quote.
 
 - **Do not chunk in `send`.** The keys depend on where the outbox split the reply.
 - **Do not retry in `send`.** Return `{ ok: false, retryable, error, retryAfterMs? }`. Only the transport knows the provider's taxonomy: a 429 or a 503 is retryable, "chat not found" or "blocked by the user" is not. Pass `retryAfterMs` when the provider names a wait. The outbox backs off (one second up to ten minutes), emits `delivery.retry`, and finally `delivery.failed`. A failed chunk abandons the rest of its reply, reported once.

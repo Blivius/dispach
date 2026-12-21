@@ -1290,6 +1290,14 @@ ALTER TABLE schedules ADD COLUMN start_at TEXT;
 ALTER TABLE schedules ADD COLUMN jitter TEXT;
 `,
     },
+    {
+        version: 37,
+        name: "outbox_reply_to",
+        /** The message a reply answers (`DeliveryReplyTo`), as JSON. Null quotes nothing, as before. */
+        sql: `
+ALTER TABLE outbox ADD COLUMN reply_to TEXT;
+`,
+    },
 ]
 
 export interface MigrationReport {

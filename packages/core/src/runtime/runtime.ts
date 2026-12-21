@@ -3012,6 +3012,8 @@ export function buildChannels(
             claim: _claim,
             maxAgeMs: _maxAgeMs,
             refusedReply: _refusedReply,
+            groupHistory: _groupHistory,
+            ackReaction: _ackReaction,
             enabled: _enabled,
             ...config
         } = channel
@@ -3069,6 +3071,12 @@ export function buildChannels(
                     ...(channel.refusedReply === undefined
                         ? {}
                         : { refusedReply: channel.refusedReply }),
+                    ...(channel.groupHistory === undefined
+                        ? {}
+                        : { groupHistory: channel.groupHistory }),
+                    ...(channel.ackReaction === undefined
+                        ? {}
+                        : { ackReaction: channel.ackReaction }),
                     enabled: true,
                 })
                 return undefined

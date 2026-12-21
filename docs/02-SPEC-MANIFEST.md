@@ -863,8 +863,10 @@ Common fields; type-specific fields are validated by the channel's own schema.
 | `type` | Registered channel type. **A type nothing supplies is a warning, not a load failure** (0.1.3): the channel is reported broken on every surface and the agent starts, because nothing about taking a turn depends on a channel. The same is true of a factory that refuses (a `tokenEnv` naming an unset variable), which used to make the whole agent unstartable. |
 | `id` | Unique within the agent. Used in session keys and delivery targets. |
 | `allowFrom` | Inbound allowlist. `["*"]` permits anyone. **Inbound only**: it has no effect on outbound delivery. |
-| `claim` | Senders whose messages are offered first to the embedder's `channel.claim` webhook hook (decision 19.1), matched like `allowFrom`; `["*"]` offers everyone's. Asked after the duplicate check and **before** `allowFrom`, for a text message with no voice note from a person. The hook answers `handled` (no turn, `allowFrom` not asked, the message and any reply written into the session) or `pass` (`allowFrom` and the turn as before); no answer within `<PREFIX>CLAIM_TIMEOUT_MS` (default 5000) is a `pass` with `agent.channel.error` `channel_claim_failed`. Nothing is asked unless a webhook subscription in the agent's scope lists `channel.claim`. A person's field: `config_set` refuses it. |
-| `maxAgeMs` | A message older than this many milliseconds, by the provider's own timestamp, gets no turn and is reported as `agent.channel.rejected` with reason `stale`: what piled up while the channel was disconnected is not answered late. Asked after the claim, `allowFrom` and an answer to an owner question, so an assignee's "Done" and the owner's answer still count. Absent answers every message, however old. |
+| `claim` | Senders whose messages are offered first to the embedder's `channel.claim` webhook hook (decision 19.1), matched like `allowFrom`; `["*"]` offers everyone's. Asked after the duplicate check and **before** `allowFrom`, for a message with words from a person, and in a group for a voice note, a photo or a file too, because there it also decides who may ask. The hook answers `handled` (no turn, `allowFrom` not asked, the message and any reply written into the session) or `pass` (`allowFrom` and the turn as before, with the `note` it may carry read by the agent for that turn); no answer within `<PREFIX>CLAIM_TIMEOUT_MS` (default 5000) is a `pass` with `agent.channel.error` `channel_claim_failed`. Nothing is asked unless a webhook subscription in the agent's scope lists `channel.claim`. A person's field: `config_set` refuses it. |
+| `maxAgeMs` | A message older than this many milliseconds, by the provider's own timestamp, gets no turn and is reported as `agent.channel.rejected` with reason `stale`: what piled up while the channel was disconnected is not answered late. Asked after the claim, `allowFrom` and an answer to an owner question, so an assignee's "Done" and the owner's answer still count. Measured when the message arrives, so one that waits behind a long answer is not stale. Absent answers every message, however old, except what a transport marks `late` (it waited while the channel was away): that gets 10 minutes. |
+| `groupHistory` | In a group, how many of the messages said since the agent last answered there are shown to it with the next question, 1 to 200. It still answers only when spoken to. They are kept in memory only, so a restart forgets them, and are stored once, with the question that took them. The agent is told nobody asked it any of them. WhatsApp reports them; other channels do not yet. Absent shows none. |
+| `ackReaction` | An emoji put on a question in a group as soon as it arrives and taken off once it is answered: the sign for whoever waits behind a long job. For a channel that can react (WhatsApp). Absent puts none. |
 | `refusedReply` | Text sent once to a sender `allowFrom` refuses, so a stranger can tell a refusal from a bot that is down (decision 20.12). Sent to the chat the message came from (`peerId`), never to a handle, in a direct chat only: a group is never told. Once per chat for good: the outbox's dedupe key remembers it across restarts. The refusal is still reported as `agent.channel.rejected`, and a reply that cannot be queued is `agent.channel.error` `channel_refused_reply_failed`. Absent says nothing to a refused sender, as before. |
 | `enabled` | Default true. |
 | `role` | **Experimental since 0.2.0**; it may change in a minor release. A model role declared under `model:` that this channel's turns run on, e.g. WhatsApp on a cheaper role than the web chat. Absent is `main`. A role that is not declared refuses the manifest, in `validate`, at load and in a `config_set` edit, rather than falling back. An API turn picks a role per message with `POST …/messages {role}`. |
@@ -895,12 +897,24 @@ it does **not** read `printQr`: the QR is carried through `needs_input`, never p
 **In a listed group the agent answers only a message that @mentions it or replies to one of its
 messages**, as Slack and Teams do in a channel, and `allowFrom` still decides which members may: it
 matches the member's number, not the group. The group is one session (`<channel id>:<group JID>`), kept
-under any `sessions.scope`, and each message reaches the model as `Name: text`. A group turn treats
+under any `sessions.scope`, and each message reaches the model as `Name (+number): text`. A group turn treats
 memory the way a room turn does (`08-MEMORY.md`), even for the agent's owner: it reads shared scopes
 only, the carried `MEMORY.md` is left out, and `memory_write` and `memory_forget` are refused, because
 everyone in the group would hear what the agent knows privately. Messages the agent is not addressed
-in are never read. Because the agent is a linked device of a real account, mentioning that account is
+in start no turn. The last of them are held in memory, and reach the model only where `groupHistory` is
+set or as the words of a mention sent alone. Because the agent is a linked device of a real account, mentioning that account is
 mentioning the agent: pair a spare number for an agent that sits in groups.
+
+In a group several people ask one agent, so what each of them does next concerns their own question
+only. More words from them join it while it waits or runs, and it gets one answer. "Stop" from them
+ends it, and the agent says "Stopped." once the claim hook has let the question through (before
+that, it ends without a word back, so nobody the embedder has not seen is answered); a question they
+delete is not answered. Deleted by anybody else, a group admin included, it is still answered; talk
+the agent only overheard is forgotten whoever deletes it. One to one, "stop" is an ordinary message, read by the agent in its turn. A mention with nothing
+after it waits for their next message (30 seconds), or takes the one they sent in the two minutes
+before it. Everybody else's questions wait their turn, in the order they came. An answer quotes the
+message it answers, and an `@Name` the agent writes notifies that person, when the group has one
+person of that name.
 
 There is no token and nothing to fill into `.env`: pairing is a QR somebody scans, reported as
 `needs_input` with the code as its payload. It is **bundled** and registered by default, so a

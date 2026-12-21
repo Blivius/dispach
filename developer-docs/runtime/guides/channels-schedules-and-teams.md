@@ -22,6 +22,8 @@ channels:
     allowFrom: ["8801711223344"]
     refusedReply: "This number only answers its owner."
     maxAgeMs: 600000          # ignore anything older than 10 minutes
+    groupHistory: 50          # in a group: show the agent what was said since it last answered
+    ackReaction: "👀"         # in a group: mark a question until it is answered
 ```
 
 **Files.** A file sent on Telegram or WhatsApp is saved in the agent's workspace under `inbox/<date>/` and its text goes into the turn: plain text, CSV, Markdown and JSON, plus PDF, Word, Excel and PowerPoint through the bundled `@dispach/media-documents`. A WhatsApp file keeps its caption. Over 20 MB the sender is told, and the channel reports `agent.channel.error` `file_too_large`. WhatsApp sends a long reply in parts of at most 4,000 characters.
@@ -33,7 +35,9 @@ dispach channels pair milo wa     # shows the code and waits
 dispach channels unpair milo wa   # forget the session
 ```
 
-In a group, an agent answers only when it is @mentioned (on WhatsApp, also when someone replies to one of its messages), and `allowFrom` still applies to the member who wrote. WhatsApp answers in no group until its JID is listed in the channel's `groups`; @mention the agent in a group and the channel reports the line to add. A group turn (a WhatsApp or Telegram group, a Slack channel or group DM, a Teams group chat or channel) reads shared memory only and cannot write the agent's private notes, because everyone in the group would hear them. The model sees who spoke, as `Name: text`; on Slack the name is the member id.
+In a group, an agent answers only when it is @mentioned (on WhatsApp, also when someone replies to one of its messages), and `allowFrom` still applies to the member who wrote. WhatsApp answers in no group until its JID is listed in the channel's `groups`; @mention the agent in a group and the channel reports the line to add. A group turn (a WhatsApp or Telegram group, a Slack channel or group DM, a Teams group chat or channel) reads shared memory only and cannot write the agent's private notes, because everyone in the group would hear them. The model sees who spoke, as `Name (number or handle): text`.
+
+When several people ask one agent in a group, each can add to their own question, correct it, delete it or say "stop" before the answer comes; nobody can do that to another person's. On WhatsApp, `groupHistory` shows the agent what was said since it last answered, with the next question, and `ackReaction` marks a question as received while it waits. Both are off until you set them: the first is other people's talk, so tell the group.
 
 ## Schedules
 

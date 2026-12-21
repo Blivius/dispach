@@ -71,23 +71,38 @@ message prints the exact line to paste.
 Off until listed. In a group named in `groups` the agent answers only a message that @mentions it or
 replies to one of its messages, and `allowFrom` still decides which members may (it matches the
 member's number, not the group). The whole group is one conversation, and each message reaches the
-model as `Name: text`. A group turn reads shared memory only and cannot write the agent's private
+model as `Name (+number): text`. A group turn reads shared memory only and cannot write the agent's private
 notes, even when the owner asks there: everyone in the group would hear it.
 
 To find a group's JID, @mention the agent in it. The channel reports `whatsapp_group_not_allowed`
-once for that group, with the exact line to add.
+once for that group, with the exact line to add, the JID as `peerId` and the group's name as
+`peerName`.
 
 The agent is a linked device of a real account, so mentioning that account mentions the agent. One
 more reason to pair a spare number.
+
+With several agents in one group, a reply is for the agent whose message it replies to, and no agent
+answers another. An answer quotes its question and `@Name` in it notifies that person, for anybody who
+has written there since the process started. Adding to a question, correcting it, deleting it or
+saying "stop" works for the person who asked.
+
+Two optional fields, both off by default:
+
+```yaml
+    groupHistory: 50    # show the agent what was said since it last answered, with the next question
+    ackReaction: "👀"   # put on a question when it arrives, taken off when it is answered
+```
+
+`groupHistory` is other people's talk: tell the group before you turn it on.
 
 ## What it does and does not do
 
 | | |
 | --- | --- |
 | Text in and out | yes, including captions on an image or a document |
-| Groups | listed ones only, when @mentioned or replied to (see [Groups](#groups)); messages it is not addressed in are never read |
+| Groups | listed ones only, when @mentioned or replied to (see [Groups](#groups)); messages it is not addressed in start no turn, and reach the model only with `groupHistory` |
 | Media out | images, and audio (including voice notes as `ptt`) |
-| Read receipts, presence | `composing` while a turn runs; nothing else |
+| Read receipts, presence | `composing` while a turn runs, and `ackReaction` when set; no read receipts |
 | Message ids | reported, but `idempotentSend` is **false** — WhatsApp does not promise to deduplicate a re-sent id, and claiming otherwise would turn the outbox's visible `uncertain` flag into a silent duplicate |
 
 ### The session directory

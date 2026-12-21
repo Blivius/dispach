@@ -1218,6 +1218,7 @@ export interface DeliveryRecord {
     /** The text, or an attachment's caption (usually empty). */
     readonly body: string
     readonly attachment?: DeliveryAttachment
+    readonly replyTo?: DeliveryReplyTo
     readonly status: DeliveryStatus
     readonly attempts: number
     /** RFC 3339 UTC. A `pending` row is invisible to `due` until this passes. */
@@ -1237,6 +1238,16 @@ export interface DeliveryRecord {
     readonly updatedAt: string
 }
 
+/**
+ * The message a delivery answers. Kept on the row, so a reply sent after a restart still quotes its
+ * question: the id and sender are what the provider needs, the text is what it shows.
+ */
+export interface DeliveryReplyTo {
+    readonly providerMessageId: string
+    readonly senderId?: string
+    readonly text?: string
+}
+
 export interface EnqueueDelivery {
     readonly agentId: string
     readonly dedupeKey: string
@@ -1250,6 +1261,7 @@ export interface EnqueueDelivery {
     readonly chunkTotal: number
     readonly body: string
     readonly attachment?: DeliveryAttachment
+    readonly replyTo?: DeliveryReplyTo
     /**
      * When this row becomes visible to `due`. Defaults to now.
      *

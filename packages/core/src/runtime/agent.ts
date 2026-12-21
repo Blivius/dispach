@@ -381,6 +381,8 @@ export interface AgentSendOptions {
     readonly turnNote?: string
     /** Images sent with this message, already read (`readImages`). See `ChatMessage.images`. */
     readonly images?: readonly ImageInput[]
+    /** The same person's later words, taken as the turn runs. See `TurnInput.interject`. */
+    readonly interject?: () => string | undefined
     /**
      * A schedule's limits (pilot.5, #15). They only narrow: `toolsAllow` selects from this agent's
      * catalogue with the phase grammar, and the numbers are capped by the manifest's `limits`.
@@ -2087,6 +2089,7 @@ export class Agent {
             ...(options.turnNote === undefined ? {} : { turnNote: options.turnNote }),
             ...(options.turnTools === undefined ? {} : { turnTools: options.turnTools }),
             ...(options.signal === undefined ? {} : { signal: options.signal }),
+            ...(options.interject === undefined ? {} : { interject: options.interject }),
             // A turn that may not read private memory may not write it either (QA 0.2.0): the
             // generated `policy.allow` names `memory_write`, so any room member could otherwise
             // put words into the agent's own notes. The space writer's notes are the team's.

@@ -40,10 +40,15 @@ import type {
     ChannelHost,
     ChannelLimits,
     ChannelTransport,
+    InboundQuote,
     OutboundMessage,
     RawInbound,
     SendResult,
 } from "@dispach/core"
+import { bareJid, numberOf, phoneJidOf } from "./jid.ts"
+import { GroupPeople } from "./people.ts"
+
+export { bareJid, numberOf, phoneJidOf } from "./jid.ts"
 
 /**
  * The longest part a reply is sent in, in UTF-16 code units — 4,000, not WhatsApp's own 65,536.
@@ -76,6 +81,17 @@ const MAX_PAIRING_REJECTIONS = 3
 
 /** How many of our own sent message ids to remember, so a reply is never read back as input. */
 const SENT_ID_MEMORY = 512
+
+/** Group messages kept whole, so a reply can quote one and a reaction can name it. */
+const RECENT_MEMORY = 512
+
+/**
+ * How old a message WhatsApp kept for us may be and still be handed on.
+ *
+ * A day, which is not how long one stays worth answering: core decides that (`maxAgeMs`), and reports
+ * what it leaves unanswered. This only keeps a long absence from being reported a message at a time.
+ */
+const LATE_LIMIT_MS = 24 * 60 * 60_000
 
 /**
  * What every message id this transport sends begins with.
@@ -228,15 +244,19 @@ export interface WhatsAppSocket {
     sendMessage(
         jid: string,
         content:
-            | { text: string }
-            | { image: Uint8Array; mimetype: string; caption?: string }
-            | { audio: Uint8Array; mimetype: string; ptt: boolean },
+            | { text: string; mentions?: string[] }
+            | { image: Uint8Array; mimetype: string; caption?: string; mentions?: string[] }
+            | { audio: Uint8Array; mimetype: string; ptt: boolean }
+            /** An empty `text` takes the reaction off. */
+            | { react: { text: string; key: NonNullable<WhatsAppMessage["key"]> } },
         /** Baileys takes the id from here when given one, instead of generating its own. */
-        options?: { messageId?: string },
+        options?: { messageId?: string; quoted?: WhatsAppMessage },
     ): Promise<{ key?: { id?: string } } | undefined>
     sendPresenceUpdate(presence: string, jid?: string): Promise<void>
     logout(): Promise<void>
     end(error?: Error): void
+    /** What WhatsApp knows of a group the account is in. Optional: a stub has none. */
+    groupMetadata?(jid: string): Promise<{ subject?: string } | undefined>
     /**
      * Ask WhatsApp for an eight-character code to type into the phone, instead of a QR to scan.
      *
@@ -328,13 +348,71 @@ export type WhatsAppBody = {
      * A file sent with a caption arrives wrapped: the document and its caption are inside. Read
      * through `bodyOf`; before it was, such a file and its caption were dropped (VelaCrew PL-15).
      */
-    documentWithCaptionMessage?: { message?: WhatsAppBody | null } | null
+    documentWithCaptionMessage?: Wrapped | null
+    /** How a group with disappearing messages wraps some of them. */
+    ephemeralMessage?: Wrapped | null
+    viewOnceMessage?: Wrapped | null
+    viewOnceMessageV2?: Wrapped | null
+    /** A poll, in each version WhatsApp has sent one as. */
+    pollCreationMessage?: Poll | null
+    pollCreationMessageV2?: Poll | null
+    pollCreationMessageV3?: Poll | null
+    /** A message about a message: `type` 0 deletes the one `key` names, 14 gives it new words. */
+    protocolMessage?: {
+        type?: number | null
+        key?: { id?: string | null } | null
+        editedMessage?: WhatsAppBody | null
+    } | null
+    /** Some clients wrap an edit's `protocolMessage` in this. */
+    editedMessage?: Wrapped | null
 }
 
-/** The message's own content, with the caption wrapper Baileys keeps around a captioned file opened. */
-export function bodyOf(message: WhatsAppMessage): WhatsAppBody | undefined {
-    const body = message.message ?? undefined
-    return body?.documentWithCaptionMessage?.message ?? body
+type Wrapped = { message?: WhatsAppBody | null }
+type Poll = {
+    name?: string | null
+    options?: readonly { optionName?: string | null }[] | null
+    contextInfo?: ContextInfo | null
+}
+
+const PROTOCOL_DELETE = 0
+const PROTOCOL_EDIT = 14
+
+/** The message's own content, out of whatever Baileys keeps around it: a caption, a timer, an edit. */
+export function bodyOf(message: Pick<WhatsAppMessage, "message">): WhatsAppBody | undefined {
+    let body = message.message ?? undefined
+    // Bounded: a message wrapped in itself would otherwise never end.
+    for (let depth = 0; depth < 5; depth += 1) {
+        const inner =
+            body?.documentWithCaptionMessage?.message ??
+            body?.ephemeralMessage?.message ??
+            body?.viewOnceMessage?.message ??
+            body?.viewOnceMessageV2?.message ??
+            body?.editedMessage?.message
+        if (inner === null || inner === undefined) break
+        body = inner
+    }
+    return body
+}
+
+const pollOf = (body: WhatsAppBody | undefined): Poll | undefined =>
+    body?.pollCreationMessage ??
+    body?.pollCreationMessageV2 ??
+    body?.pollCreationMessageV3 ??
+    undefined
+
+/** The words in a message, whichever kind carries them. */
+function wordsOf(body: WhatsAppBody | undefined): string {
+    const poll = pollOf(body)
+    return (
+        body?.conversation ??
+        body?.extendedTextMessage?.text ??
+        body?.imageMessage?.caption ??
+        body?.videoMessage?.caption ??
+        body?.documentMessage?.caption ??
+        (poll === undefined
+            ? ""
+            : `Poll: ${poll.name ?? ""} (${(poll.options ?? []).map((option) => option.optionName).join(" / ")})`)
+    )
 }
 
 /** What a message says about other messages and people: whom it @mentions, which one it replies to. */
@@ -343,6 +421,9 @@ export interface ContextInfo {
     mentionedJid?: readonly string[] | null
     /** The id of the message this one replies to. */
     stanzaId?: string | null
+    /** Who wrote that message, LID or phone form, and what it said. */
+    participant?: string | null
+    quotedMessage?: WhatsAppBody | null
 }
 
 /** What `start()` needs from Baileys. Injected whole so a test never loads the real package. */
@@ -435,6 +516,8 @@ export class WhatsAppTransport implements ChannelTransport {
     readonly #groups: ReadonlySet<string>
     /** Unlisted groups already reported, so a busy one is named once rather than on every mention. */
     readonly #reportedGroups = new Set<string>()
+    /** Listed groups' names, so each message from one says what people call it (`peerName`). */
+    readonly #groupNames = new Map<string, { name?: string; at: number }>()
     readonly #api: BaileysApi | undefined
     /** The API the connect loop is using, injected or loaded — what downloads a voice note. */
     #loaded: BaileysApi | undefined
@@ -493,6 +576,10 @@ export class WhatsAppTransport implements ChannelTransport {
      * every id it ever sent. Baileys ids are unique per session, so recent is enough.
      */
     #sentIds: string[] = []
+    /** Names, for mentions in both directions. */
+    readonly #people = new GroupPeople()
+    /** Group messages by id, oldest first. See `RECENT_MEMORY`. */
+    readonly #recent = new Map<string, WhatsAppMessage>()
     #loop: Promise<void> | undefined
     /** Set by a 515 close, so the loop reconnects without backing off. */
     #restartNow = false
@@ -567,10 +654,16 @@ export class WhatsAppTransport implements ChannelTransport {
         }
         try {
             const attachment = message.attachment
+            const to = jidOf(message.recipient)
+            const { text, mentions } = to.endsWith("@g.us")
+                ? this.#people.tagged(to, message.text)
+                : { text: message.text, mentions: [] }
+            const tags = mentions.length === 0 ? {} : { mentions }
+            const quoted = message.replyTo === undefined ? undefined : this.#quotable(to, message)
             const sent = await socket.sendMessage(
-                jidOf(message.recipient),
+                to,
                 attachment === undefined
-                    ? { text: message.text }
+                    ? { text, ...tags }
                     : attachment.mimeType.startsWith("audio/")
                       ? // `ptt` is what makes it a voice note — the waveform bubble — rather than an
                         // audio file; WhatsApp plays it only as Ogg/Opus, which media.speech returns.
@@ -582,9 +675,9 @@ export class WhatsAppTransport implements ChannelTransport {
                       : {
                             image: await readFile(attachment.path),
                             mimetype: attachment.mimeType,
-                            ...(message.text === "" ? {} : { caption: message.text }),
+                            ...(text === "" ? {} : { caption: text, ...tags }),
                         },
-                { messageId: agentMessageId() },
+                { messageId: agentMessageId(), ...(quoted === undefined ? {} : { quoted }) },
             )
             const id = sent?.key?.id
             if (id !== undefined && id !== null) {
@@ -635,6 +728,34 @@ export class WhatsAppTransport implements ChannelTransport {
 
     async typing(recipient: string): Promise<void> {
         await this.#socket?.sendPresenceUpdate("composing", jidOf(recipient))
+    }
+
+    async react(recipient: string, providerMessageId: string, emoji: string): Promise<void> {
+        const key = this.#recent.get(providerMessageId)?.key
+        // WhatsApp finds a group message by its author too, so one this process never saw has no key.
+        if (key === undefined) return
+        await this.#socket?.sendMessage(
+            jidOf(recipient),
+            { react: { text: emoji, key } },
+            { messageId: agentMessageId() },
+        )
+    }
+
+    /** The message a reply answers, as WhatsApp sent it, or rebuilt from the delivery after a restart. */
+    #quotable(to: string, message: OutboundMessage): WhatsAppMessage | undefined {
+        const asked = message.replyTo
+        if (asked === undefined) return undefined
+        return (
+            this.#recent.get(asked.providerMessageId) ?? {
+                key: {
+                    remoteJid: to,
+                    id: asked.providerMessageId,
+                    fromMe: false,
+                    ...(asked.senderId === undefined ? {} : { participant: asked.senderId }),
+                },
+                message: { conversation: asked.text ?? "" },
+            }
+        )
     }
 
     /**
@@ -778,6 +899,7 @@ export class WhatsAppTransport implements ChannelTransport {
             this.#ownJids.clear()
             if (me?.id !== undefined) this.#ownJids.add(bareJid(me.id))
             if (me?.lid !== undefined) this.#ownJids.add(bareJid(me.lid))
+            for (const group of this.#groups) this.#lookUpGroupName(group)
             host.status("connected", "paired")
             return
         }
@@ -856,26 +978,32 @@ export class WhatsAppTransport implements ChannelTransport {
     }
 
     #onMessages(host: ChannelHost, upsert: MessagesUpsert): void {
-        // `notify` is a live message; `append` is history syncing after a pair, which must not be
-        // answered — a fresh pairing replays days of conversation, and answering all of it is the
-        // worst possible first impression.
-        if (upsert.type !== "notify") return
+        // `notify` is a live message. `append` is one WhatsApp kept while this device was away, and
+        // also what a fresh pairing replays: days of conversation, and answering that is the worst
+        // possible first impression. So it counts only on a session that was already paired, and only
+        // for as long as `LATE_LIMIT_MS`; whether it is still worth an answer is core's decision.
+        const late = upsert.type === "append"
+        if (upsert.type !== "notify" && !(late && this.#startedRegistered)) return
+        const messages = late ? upsert.messages.filter(isRecent) : upsert.messages
+        if (messages.length === 0) return
         // A LID with no phone form beside it: ask Baileys' map for the number first. Batches then
         // queue behind each other, so the lookup never reorders a conversation.
         const lookup = this.#socket?.signalRepository?.lidMapping
-        if (
-            this.#inbound === undefined &&
-            (lookup === undefined || !upsert.messages.some(lacksPhone))
-        ) {
-            this.#deliver(host, upsert.messages)
+        if (this.#inbound === undefined && (lookup === undefined || !messages.some(lacksPhone))) {
+            this.#deliver(host, messages, late)
             return
         }
         const run: Promise<void> = (this.#inbound ?? Promise.resolve())
             .then(async () => {
-                const messages = await Promise.all(
-                    upsert.messages.map((message) => withPhoneJids(message, lookup)),
+                const found = await Promise.all(
+                    messages.map(async (message) => ({
+                        message: await withPhoneJids(message, lookup),
+                        phones: await phonesOf(message, lookup),
+                    })),
                 )
-                this.#deliver(host, messages)
+                for (const { message, phones } of found) {
+                    this.#deliver(host, [message], late, phones)
+                }
             })
             .catch(() => undefined)
             .finally(() => {
@@ -884,36 +1012,143 @@ export class WhatsAppTransport implements ChannelTransport {
         this.#inbound = run
     }
 
-    #deliver(host: ChannelHost, messages: readonly WhatsAppMessage[]): void {
-        const context = { ownJids: this.#ownJids, sentIds: this.#sentIds, groups: this.#groups }
-        for (const message of messages) {
-            const raw = toInbound(message, context)
+    #deliver(
+        host: ChannelHost,
+        messages: readonly WhatsAppMessage[],
+        late = false,
+        phones?: ReadonlyMap<string, string>,
+    ): void {
+        const context: InboundContext = {
+            ownJids: this.#ownJids,
+            sentIds: this.#sentIds,
+            groups: this.#groups,
+            people: this.#people,
+            ...(phones === undefined ? {} : { phones }),
+        }
+        for (const arrived of messages) {
+            const about = bodyOf(arrived)?.protocolMessage
+            const id = about?.key?.id
+            const peerId = arrived.key?.remoteJid
+            if (about !== null && about !== undefined) {
+                if (typeof id !== "string" || typeof peerId !== "string") continue
+                if (about.type === PROTOCOL_DELETE) {
+                    this.#recent.delete(id)
+                    const inGroup = peerId.endsWith("@g.us")
+                    // A group admin may delete anybody's message, so who deleted it goes with it: a
+                    // question is withdrawn only by the person who asked it.
+                    const by = arrived.key?.participant
+                    if (inGroup && (by === null || by === undefined || by === "")) continue
+                    host.withdraw?.({
+                        peerId: inGroup ? peerId : phoneJidOf(peerId, arrived.key?.remoteJidAlt),
+                        providerMessageId: id,
+                        ...(inGroup && typeof by === "string"
+                            ? { senderId: phoneJidOf(by, arrived.key?.participantAlt) }
+                            : {}),
+                    })
+                    continue
+                }
+                // One to one, an edit changes words the agent has already been given.
+                if (about.type !== PROTOCOL_EDIT || !peerId.endsWith("@g.us")) continue
+            }
+            const edited = about?.type === PROTOCOL_EDIT && typeof id === "string"
+            const message: WhatsAppMessage = edited
+                ? { ...arrived, key: { ...arrived.key, id }, message: about.editedMessage ?? null }
+                : arrived
+            this.#remember(message)
+            const raw = toInbound(message, context) ?? overheardOf(message, context)
             if (raw === undefined) {
                 this.#reportUnlistedGroup(host, message, context)
                 continue
             }
-            const heard = audioOf(message)
-            const seen = imageOf(message)
-            const filed = fileOf(message)
-            const baileys = this.#loaded
-            const fetch = async () => {
-                if (baileys?.download === undefined) {
-                    throw new Error("this Baileys build cannot download media")
-                }
-                return baileys.download(message)
-            }
+            const peerName = raw.group === true ? this.#groupNameOf(raw.peerId) : undefined
             host.receive({
                 ...raw,
-                ...(heard === undefined ? {} : { audio: { ...heard, fetch } }),
-                ...(seen === undefined ? {} : { images: [{ ...seen, fetch }] }),
-                ...(filed === undefined ? {} : { files: [{ ...filed, fetch }] }),
+                ...(peerName === undefined ? {} : { peerName }),
+                ...this.#mediaOf(message),
+                ...(raw.quoted === undefined
+                    ? {}
+                    : { quoted: this.#quotedMedia(message, raw.quoted) }),
+                ...(edited ? { edited: true as const } : {}),
+                ...(late ? { late: true as const } : {}),
             })
         }
     }
 
     /**
+     * A listed group's name as last looked up, and a fresh look-up when there is none or it is an hour
+     * old: the name rides on the next message rather than holding this one up.
+     */
+    #groupNameOf(group: string): string | undefined {
+        const known = this.#groupNames.get(group)
+        if (known === undefined || Date.now() - known.at > GROUP_NAME_TTL_MS)
+            this.#lookUpGroupName(group)
+        return known?.name
+    }
+
+    #lookUpGroupName(group: string): void {
+        const asked = this.#socket?.groupMetadata?.(group)
+        if (asked === undefined) return
+        const before = this.#groupNames.get(group)
+        // Marked as asked at once, so a burst of messages asks once.
+        this.#groupNames.set(group, {
+            ...(before?.name === undefined ? {} : { name: before.name }),
+            at: Date.now(),
+        })
+        void groupName(asked).then((name) => {
+            if (name !== undefined) this.#groupNames.set(group, { name, at: Date.now() })
+        })
+    }
+
+    /** Keep a listed group's message and its author's name: what a later reply or mention needs. */
+    #remember(message: WhatsAppMessage): void {
+        const { remoteJid: group, id, participant, participantAlt } = message.key ?? {}
+        if (typeof group !== "string" || !this.#groups.has(group)) return
+        if (typeof participant === "string" && participant !== "") {
+            this.#people.see(group, participant, participantAlt, message.pushName)
+        }
+        if (typeof id !== "string" || message.message === null || message.message === undefined)
+            return
+        this.#recent.delete(id)
+        this.#recent.set(id, message)
+        const [oldest] = this.#recent.keys()
+        if (this.#recent.size > RECENT_MEMORY && oldest !== undefined) this.#recent.delete(oldest)
+    }
+
+    #mediaOf(message: WhatsAppMessage): Pick<RawInbound, "audio" | "images" | "files"> {
+        const heard = audioOf(message)
+        const seen = imageOf(message)
+        const filed = fileOf(message)
+        const baileys = this.#loaded
+        const fetch = async () => {
+            if (baileys?.download === undefined) {
+                throw new Error("this Baileys build cannot download media")
+            }
+            return baileys.download(message)
+        }
+        return {
+            ...(heard === undefined ? {} : { audio: { ...heard, fetch } }),
+            ...(seen === undefined ? {} : { images: [{ ...seen, fetch }] }),
+            ...(filed === undefined ? {} : { files: [{ ...filed, fetch }] }),
+        }
+    }
+
+    /** A quoted photo or file. WhatsApp puts the whole message in the quote, keys included. */
+    #quotedMedia(message: WhatsAppMessage, quote: InboundQuote): InboundQuote {
+        const body = contextInfoOf(message)?.quotedMessage
+        if (body === null || body === undefined) return quote
+        const key = { ...message.key, id: contextInfoOf(message)?.stanzaId ?? null }
+        const { images, files } = this.#mediaOf({ key, message: body })
+        return {
+            ...quote,
+            ...(images === undefined ? {} : { images }),
+            ...(files === undefined ? {} : { files }),
+        }
+    }
+
+    /**
      * Somebody @mentioned the agent in a group it is not allowed in: said once per group, with the
-     * line to add, the way a refused sender is. The group's JID is otherwise nowhere a person sees.
+     * line to add, the way a refused sender is. The group's JID is otherwise nowhere a person sees,
+     * so its name goes with it: that is what they know the group by.
      */
     #reportUnlistedGroup(
         host: ChannelHost,
@@ -925,11 +1160,20 @@ export class WhatsAppTransport implements ChannelTransport {
         if (context.groups?.has(jid) === true || this.#reportedGroups.has(jid)) return
         if (message.key?.fromMe === true || !addressedToAgent(message, context)) return
         this.#reportedGroups.add(jid)
-        host.error({
-            code: "whatsapp_group_not_allowed",
-            message: `Channel "${this.id}" was mentioned in a WhatsApp group it is not allowed in: ${jid}.`,
-            hint: `Groups are off until listed. To let the agent answer there, add groups: ["${jid}"] to the channel; it then answers only messages that @mention it or reply to it, and allowFrom still decides which members may.`,
-        })
+        const report = (name?: string) =>
+            host.error({
+                code: "whatsapp_group_not_allowed",
+                message: `Channel "${this.id}" was mentioned in a WhatsApp group it is not allowed in: ${jid}.`,
+                hint: `Groups are off until listed. To let the agent answer there, add groups: ["${jid}"] to the channel; it then answers only messages that @mention it or reply to it, and allowFrom still decides which members may.`,
+                peerId: jid,
+                ...(name === undefined ? {} : { peerName: name }),
+            })
+        const asked = this.#socket?.groupMetadata?.(jid)
+        if (asked === undefined) {
+            report()
+            return
+        }
+        void groupName(asked).then(report)
     }
 
     #report(host: ChannelHost, cause: unknown): void {
@@ -992,6 +1236,10 @@ export interface InboundContext {
     readonly sentIds: readonly string[]
     /** Group JIDs the agent may answer in. Absent or empty: none. */
     readonly groups?: ReadonlySet<string>
+    /** Who has written in those groups, to name whom a message mentions. */
+    readonly people?: GroupPeople
+    /** Phone JIDs Baileys knows for the LIDs this message mentions or quotes. */
+    readonly phones?: ReadonlyMap<string, string>
 }
 
 const NO_CONTEXT: InboundContext = { ownJids: new Set(), sentIds: [] }
@@ -1049,17 +1297,10 @@ export function toInbound(
     if (group && (!(context.groups?.has(jid) ?? false) || !addressedToAgent(message, context))) {
         return undefined
     }
+    if (group) return groupInbound(message, jid, context)
 
     const body = bodyOf(message)
-    const written =
-        body?.conversation ??
-        body?.extendedTextMessage?.text ??
-        body?.imageMessage?.caption ??
-        body?.videoMessage?.caption ??
-        body?.documentMessage?.caption ??
-        ""
-    // The @mention that addressed the agent is not part of what was asked.
-    const text = group ? withoutOwnMentions(written, context.ownJids) : written
+    const text = wordsOf(body)
     // A voice note has no words of its own; the runtime transcribes it into some. A photo is shown,
     // and a file is saved and read (decision 20.13).
     if (
@@ -1071,37 +1312,14 @@ export function toInbound(
         return undefined
     }
 
-    const stamp = message.messageTimestamp
-    const seconds =
-        typeof stamp === "number"
-            ? stamp
-            : typeof stamp?.toNumber === "function"
-              ? stamp.toNumber()
-              : undefined
+    const seconds = sentAt(message)
+    const quoted = quoteOf(message, context)
 
     // **The phone-number form, whichever field carries it.** WhatsApp addresses many chats by LID
     // now and puts the phone form in `remoteJidAlt`, or the reverse; `numberOf` on a LID reports
     // digits that are nobody's phone number, so an `allowFrom` written from a contact card matched
     // no one. Delivery uses the same form, so a reply goes back to a JID Baileys can route.
     const name = message.pushName
-    if (group) {
-        // The conversation is the group and the person is the member: `allowFrom` matches the member's
-        // number, and a reply goes back to the group.
-        const participant = message.key?.participant
-        if (participant === null || participant === undefined || participant === "")
-            return undefined
-        const member = phoneJidOf(participant, message.key?.participantAlt)
-        return {
-            ...(id === null || id === undefined ? {} : { providerMessageId: id }),
-            peerId: jid,
-            senderId: member,
-            senderHandle: numberOf(member),
-            ...(name === null || name === undefined || name === "" ? {} : { senderName: name }),
-            group: true,
-            text,
-            receivedAt: new Date(seconds === undefined ? Date.now() : seconds * 1000).toISOString(),
-        }
-    }
     const phoneJid = phoneJidOf(jid, message.key?.remoteJidAlt)
     return {
         ...(id === null || id === undefined ? {} : { providerMessageId: id }),
@@ -1110,13 +1328,155 @@ export function toInbound(
         // same way on its side now, so `+880…` written from a contact card matches this.
         senderHandle: numberOf(phoneJid),
         ...(name === null || name === undefined || name === "" ? {} : { senderName: name }),
+        ...(quoted === undefined ? {} : { quoted }),
         text,
         receivedAt: new Date(seconds === undefined ? Date.now() : seconds * 1000).toISOString(),
     }
 }
 
+/**
+ * A listed group's message: the conversation is the group and the person is the member, so `allowFrom`
+ * matches the member's number and a reply goes back to the group.
+ *
+ * An @mention with nothing after it is a turn to be, not nothing: many people tag first and type the
+ * question next, and core waits for it. So a message is `undefined` here only when it has no author.
+ */
+function groupInbound(
+    message: WhatsAppMessage,
+    group: string,
+    context: InboundContext,
+): RawInbound | undefined {
+    const { id, participant, participantAlt } = message.key ?? {}
+    if (participant === null || participant === undefined || participant === "") return undefined
+    const member = phoneJidOf(participant, participantAlt)
+    const name = message.pushName
+    const seconds = sentAt(message)
+    const quoted = quoteOf(message, context)
+    // The @mention that addressed the agent is not part of what was asked, and anybody else's says
+    // who they are rather than a number.
+    const others = (contextInfoOf(message)?.mentionedJid ?? []).filter(
+        (jid) => !context.ownJids.has(bareJid(jid)),
+    )
+    const asked = withoutOwnMentions(wordsOf(bodyOf(message)), context.ownJids)
+    const text = context.people?.readable(group, asked, others, context.phones) ?? asked
+    return {
+        ...(id === null || id === undefined ? {} : { providerMessageId: id }),
+        peerId: group,
+        senderId: member,
+        senderHandle: numberOf(member),
+        ...(name === null || name === undefined || name === "" ? {} : { senderName: name }),
+        senderTag: tagOf(member),
+        group: true,
+        ...(quoted === undefined ? {} : { quoted }),
+        text,
+        receivedAt: new Date(seconds === undefined ? Date.now() : seconds * 1000).toISOString(),
+    }
+}
+
+/**
+ * Something said in a listed group and not to the agent, or `undefined` when there is nothing to know.
+ *
+ * Another agent's message is included: it is part of the conversation, and "do you agree with Luca's
+ * agent?" needs it. This account's own agents are not, since what this one said is in its history.
+ */
+export function overheardOf(
+    message: WhatsAppMessage,
+    context: InboundContext,
+): RawInbound | undefined {
+    const { remoteJid: group, id, fromMe } = message.key ?? {}
+    if (typeof group !== "string" || !group.endsWith("@g.us")) return undefined
+    if (context.groups?.has(group) !== true) return undefined
+    if (typeof id === "string") {
+        if (context.sentIds.includes(id) || (fromMe === true && isAgentMessageId(id)))
+            return undefined
+    }
+    if (
+        wordsOf(bodyOf(message)).trim() === "" &&
+        audioOf(message) === undefined &&
+        imageOf(message) === undefined &&
+        fileOf(message) === undefined
+    ) {
+        return undefined
+    }
+    const raw = groupInbound(message, group, context)
+    return raw === undefined ? undefined : { ...raw, overheard: true }
+}
+
+/** `+8801711223344`, or what can be said of a member who hides their number. */
+function tagOf(jid: string): string {
+    const digits = numberOf(jid)
+    return jid.endsWith("@s.whatsapp.net") ? `+${digits}` : `hidden number, id ${digits.slice(-4)}`
+}
+
+/** The message this one replies to, as WhatsApp quotes it. */
+function quoteOf(message: WhatsAppMessage, context: InboundContext): InboundQuote | undefined {
+    const info = contextInfoOf(message)
+    const body = info?.quotedMessage
+    if (info === undefined || body === null || body === undefined) return undefined
+    const group = message.key?.remoteJid ?? ""
+    const author = info.participant
+    const quoted = { message: body }
+    const own =
+        typeof author === "string" &&
+        context.ownJids.has(bareJid(author)) &&
+        (context.sentIds.includes(info.stanzaId ?? "") || isAgentMessageId(info.stanzaId ?? ""))
+    const name = typeof author === "string" ? context.people?.nameOf(group, author) : undefined
+    const phone =
+        typeof author !== "string"
+            ? undefined
+            : phoneJidOf(bareJid(author), context.phones?.get(bareJid(author)))
+    const mentioned = contextInfoOf(quoted)?.mentionedJid ?? []
+    const words = wordsOf(bodyOf(quoted))
+    return {
+        ...(own ? { fromAgent: true as const } : {}),
+        ...(name === undefined ? {} : { senderName: name }),
+        ...(phone === undefined ? {} : { senderTag: tagOf(phone) }),
+        text: context.people?.readable(group, words, mentioned, context.phones) ?? words,
+    }
+}
+
+/** When it was sent, in seconds, as WhatsApp stamps it. */
+function sentAt(message: WhatsAppMessage): number | undefined {
+    const stamp = message.messageTimestamp
+    return typeof stamp === "number"
+        ? stamp
+        : typeof stamp?.toNumber === "function"
+          ? stamp.toNumber()
+          : undefined
+}
+
+/** Whether a message WhatsApp kept for us is worth handing on at all. One with no date is history. */
+function isRecent(message: WhatsAppMessage): boolean {
+    const seconds = sentAt(message)
+    return seconds !== undefined && Date.now() - seconds * 1000 <= LATE_LIMIT_MS
+}
+
+/** How long a report waits for the group's name before going out without it. */
+const GROUP_NAME_WAIT_MS = 5_000
+/** How old a listed group's name may be before the next message from it looks it up again. */
+const GROUP_NAME_TTL_MS = 60 * 60_000
+
+/** A group's name from WhatsApp, or `undefined` when it has none, the query failed, or it took too long. */
+async function groupName(
+    asked: Promise<{ subject?: string } | undefined>,
+): Promise<string | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), GROUP_NAME_WAIT_MS)
+        timer.unref?.()
+    })
+    try {
+        const name = (await Promise.race([asked, late]))?.subject?.trim()
+        return name === undefined || name === "" ? undefined : name
+    } catch {
+        return undefined
+    } finally {
+        clearTimeout(timer)
+    }
+}
+
 /** Whatever kind of message it is, the part that says whom it mentions and what it replies to. */
-function contextInfoOf(message: WhatsAppMessage): ContextInfo | undefined {
+function contextInfoOf(message: Pick<WhatsAppMessage, "message">): ContextInfo | undefined {
     const body = bodyOf(message)
     return (
         body?.extendedTextMessage?.contextInfo ??
@@ -1124,24 +1484,35 @@ function contextInfoOf(message: WhatsAppMessage): ContextInfo | undefined {
         body?.videoMessage?.contextInfo ??
         body?.documentMessage?.contextInfo ??
         body?.audioMessage?.contextInfo ??
+        pollOf(body)?.contextInfo ??
         undefined
     )
 }
 
 /**
  * Whether a message speaks to the agent: it @mentions the linked account, in either of its forms,
- * or replies to a message an agent sent. Groups mention by LID more and more, which is why both of
+ * or replies to a message this agent sent. Groups mention by LID more and more, which is why both of
  * the account's identities are in `ownJids`.
+ *
+ * **This** agent, where the mark alone says only *an* agent: with two in a group, a reply to one was
+ * answered by both. The author settles it, and is what still works after a restart has forgotten the
+ * ids. A quote that names no author counts only when the id is remembered.
+ *
+ * And never when an agent wrote it. One agent tagging another would otherwise be answered, and the
+ * answer answered, with nobody in the group having asked for any of it.
  */
 export function addressedToAgent(message: WhatsAppMessage, context: InboundContext): boolean {
     const info = contextInfoOf(message)
-    if (info === undefined) return false
+    if (info === undefined || isAgentMessageId(message.key?.id ?? "")) return false
     if ((info.mentionedJid ?? []).some((jid) => context.ownJids.has(bareJid(jid)))) return true
     const quoted = info.stanzaId
+    if (quoted === null || quoted === undefined) return false
+    if (context.sentIds.includes(quoted)) return true
+    const author = info.participant
     return (
-        quoted !== null &&
-        quoted !== undefined &&
-        (context.sentIds.includes(quoted) || isAgentMessageId(quoted))
+        isAgentMessageId(quoted) &&
+        typeof author === "string" &&
+        context.ownJids.has(bareJid(author))
     )
 }
 
@@ -1149,7 +1520,13 @@ export function addressedToAgent(message: WhatsAppMessage, context: InboundConte
 function withoutOwnMentions(text: string, ownJids: ReadonlySet<string>): string {
     let out = text
     for (const jid of ownJids) out = out.replaceAll(`@${numberOf(jid)}`, "")
-    return out === text ? text : out.replace(/\s+/g, " ").trim()
+    // Spaces only: a list's line breaks are what make it a list.
+    return out === text
+        ? text
+        : out
+              .replace(/[^\S\n]+/g, " ")
+              .replace(/ ?\n ?/g, "\n")
+              .trim()
 }
 
 /** A voice note's description, without its bytes: those are fetched only if it is transcribed. */
@@ -1218,8 +1595,33 @@ export function lacksPhone(message: WhatsAppMessage): boolean {
     const key = message.key
     return (
         isLidWithoutPhone(key?.remoteJid, key?.remoteJidAlt) ||
-        isLidWithoutPhone(key?.participant, key?.participantAlt)
+        isLidWithoutPhone(key?.participant, key?.participantAlt) ||
+        lidsNamedIn(message).length > 0
     )
+}
+
+/** The LIDs a message mentions or quotes: people who did not write it, so nothing beside them says who. */
+function lidsNamedIn(message: WhatsAppMessage): string[] {
+    const info = contextInfoOf(message)
+    const named = [
+        ...(info?.mentionedJid ?? []),
+        info?.participant,
+        ...(contextInfoOf({ message: info?.quotedMessage ?? null })?.mentionedJid ?? []),
+    ]
+    return named.filter((jid): jid is string => typeof jid === "string" && jid.endsWith("@lid"))
+}
+
+/** Their phone JIDs, for those Baileys has learnt. Keyed by the bare LID. */
+async function phonesOf(
+    message: WhatsAppMessage,
+    lookup: LidLookup | undefined,
+): Promise<ReadonlyMap<string, string>> {
+    const phones = new Map<string, string>()
+    for (const lid of lookup === undefined ? [] : lidsNamedIn(message)) {
+        const phone = await lookup?.getPNForLID(bareJid(lid)).catch(() => null)
+        if (phone?.endsWith("@s.whatsapp.net") === true) phones.set(bareJid(lid), bareJid(phone))
+    }
+    return phones
 }
 
 /**
@@ -1253,36 +1655,6 @@ export async function withPhoneJids(
             ...(member === undefined ? {} : { participantAlt: member }),
         },
     }
-}
-
-/** Of a JID and its alternate spelling, the one that names a phone number; else the primary. */
-export function phoneJidOf(jid: string, alt: string | null | undefined): string {
-    if (jid.endsWith("@s.whatsapp.net")) return jid
-    if (alt?.endsWith("@s.whatsapp.net") === true) return alt
-    return jid
-}
-
-/**
- * A JID with its device suffix removed, for comparing identities.
- *
- * A linked device is `8801711223344:12@s.whatsapp.net`; the account is `8801711223344@s.whatsapp.net`.
- * Same person, and the comparison that recognises the owner's self-chat has to say so.
- */
-export function bareJid(jid: string): string {
-    const at = jid.indexOf("@")
-    if (at === -1) return jid
-    const local = jid.slice(0, at)
-    const colon = local.indexOf(":")
-    return `${colon === -1 ? local : local.slice(0, colon)}${jid.slice(at)}`
-}
-
-/** `8801711223344@s.whatsapp.net` → `8801711223344`. Also tolerates a bare number. */
-export function numberOf(jid: string): string {
-    const at = jid.indexOf("@")
-    const local = at === -1 ? jid : jid.slice(0, at)
-    // Baileys appends a device suffix on a linked device: `8801711223344:12@s.whatsapp.net`.
-    const colon = local.indexOf(":")
-    return colon === -1 ? local : local.slice(0, colon)
 }
 
 /** A recipient as `deliver.to` or a session key spells it, turned into something Baileys accepts. */
