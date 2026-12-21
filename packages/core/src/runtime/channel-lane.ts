@@ -18,6 +18,8 @@ export class Job<B> {
     /** When it reached us, which is what its age is measured by. */
     readonly arrivedAt: number
     readonly sender: string
+    /** The question, as it arrived: what a word about it replies to. */
+    readonly asked: RawInbound
     readonly controller = new AbortController()
     /** `waiting` until every pending message passed the gates, then `running` until the answer is out. */
     state: "waiting" | "running" | "done" = "waiting"
@@ -40,6 +42,8 @@ export class Job<B> {
      * not seen yet, so their "stop" ends it without a word said back.
      */
     passed = false
+    /** Its answer, or the line saying it failed, has been handed to the outbox. */
+    delivering = false
     /** What the claim hook told the agent about this message. */
     note: string | undefined
     readonly #withdrawn = new Set<string>()
@@ -48,6 +52,7 @@ export class Job<B> {
         this.bound = bound
         this.arrivedAt = arrivedAt
         this.sender = senderKey(raw)
+        this.asked = raw
         this.pending = [raw]
     }
 
@@ -134,21 +139,26 @@ export class Lane<B> {
 
     /**
      * New words for a message already here. True when that settles it: one that was waiting now says
-     * something else, and one the running turn has read reaches it again as a correction.
+     * something else, and one the running turn has read reaches it again as a correction. An edit
+     * from anybody but the message's author changes nothing, and is settled too.
      */
     revise(raw: RawInbound): boolean {
         const id = raw.providerMessageId
         if (id === undefined) return false
+        const author = senderKey(raw)
+        if (this.heard.heldFromOther(raw)) return true
         for (const job of this.jobs) {
             for (const list of [job.pending, job.notes]) {
                 const index = list.findIndex((entry) => entry.providerMessageId === id)
                 const before = list[index]
                 if (before === undefined) continue
-                list[index] = { ...before, text: raw.text }
+                if (senderKey(before) === author) list[index] = { ...before, text: raw.text }
                 return true
             }
             const read = job.reads.find((entry) => entry.providerMessageId === id)
-            if (read === undefined || job.state !== "running" || job.ended !== undefined) continue
+            if (read === undefined) continue
+            if (senderKey(read) !== author) return true
+            if (job.state !== "running" || job.ended !== undefined) continue
             job.notes.push({ ...read, text: raw.text })
             return true
         }

@@ -115,6 +115,8 @@ const MIN_OVERHEARD = 10
 const NOT_ANSWERED = "Sorry, I couldn't answer that. Please try again later."
 const NOT_FINISHED = "Sorry, I couldn't finish that. Please try again later."
 const DECLINED = "Sorry, I can't help with that one."
+/** What somebody whose question was waiting is told when the agent reloads or goes away. */
+const AGAIN = "I was restarted before I could answer that. Please send it again."
 const RAN_LONG =
     "That took longer than I'm allowed, so I stopped. Could you ask for a smaller part of it?"
 
@@ -459,15 +461,21 @@ export class ChannelHub {
         const bound = this.#agents.get(agentId)
         if (bound === undefined) return
         this.#agents.delete(agentId)
-        // Its conversations go too, before the transports: a mention still waiting for its words holds
-        // a timer that would otherwise fire after the agent's store closed, and queue a turn nothing
-        // catches. Closing takes its mark off while the transport can still say so. A waiting question
-        // is let go without an answer, as at shutdown.
+        // Its conversations go too, before the transports, a reload's as much as a removal's: a mention
+        // still waiting for its words holds a timer that would otherwise fire after the agent's store
+        // closed, and queue a turn nothing catches. Closing takes its mark off while the transport can
+        // still say so, and a question still waiting is told to come again through it.
         const prefix = `${agentId}␟`
         for (const [key, lane] of [...this.#lanes]) {
             if (!key.startsWith(prefix)) continue
             lane.close()
-            for (const job of lane.jobs) job.end("withdrawn")
+            // The key is `{channel}:{peer}`, and a channel id is a slug.
+            const channel = key.slice(prefix.length).split(":", 1)[0] ?? ""
+            const transport = bound.bindings.find((b) => b.transport.id === channel)?.transport
+            for (const job of lane.jobs) {
+                if (transport !== undefined) await this.#drop(bound, transport, job)
+                job.end("withdrawn")
+            }
             this.#lanes.delete(key)
         }
         bound.outbox.stop()
@@ -479,6 +487,65 @@ export class ChannelHub {
                 // told to stop, and the agent is going away either way.
             }
         }
+    }
+
+    /**
+     * A question its agent is going away from, a reload included: while the transport still runs its
+     * mark comes off and its author is asked to send it again, and either way the operator is told.
+     * Not one ended by its author, finished, or whose answer is already on its way out.
+     */
+    async #drop(
+        bound: Bound,
+        transport: ChannelTransport,
+        job: Job<Bound>,
+        running = true,
+    ): Promise<void> {
+        if (job.ended !== undefined || job.delivering || job.state === "done") return
+        // Ended before anything is awaited, so its own turn, reaching the gates meanwhile, stops there.
+        job.end("withdrawn")
+        const agentId = bound.agent.id
+        let told = false
+        if (running) {
+            for (const raw of job.acks.splice(0)) this.#react(transport, raw, "")
+            try {
+                await this.#say(bound, transport, job.asked, AGAIN, `again:${idOf(job.asked)}`)
+                told = true
+            } catch {
+                // Said in the event below instead.
+            }
+        }
+        this.#bus.emit(
+            "agent.channel.error",
+            {
+                channelId: transport.id,
+                code: "channel_turn_dropped",
+                message: `A message from ${transport.id} was waiting for its turn when agent "${agentId}" was reloaded or removed, so it was not answered${
+                    told
+                        ? "; its sender was asked to send it again"
+                        : ", and its sender could not be told"
+                }.`,
+                hint: "A reload or a removal ends what is waiting rather than answering it on the new instance. The sender has to send it again; nothing else is needed.",
+                peerId: job.asked.peerId,
+            },
+            { agentId },
+        )
+    }
+
+    /** A fault in handling one message, reported rather than left to end the process. */
+    #failed(agentId: string, channel: string, peerId: string, cause: unknown): void {
+        this.#bus.emit(
+            "agent.channel.error",
+            {
+                channelId: channel,
+                code: "channel_message_failed",
+                message: `A message from ${channel} could not be handled: ${
+                    cause instanceof Error ? cause.message : String(cause)
+                }`,
+                hint: "It was not answered, and its sender may not have been told. The runtime kept running; the cause is a fault in it rather than in the message, so report it with the agent's manifest.",
+                peerId,
+            },
+            { agentId },
+        )
     }
 
     async stop(): Promise<void> {
@@ -579,7 +646,9 @@ export class ChannelHub {
             receive: (raw) => {
                 // Deliberately not awaited. A long-poll's read loop must not stall behind turn
                 // execution, or one slow turn stops the runtime from seeing any further updates.
-                void this.#onInbound(agentId, transport, raw)
+                void this.#onInbound(agentId, transport, raw).catch((cause: unknown) =>
+                    this.#failed(agentId, transport.id, raw.peerId, cause),
+                )
             },
             status: (status: ChannelStatus, detail?: string, input?: ChannelInput) => {
                 /**
@@ -735,7 +804,8 @@ export class ChannelHub {
                 if (mention !== undefined) this.#react(transport, mention, "")
                 // Said at once and not through the queue, where it would wait behind other people. Only
                 // to someone the claim already let through: the embedder decides who is answered first.
-                if (ended.some((job) => job.passed || job.cleared))
+                // With no claim to ask, nobody is waiting to be let through.
+                if (ended.some((job) => job.passed || job.cleared) || !this.#claimable(inbox, raw))
                     await this.#say(bound, transport, raw, "Stopped.", `stopped:${idOf(raw)}`)
                 return
             }
@@ -767,6 +837,8 @@ export class ChannelHub {
         job: Job<Bound>,
     ): Promise<void> {
         lane.jobs.push(job)
+        // Never rejects: a next question or a held mention is queued with nobody awaiting it, and a
+        // throw left unhandled ends the process under Node.
         return this.#then(lane, async () => {
             try {
                 await this.#admit(transport, inbox, lane, job)
@@ -783,7 +855,9 @@ export class ChannelHub {
                 }
                 this.#tidy(lane)
             }
-        })
+        }).catch((cause: unknown) =>
+            this.#failed(job.bound.agent.id, transport.id, job.asked.peerId, cause),
+        )
     }
 
     #then(lane: Lane<Bound>, work: () => Promise<void>): Promise<void> {
@@ -799,12 +873,20 @@ export class ChannelHub {
         lane: Lane<Bound>,
         job: Job<Bound>,
     ): Promise<void> {
+        // Queued after its agent was reloaded or removed, by words the claim let through late: that
+        // agent's channels have stopped, so nothing can be said, only reported.
+        if (this.#agents.get(job.bound.agent.id) !== job.bound) {
+            await this.#drop(job.bound, transport, job, false)
+            return
+        }
         const said: InboundMessage[] = []
         for (let raw = job.pending.shift(); raw !== undefined; raw = job.pending.shift()) {
             const message = await this.#passed(transport, inbox, job, raw)
-            if (message !== undefined) said.push(message)
+            if (message === undefined) continue
+            said.push(message)
+            // As each passes, so a stop while the next is with the claim still says so.
+            job.passed = true
         }
-        if (said.length > 0) job.passed = true
         // From here what its author adds joins the running turn instead of the list above.
         job.state = "running"
         const left = said.filter((message) => !job.gone(message))
@@ -1154,18 +1236,8 @@ export class ChannelHub {
         raw: RawInbound,
         job: Job<Bound>,
     ): Promise<boolean> {
+        if (this.#claim === undefined || !this.#claimable(inbox, raw)) return false
         const text = raw.text.trim()
-        // Outside a group the hook reads words, so a voice note or a file has nothing for it. In a group
-        // it is also how the embedder decides who may ask at all, and a voice note must not slip past.
-        const wordless = text === "" || raw.audio !== undefined || raw.files !== undefined
-        if (
-            this.#claim === undefined ||
-            (wordless && raw.group !== true) ||
-            raw.senderKind === "agent" ||
-            !inbox.claims(raw)
-        ) {
-            return false
-        }
         const agentId = bound.agent.id
         const message = inbox.normalise(raw)
         const outcome = await this.#claim(agentId, {
@@ -1222,6 +1294,20 @@ export class ChannelHub {
         })
         await bound.outbox.drain(agentId)
         return true
+    }
+
+    /** Whether the `channel.claim` hook is asked about this message at all. */
+    #claimable(inbox: Inbox, raw: RawInbound): boolean {
+        // Outside a group the hook reads words, so a voice note or a file has nothing for it. In a group
+        // it is also how the embedder decides who may ask at all, and a voice note must not slip past.
+        const wordless =
+            raw.text.trim() === "" || raw.audio !== undefined || raw.files !== undefined
+        return (
+            this.#claim !== undefined &&
+            !(wordless && raw.group !== true) &&
+            raw.senderKind !== "agent" &&
+            inbox.claims(raw)
+        )
     }
 
     async #runTurn(
@@ -1419,6 +1505,7 @@ export class ChannelHub {
             }
             if (text === "" && attachments.length === 0) return
 
+            job.delivering = true
             await bound.outbox.enqueue({
                 agentId,
                 // The key the turn ran in, which `sessions.scope` may have moved into the person's
@@ -1464,6 +1551,7 @@ export class ChannelHub {
                         : "I've reached my usage limit for now, so I can't answer that yet. Please try again later."
                     : NOT_ANSWERED
             // No turn ran, so no turn id; the enqueuer runs once per refusal.
+            job.delivering = true
             await this.#say(bound, transport, message, text, `refused:${Date.now()}`)
         }
     }
@@ -1799,6 +1887,7 @@ export class ChannelHub {
                         cause instanceof Error ? cause.message : String(cause)
                     }`,
                     hint: "The file was saved and the turn was told its text could not be read. A damaged or password-protected file does this.",
+                    peerId: message.peerId,
                 },
                 { agentId: bound.agent.id, sessionKey: message.sessionKey },
             )

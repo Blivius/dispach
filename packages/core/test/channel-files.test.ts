@@ -17,7 +17,13 @@ import { EventBus } from "../src/events/bus.ts"
 import type { AnyEvent } from "../src/events/types.ts"
 import type { ChannelFactory } from "../src/runtime/channels.ts"
 import { Runtime } from "../src/runtime/runtime.ts"
-import { describe, expect, test } from "./_harness.ts"
+import { afterEach, describe, expect, test } from "./_harness.ts"
+
+/** `channel_message_failed` is a fault the hub caught: an assertion thrown in a stub lands there too. */
+const faults: AnyEvent[] = []
+afterEach(() => {
+    expect(faults.splice(0)).toEqual([])
+})
 
 const DAY = "2026-12-08"
 const bytesOf = (text: string) => new TextEncoder().encode(text)
@@ -47,6 +53,8 @@ channels:
     const bus = new EventBus({ runtimeId: "rt_test" })
     bus.on("*", (event) => {
         events.push(event)
+        if (event.type === "agent.channel.error" && event.data.code === "channel_message_failed")
+            faults.push(event)
     })
     const stub: ChannelFactory = (context) => ({
         id: context.id,
@@ -147,6 +155,8 @@ describe("a file sent on a channel", () => {
         expect(prompt()).toContain("could not be read")
         const error = events.find((e) => e.type === "agent.channel.error")
         expect(error?.data.code).toBe("file_unreadable")
+        // The chat it is about, as the other file errors name it.
+        expect(error?.data.peerId).toBe("8801711223344")
         await runtime.stop()
     })
 

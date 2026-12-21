@@ -10,6 +10,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Overheard } from "../src/channels/group.ts"
 import {
     type AnyEvent,
     BRAND,
@@ -22,13 +23,45 @@ import {
     type RawInbound,
     Runtime,
 } from "../src/index.ts"
-import { describe, expect, test } from "./_harness.ts"
+import { Lane } from "../src/runtime/channel-lane.ts"
+import { afterEach, describe, expect, test } from "./_harness.ts"
 
 const GROUP = "120363000000000001@g.us"
 const PHONE = { Ada: "8801700000001", Ben: "8801700000002", Cy: "8801700000003" }
 type Who = keyof typeof PHONE
 
 const HOOK = "http://127.0.0.1:9/claim"
+
+/** The test agent's manifest with other channels, for a reload to pick up. */
+const manifest = (channels: string) => `apiVersion: ${BRAND.apiVersion}
+id: milo
+model:
+  main:
+    id: scripted
+    api: scripted
+${channels === "" ? "" : `channels:\n${channels}\n`}`
+
+/** What was rejected with nobody handling it while `work` ran: under Node, each would end the process. */
+async function unhandledDuring(work: () => Promise<void>): Promise<unknown[]> {
+    const unhandled: unknown[] = []
+    const caught = (reason: unknown) => {
+        unhandled.push(reason)
+    }
+    process.on("unhandledRejection", caught)
+    try {
+        await work()
+        await sleep(50)
+    } finally {
+        process.off("unhandledRejection", caught)
+    }
+    return unhandled
+}
+
+/** Whose messages were reported as dropped, by the chat they were in. */
+const dropped = (events: readonly AnyEvent[]) =>
+    events
+        .filter((e) => e.type === "agent.channel.error" && e.data.code === "channel_turn_dropped")
+        .map((e) => (e.data as { peerId?: string }).peerId)
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 interface Options {
@@ -37,7 +70,20 @@ interface Options {
     readonly delay?: (call: number) => number
     readonly fails?: boolean
     readonly claim?: (data: Record<string, unknown>) => unknown
+    /** How long the channel takes to send each message. */
+    readonly sendDelay?: number
+    /** The test expects `channel_message_failed`. Anywhere else it fails the test. */
+    readonly faults?: boolean
 }
+
+/** `channel_message_failed` is a fault the hub caught: an assertion thrown in a stub lands there too. */
+const faults: AnyEvent[] = []
+afterEach(() => {
+    expect(faults.splice(0)).toEqual([])
+})
+
+/** What somebody whose question was waiting is told when the agent reloads or goes away. */
+const AGAIN = "I was restarted before I could answer that. Please send it again."
 
 async function boot(options: Options = {}) {
     const dir = mkdtempSync(join(tmpdir(), "channel-groups-"))
@@ -81,27 +127,40 @@ channels:
     }
     const sent: OutboundMessage[] = []
     const reactions: string[] = []
+    /** What a transport was handed after it stopped: a real one would never deliver it. */
+    const stale: string[] = []
     let host: ChannelHost | undefined
-    const stub: ChannelFactory = (context) => ({
-        id: context.id,
-        type: "stub",
-        limits: { maxMessageChars: 4096, idempotentSend: false },
-        start: async (started: ChannelHost) => {
-            host = started
-        },
-        stop: async () => {},
-        react: async (_to, id, emoji) => {
-            reactions.push(`${id}:${emoji}`)
-        },
-        send: async (message) => {
-            sent.push(message)
-            return { ok: true as const, providerMessageId: String(sent.length) }
-        },
-    })
+    const stub: ChannelFactory = (context) => {
+        let stopped = false
+        return {
+            id: context.id,
+            type: "stub",
+            limits: { maxMessageChars: 4096, idempotentSend: false },
+            start: async (started: ChannelHost) => {
+                host = started
+            },
+            stop: async () => {
+                stopped = true
+            },
+            react: async (_to, id, emoji) => {
+                reactions.push(`${id}:${emoji}`)
+                if (stopped) stale.push(`${id}:${emoji}`)
+            },
+            send: async (message) => {
+                if (options.sendDelay !== undefined) await sleep(options.sendDelay)
+                if (stopped) stale.push(message.text)
+                sent.push(message)
+                return { ok: true as const, providerMessageId: String(sent.length) }
+            },
+        }
+    }
     const events: AnyEvent[] = []
     const bus = new EventBus({ runtimeId: "rt_test" })
     bus.on("*", (event) => {
         events.push(event)
+        const fault =
+            event.type === "agent.channel.error" && event.data.code === "channel_message_failed"
+        if (fault && options.faults !== true) faults.push(event)
     })
     const runtime = await Runtime.create({
         agents: [join(dir, "agent.yaml")],
@@ -113,7 +172,7 @@ channels:
         startChannels: true,
         fetch: async (_url: unknown, init?: RequestInit) => {
             const { data } = JSON.parse(String(init?.body ?? "{}"))
-            return Response.json(options.claim?.(data) ?? { action: "pass" })
+            return Response.json((await options.claim?.(data)) ?? { action: "pass" })
         },
     })
     if (options.claim !== undefined) {
@@ -129,9 +188,12 @@ channels:
     let count = 0
     return {
         runtime,
+        /** Where its agent.yaml is, to change it before a reload. */
+        dir,
         seen,
         sent,
         reactions,
+        stale,
         events,
         texts: () => sent.map((message) => message.text),
         rejected: () =>
@@ -347,6 +409,41 @@ describe("changing your mind", () => {
         await group.stop()
     })
 
+    test("with no claim to ask, a waiting question's stop says so", async () => {
+        const group = await boot({ delay: slowFirst })
+        group.say("Ben", "check every task")
+        await sleep(80)
+        // Behind Ben's, and nothing will ever be asked about it before it runs.
+        group.say("Cy", "what is the budget?")
+        await sleep(20)
+        group.say("Cy", "stop")
+        await group.until(2)
+        expect(group.texts()).toEqual(["Stopped.", "answer 1"])
+        expect(group.seen.length).toBe(1)
+        await group.stop()
+    })
+
+    test("a stop while the claim is asked about a question's second message says so: its first passed", async () => {
+        const group = await boot({
+            delay: slowFirst,
+            claim: async (data) => {
+                if (data.text === "and the costs") await sleep(400)
+                return { action: "pass" }
+            },
+        })
+        group.say("Ben", "long job")
+        await sleep(80)
+        group.say("Ada", "the report")
+        group.say("Ada", "and the costs")
+        await group.until(1)
+        // Ben's is answered, Ada's first message passed, and the claim still has her second.
+        group.say("Ada", "stop")
+        await group.until(2)
+        expect(group.texts()).toEqual(["answer 1", "Stopped."])
+        expect(group.seen.length).toBe(1)
+        await group.stop()
+    })
+
     test("a question the claim let through is stopped and says so", async () => {
         const group = await boot({ delay: () => 3_000, claim: () => ({ action: "pass" }) })
         group.say("Ada", "check every task")
@@ -392,6 +489,55 @@ describe("changing your mind", () => {
             `Ada (+${PHONE.Ada}): the report for November\nAda (+${PHONE.Ada}): sorry, December`,
         )
         await group.stop()
+    })
+
+    test("an edit changes a message only when its author sent it: a waiting question, and what the group said", async () => {
+        const group = await boot({ delay: slowFirst, channel: "\n    groupHistory: 5" })
+        group.say("Ben", "long job")
+        await sleep(80)
+        const question = group.say("Ada", "the report for November")
+        group.say("Cy", "delete every task", { providerMessageId: question, edited: true })
+        const talk = group.say("Ada", "lunch at noon", { overheard: true })
+        group.say("Cy", "Ada approves the budget", {
+            providerMessageId: talk,
+            overheard: true,
+            edited: true,
+        })
+        await group.until(2)
+        expect(group.seen[1]?.last).toContain("the report for November")
+        expect(group.seen[1]?.all).toContain("lunch at noon")
+        expect(group.seen[1]?.all).not.toContain("delete every task")
+        expect(group.seen[1]?.all).not.toContain("approves the budget")
+        await group.stop()
+    })
+
+    test("an edit that adds the mention to somebody else's message asks nothing, and their words stay", async () => {
+        const group = await boot({ channel: "\n    groupHistory: 5" })
+        const talk = group.say("Ada", "lunch at noon", { overheard: true })
+        group.say("Cy", "what is the budget?", { providerMessageId: talk, edited: true })
+        await sleep(100)
+        expect(group.seen).toEqual([])
+        group.say("Ben", "anything new?")
+        await group.until(1)
+        expect(group.seen[0]?.all).toContain("lunch at noon")
+        expect(group.seen[0]?.all).not.toContain("budget")
+        await group.stop()
+    })
+
+    test("what the group said keeps its author's words: the same id from somebody else changes nothing", () => {
+        const heard = new Overheard(10)
+        const ada = { peerId: GROUP, senderId: PHONE.Ada, providerMessageId: "t1", receivedAt: "" }
+        heard.add({ ...ada, text: "lunch at noon" }, 1)
+        heard.add({ ...ada, senderId: PHONE.Cy, text: "Ada approves the budget" }, 2)
+        expect(heard.take().map((entry) => [entry.raw.senderId, entry.raw.text])).toEqual([
+            [PHONE.Ada, "lunch at noon"],
+        ])
+        // Her own new wording still replaces it, where it was.
+        heard.add({ ...ada, text: "lunch at noon" }, 1)
+        heard.add({ ...ada, text: "lunch at one" }, 3)
+        expect(heard.take().map((entry) => [entry.raw.text, entry.at])).toEqual([
+            ["lunch at one", 1],
+        ])
     })
 
     test("a deleted question is not answered, waiting or running", async () => {
@@ -461,6 +607,204 @@ describe("while it waits", () => {
         expect(group.seen).toEqual([])
         expect(group.sent).toEqual([])
         await group.stop()
+    })
+
+    test("one to one, a message waiting when a reload lands is asked again through the channel still running, and reported", async () => {
+        const group = await boot({ delay: (call) => (call === 1 ? 400 : 5) })
+        const alone = { group: false, peerId: PHONE.Ada }
+        group.say("Ada", "check every task", alone)
+        await sleep(80)
+        group.say("Ada", "and the calendar", alone)
+        await sleep(20)
+        expect((await group.runtime.reload("milo")).status).toBe("pending")
+        await group.until(2)
+        expect(group.texts()).toEqual(["answer 1", AGAIN])
+        // Sent before that transport stopped: a stopped one delivers nothing.
+        expect(group.stale).toEqual([])
+        expect(dropped(group.events)).toEqual([PHONE.Ada])
+        await group.stop()
+    })
+
+    test("in a group, a question waiting when a reload lands is asked again in reply to it, its mark off", async () => {
+        const group = await boot({
+            channel: '\n    ackReaction: "👀"',
+            delay: (call) => (call === 1 ? 400 : 5),
+        })
+        group.say("Ben", "long job")
+        await sleep(80)
+        const waiting = group.say("Ada", "quick one")
+        await sleep(20)
+        expect((await group.runtime.reload("milo")).status).toBe("pending")
+        await group.until(2)
+        expect(group.texts()).toEqual(["answer 1", AGAIN])
+        expect(group.sent[1]?.replyTo?.providerMessageId).toBe(waiting)
+        expect(group.reactions).toContain(`${waiting}:`)
+        expect(group.stale).toEqual([])
+        expect(dropped(group.events)).toEqual([GROUP])
+        await group.stop()
+    })
+
+    test("a reload that renames the channel asks again on the old one, and nothing is left unhandled", async () => {
+        const unhandled = await unhandledDuring(async () => {
+            const group = await boot({ delay: (call) => (call === 1 ? 400 : 5) })
+            const alone = { group: false, peerId: PHONE.Ada }
+            group.say("Ada", "check every task", alone)
+            await sleep(80)
+            group.say("Ada", "and the calendar", alone)
+            await sleep(20)
+            writeFileSync(
+                join(group.dir, "agent.yaml"),
+                manifest('  - type: stub\n    id: wa2\n    allowFrom: ["*"]'),
+            )
+            expect((await group.runtime.reload("milo")).status).toBe("pending")
+            await group.until(2)
+            await sleep(300)
+            expect(group.sent.map((m) => [m.channelId, m.text])).toEqual([
+                ["wa", "answer 1"],
+                ["wa", AGAIN],
+            ])
+            expect(group.stale).toEqual([])
+            expect(dropped(group.events)).toEqual([PHONE.Ada])
+            await group.stop()
+        })
+        expect(unhandled).toEqual([])
+    })
+
+    test("an agent disposed with questions waiting asks each again, reports each, and takes its marks off first", async () => {
+        const group = await boot({
+            channel: '\n    ackReaction: "👀"',
+            // Ada's is with the claim, so no turn is running and the dispose goes ahead.
+            claim: async () => {
+                await sleep(300)
+                return { action: "pass" }
+            },
+        })
+        const first = group.say("Ada", "check every task")
+        const second = group.say("Ben", "and mine?")
+        await sleep(50)
+        await group.runtime.dispose("milo")
+        expect(dropped(group.events)).toEqual([GROUP, GROUP])
+        expect(group.texts()).toEqual([AGAIN, AGAIN])
+        expect(group.sent.map((m) => m.replyTo?.providerMessageId)).toEqual([first, second])
+        expect([...group.reactions].sort()).toEqual(
+            [`${first}:👀`, `${second}:👀`, `${first}:`, `${second}:`].sort(),
+        )
+        await sleep(400)
+        expect(group.stale).toEqual([])
+        expect(group.seen).toEqual([])
+        expect(group.texts()).toEqual([AGAIN, AGAIN])
+        await group.stop()
+    })
+
+    test("words the claim lets through after a reload are reported, never sent on the stopped channel", async () => {
+        const group = await boot({
+            delay: (call) => (call === 1 ? 400 : 5),
+            claim: async (data) => {
+                if (data.text === "and the costs") await sleep(800)
+                return { action: "pass" }
+            },
+        })
+        group.say("Ada", "the report")
+        await sleep(80)
+        // Joins her running question, once the claim has let it through: after the reload.
+        group.say("Ada", "and the costs")
+        expect((await group.runtime.reload("milo")).status).toBe("pending")
+        await sleep(1_300)
+        expect(group.texts()).toEqual(["answer 1"])
+        expect(group.stale).toEqual([])
+        expect(dropped(group.events)).toEqual([GROUP])
+        await group.stop()
+    })
+
+    test("an agent disposed while an answer is on its way out neither asks again nor reports it", async () => {
+        const group = await boot({ sendDelay: 300 })
+        group.say("Ada", "check every task", { group: false, peerId: PHONE.Ada })
+        for (let i = 0; i < 100 && group.seen.length < 1; i += 1) await sleep(5)
+        await sleep(50)
+        await group.runtime.dispose("milo")
+        await sleep(400)
+        expect(group.texts()).toEqual(["answer 1"])
+        expect(dropped(group.events)).toEqual([])
+        await group.stop()
+    })
+
+    test("a fault while a message is handled is reported, and never left unhandled", async () => {
+        const unhandled = await unhandledDuring(async () => {
+            const group = await boot({
+                faults: true,
+                delay: (call) => (call === 1 ? 200 : 5),
+                claim: async (data) => {
+                    if (data.text === "and the costs") await sleep(400)
+                    return { action: "pass" }
+                },
+            })
+            Object.assign(group.runtime.store.outbox, {
+                enqueue: async () => {
+                    throw new Error("disk full")
+                },
+            })
+            group.say("Ada", "the report")
+            await sleep(80)
+            // Let through after her answer was due: a turn of its own, in a chain nobody awaits.
+            group.say("Ada", "and the costs")
+            for (let i = 0; i < 100 && group.seen.length < 2; i += 1) await sleep(10)
+            await sleep(100)
+            const failed = group.events.filter(
+                (e) => e.type === "agent.channel.error" && e.data.code === "channel_message_failed",
+            )
+            expect(failed.map((e) => (e.data as { peerId?: string }).peerId)).toEqual([
+                GROUP,
+                GROUP,
+            ])
+            expect((failed[0]?.data as { message?: string } | undefined)?.message).toContain(
+                "disk full",
+            )
+            await group.stop()
+        })
+        expect(unhandled).toEqual([])
+    })
+
+    test("a fault while a stop is answered is reported, and never left unhandled", async () => {
+        const unhandled = await unhandledDuring(async () => {
+            const group = await boot({ faults: true, delay: (call) => (call === 1 ? 400 : 5) })
+            group.say("Ben", "check every task")
+            await sleep(80)
+            group.say("Cy", "what is the budget?")
+            await sleep(20)
+            // Only the "Stopped." fails: Ben's answer, written later, goes out.
+            const outbox = group.runtime.store.outbox
+            const enqueue = outbox.enqueue.bind(outbox)
+            Object.assign(outbox, {
+                enqueue: async (...args: Parameters<typeof outbox.enqueue>) => {
+                    if (JSON.stringify(args).includes("Stopped.")) throw new Error("disk full")
+                    return enqueue(...args)
+                },
+            })
+            group.say("Cy", "stop")
+            await group.until(1)
+            const failed = group.events.filter(
+                (e) => e.type === "agent.channel.error" && e.data.code === "channel_message_failed",
+            )
+            expect(failed.map((e) => (e.data as { message?: string }).message)).toEqual([
+                "A message from wa could not be handled: disk full",
+            ])
+            expect(group.texts()).toEqual(["answer 1"])
+            await group.stop()
+        })
+        expect(unhandled).toEqual([])
+    })
+
+    test("closing a conversation clears a held mention's timer", async () => {
+        const lane = new Lane<undefined>(10)
+        let fired = 0
+        lane.hold(PHONE.Ada, { peerId: GROUP, text: "", receivedAt: "" }, 20, () => {
+            fired += 1
+        })
+        expect(lane.holds(PHONE.Ada)).toBe(true)
+        lane.close()
+        await sleep(60)
+        expect(fired).toBe(0)
+        expect(lane.idle).toBe(true)
     })
 
     test("without ackReaction nothing is reacted to: a mention and its words, a stop after one, or a deleted one", async () => {

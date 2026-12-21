@@ -146,15 +146,25 @@ export class Overheard {
     }
 
     add(raw: RawInbound, at: number): void {
-        // A provider replay, or the new wording of a message already here, replaces it in place.
-        const index = this.#said.findIndex(
-            (entry) =>
-                raw.providerMessageId !== undefined &&
-                entry.raw.providerMessageId === raw.providerMessageId,
-        )
-        if (index === -1) this.#said.push({ raw, at })
-        else this.#said[index] = { raw, at: this.#said[index]?.at ?? at }
+        // A provider replay, or the new wording of a message already here, replaces it in place: only
+        // when its author sent it, so nobody's words can be changed by anybody else.
+        const index = this.#indexOf(raw.providerMessageId)
+        const before = this.#said[index]
+        if (before === undefined) this.#said.push({ raw, at })
+        else if (senderKey(before.raw) === senderKey(raw))
+            this.#said[index] = { raw, at: before.at }
         if (this.#said.length > this.limit) this.#said.splice(0, this.#said.length - this.limit)
+    }
+
+    /** A message with this one's id is held, and somebody else wrote it. */
+    heldFromOther(raw: RawInbound): boolean {
+        const held = this.#said[this.#indexOf(raw.providerMessageId)]
+        return held !== undefined && senderKey(held.raw) !== senderKey(raw)
+    }
+
+    #indexOf(providerMessageId: string | undefined): number {
+        if (providerMessageId === undefined) return -1
+        return this.#said.findIndex((entry) => entry.raw.providerMessageId === providerMessageId)
     }
 
     /** Forget a message: deleted by its author, or about to be asked as a question instead. */
