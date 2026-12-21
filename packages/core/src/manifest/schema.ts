@@ -910,11 +910,11 @@ export const ChannelSchema = z
         /**
          * How old a message may be and still start a turn. A channel that was down receives what
          * piled up when it reconnects, and answering yesterday's "are you there?" is worse than not
-         * answering it. Absent answers everything, as before.
+         * answering it. Absent answers everything except what a transport marks `late`.
          */
         maxAgeMs: z.number().int().positive().optional().meta({
             description:
-                "A message older than this, by the provider's own timestamp, gets no turn: it is reported as `agent.channel.rejected` with reason `stale`. For what piled up while the channel was disconnected. Absent answers every message, however old.",
+                "A message older than this, by the provider's own timestamp, gets no turn: it is reported as `agent.channel.rejected` with reason `stale`. For what piled up while the channel was disconnected. Absent answers every message, however old, except what a transport marks `late` (it waited while the channel was away): that gets 10 minutes.",
         }),
         /**
          * What a sender `allowFrom` refuses is told, once. Without it a stranger hears nothing and

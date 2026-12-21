@@ -3146,7 +3146,7 @@
             }
           },
           "maxAgeMs": {
-            "description": "A message older than this, by the provider's own timestamp, gets no turn: it is reported as `agent.channel.rejected` with reason `stale`. For what piled up while the channel was disconnected. Absent answers every message, however old.",
+            "description": "A message older than this, by the provider's own timestamp, gets no turn: it is reported as `agent.channel.rejected` with reason `stale`. For what piled up while the channel was disconnected. Absent answers every message, however old, except what a transport marks `late` (it waited while the channel was away): that gets 10 minutes.",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991

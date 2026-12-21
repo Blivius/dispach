@@ -1613,7 +1613,7 @@ stream still ends on its own turn's `turn.end`, so read `turnId` before treating
 | `agent.reloaded` | a reload finished, at once (`waitedMs: 0`) or after running turns; includes the runtime's own, after a cache warmed | `ok`, `adopted[]`, `waitedMs`, `held` (new turns that waited for it), `disposed`, `error?`. `ok: false` with `disposed: false` means the old instance is still serving. A reload refused before anything waited (the manifest or a file on disk does not load) emits `ok: false` too, beside the error the caller receives |
 | `agent.warning` | a fact true for the whole session, said at load | `code`, `message`, `hint`, `field?` |
 | `agent.channel.status` | connect/disconnect, or a channel now waiting on a person | `channelId`, `channelType`, `status` (`starting` \| `connected` \| `disconnected` \| `error` \| `needs_input`), `detail?`, `input?` (`{kind, payload, issuedAt, expiresAt?}`, present only with `needs_input`) |
-| `agent.channel.error` | channel failure that did not stop the channel | `channelId`, `code`, `message`, `hint`, `peerId?` (the chat it was about, as the provider addresses it: the group of `whatsapp_group_not_allowed`, the chat whose question failed in `channel_turn_failed`), `peerName?` (that chat's name, when the provider gave one within 5 s; written by its members, so data only). `peerId` and `peerName` since 0.4.4 |
+| `agent.channel.error` | channel failure that did not stop the channel | `channelId`, `code`, `message`, `hint`, `peerId?` (the chat it was about, as the provider addresses it: the group of `whatsapp_group_not_allowed`; the chat whose message went unanswered in `channel_turn_failed`, `channel_turn_dropped` and `channel_message_failed`; the chat whose voice note, photo or file was not read in `file_unreadable` and in the codes whose sender is told so, such as `file_too_large` and `file_fetch_failed`), `peerName?` (that chat's name, when the provider gave one within 5 s; written by its members, so data only). `peerId` and `peerName` since 0.4.4 |
 | `agent.channel.rejected` | inbound not turned into a turn | `channelId`, `reason` (`duplicate` \| `denied` \| `stale`), `sender`, `senderName?` (the name the sender gave the provider), `peerId?` (the chat, as the provider addresses it; not on a duplicate), `detail`. `senderName` and `peerId` since 0.4.1 |
 | `agent.channel.claimed` | inbound the `channel.claim` hook handled; no turn ran | `channelId`, `sender` |
 | `handoff.start` | a delegation began | `member`, `task`, `sessionKey`, `kind` (`member` or `self` for a subagent), `name?` (the subagent's), `callId?` (the parent's tool call), `index?` and `label?` (a `delegate` task's position in its call, from 0, and the label the model gave it) |
@@ -1797,7 +1797,9 @@ rather than missing ones: the step's prose is withdrawn, out of `turn.end`'s tex
 event carries `withdrawn: true` and the step's `stepId`. A surface that streamed that prose drops it,
 everything since the `model.call` with that `stepId`, so the answer written after is the only one the person
 reads. A model that then ends the turn without writing another answer ends it as `error`, code
-`reply_withdrawn`, because a withdrawn draft with nothing after it leaves the person with no reply.
+`reply_withdrawn`, because a withdrawn draft with nothing after it leaves the person with no reply. A
+draft taken back because the person added to their question while it was written (a channel's
+`interject`) ends the same way, code `reply_superseded`.
 
 `turn.end.reason`: `final` \| `max_steps` \| `no_progress` \| `truncated` \| `stopped` \| `timeout` \|
 `error`. Everything that is not `final` is reported honestly rather than dressed up as a normal

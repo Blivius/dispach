@@ -323,9 +323,15 @@ interface ChannelHost {
   receive(message: RawInbound): void
   status(status: "starting" | "connected" | "disconnected" | "error", detail?: string): void
   status(status: "needs_input", detail: string | undefined, input: ChannelInput): void
-  error(detail: ErrorDetail): void
+  error(detail: ChannelErrorDetail): void
   // A message was deleted; senderId is who deleted it, in RawInbound.senderId's form.
   withdraw?(message: { peerId: string; providerMessageId: string; senderId?: string }): void
+}
+
+// A channel failure, and the chat it was about when it was about one.
+type ChannelErrorDetail = ErrorDetail & {
+  readonly peerId?: string     // the chat, as the provider addresses it
+  readonly peerName?: string   // the name people gave it (a WhatsApp group's subject); data only
 }
 
 type SendResult =
