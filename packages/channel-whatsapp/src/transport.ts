@@ -1033,11 +1033,17 @@ export class WhatsAppTransport implements ChannelTransport {
                 if (typeof id !== "string" || typeof peerId !== "string") continue
                 if (about.type === PROTOCOL_DELETE) {
                     this.#recent.delete(id)
+                    const inGroup = peerId.endsWith("@g.us")
+                    // A group admin may delete anybody's message, so who deleted it goes with it: a
+                    // question is withdrawn only by the person who asked it.
+                    const by = arrived.key?.participant
+                    if (inGroup && (by === null || by === undefined || by === "")) continue
                     host.withdraw?.({
-                        peerId: peerId.endsWith("@g.us")
-                            ? peerId
-                            : phoneJidOf(peerId, arrived.key?.remoteJidAlt),
+                        peerId: inGroup ? peerId : phoneJidOf(peerId, arrived.key?.remoteJidAlt),
                         providerMessageId: id,
+                        ...(inGroup && typeof by === "string"
+                            ? { senderId: phoneJidOf(by, arrived.key?.participantAlt) }
+                            : {}),
                     })
                     continue
                 }

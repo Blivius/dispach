@@ -459,6 +459,17 @@ export class ChannelHub {
         const bound = this.#agents.get(agentId)
         if (bound === undefined) return
         this.#agents.delete(agentId)
+        // Its conversations go too, before the transports: a mention still waiting for its words holds
+        // a timer that would otherwise fire after the agent's store closed, and queue a turn nothing
+        // catches. Closing takes its mark off while the transport can still say so. A waiting question
+        // is let go without an answer, as at shutdown.
+        const prefix = `${agentId}␟`
+        for (const [key, lane] of [...this.#lanes]) {
+            if (!key.startsWith(prefix)) continue
+            lane.close()
+            for (const job of lane.jobs) job.end("withdrawn")
+            this.#lanes.delete(key)
+        }
         bound.outbox.stop()
         for (const binding of bound.bindings) {
             try {
@@ -705,25 +716,27 @@ export class ChannelHub {
                     if (marked) job.acks.push(raw)
                     this.#enqueue(transport, inbox, lane, job)
                 },
-                () => {
-                    if (marked) this.#react(transport, raw, "")
-                },
+                marked ? () => this.#react(transport, raw, "") : undefined,
             )
             return
         }
 
+        // The mention their words belong to, when the agent marked it: one more mark to take off.
         const mention = lane.release(sender)
-        // Their own question is running or waiting here: "stop" ends it, and more words join it.
-        // Somebody else's message only ever waits its turn.
+        // In a group, their own question is running or waiting here: "stop" ends it, and more words
+        // join it. Somebody else's message only ever waits its turn. One to one, "stop" is a message
+        // like any other, read by the agent in its turn.
         if (accepted && wordsOnly(raw)) {
-            const ended = saysStop(raw.text) ? lane.stop(sender) : []
+            const ended = raw.group === true && saysStop(raw.text) ? lane.stop(sender) : []
             if (ended.length > 0) {
-                // Said at once and not through the queue, where it would wait behind other people.
                 for (const job of ended) {
                     for (const ack of job.acks.splice(0)) this.#react(transport, ack, "")
                 }
                 if (mention !== undefined) this.#react(transport, mention, "")
-                await this.#say(bound, transport, raw, "Stopped.", `stopped:${idOf(raw)}`)
+                // Said at once and not through the queue, where it would wait behind other people. Only
+                // to someone the claim already let through: the embedder decides who is answered first.
+                if (ended.some((job) => job.passed || job.cleared))
+                    await this.#say(bound, transport, raw, "Stopped.", `stopped:${idOf(raw)}`)
                 return
             }
             const own = raw.group === true ? lane.openFor(sender) : undefined
@@ -791,6 +804,7 @@ export class ChannelHub {
             const message = await this.#passed(transport, inbox, job, raw)
             if (message !== undefined) said.push(message)
         }
+        if (said.length > 0) job.passed = true
         // From here what its author adds joins the running turn instead of the list above.
         job.state = "running"
         const left = said.filter((message) => !job.gone(message))
@@ -852,16 +866,20 @@ export class ChannelHub {
         })
     }
 
-    /** The author deleted a message: nobody is waiting for its answer any more. */
+    /** A message was deleted: if its author did, nobody is waiting for its answer any more. */
     #withdraw(
         agentId: string,
         transport: ChannelTransport,
-        message: { readonly peerId: string; readonly providerMessageId: string },
+        message: {
+            readonly peerId: string
+            readonly providerMessageId: string
+            readonly senderId?: string
+        },
     ): void {
         const lane = this.#lanes.get(
             `${agentId}␟${formatSessionKey({ channel: transport.id, peerId: message.peerId })}`,
         )
-        for (const raw of lane?.withdraw(message.providerMessageId) ?? []) {
+        for (const raw of lane?.withdraw(message.providerMessageId, message.senderId) ?? []) {
             this.#react(transport, raw, "")
         }
     }
@@ -1827,6 +1845,9 @@ export class ChannelHub {
                 hint: isHarnessError(why.cause)
                     ? why.cause.hint
                     : "The sender was told. The provider's own error is above.",
+                // The chat it is about, as `channel_turn_failed` names it: a session key can't be split
+                // back into it where the provider's id has colons in it (Teams).
+                peerId: message.peerId,
             },
             { agentId: bound.agent.id, sessionKey: message.sessionKey },
         )

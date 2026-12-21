@@ -347,11 +347,18 @@ export interface ChannelHost {
      */
     error(detail: ChannelErrorDetail): void
     /**
-     * The sender deleted a message. A question still waiting gets no answer, one being worked on is
-     * stopped, and group talk the agent overheard is forgotten. Optional, so a transport built against
-     * this interface still runs on a host from before it existed.
+     * A message was deleted. Group talk the agent overheard is forgotten whoever deleted it. A question
+     * still waiting gets no answer, and one being worked on is stopped, only when `senderId` (who
+     * deleted it, in the same form as `RawInbound.senderId`) is the person who asked it: in a group an
+     * admin may delete anybody's message, and that withdraws nobody's question. Without `senderId` the
+     * deleter is taken to be the author, as one to one. Optional, so a transport built against this
+     * interface still runs on a host from before it existed.
      */
-    withdraw?(message: { readonly peerId: string; readonly providerMessageId: string }): void
+    withdraw?(message: {
+        readonly peerId: string
+        readonly providerMessageId: string
+        readonly senderId?: string
+    }): void
 }
 
 /** A channel failure, and the chat it was about when it was about one. */

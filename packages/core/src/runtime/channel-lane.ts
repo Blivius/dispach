@@ -35,6 +35,11 @@ export class Job<B> {
     readonly acks: RawInbound[] = []
     /** The claim hook was already asked about these. */
     cleared = false
+    /**
+     * The claim let one of its messages through. Until then its author is somebody the embedder has
+     * not seen yet, so their "stop" ends it without a word said back.
+     */
+    passed = false
     /** What the claim hook told the agent about this message. */
     note: string | undefined
     readonly #withdrawn = new Set<string>()
@@ -76,8 +81,11 @@ export class Job<B> {
 interface Held {
     readonly mention: RawInbound
     readonly timer: ReturnType<typeof setTimeout>
-    /** Takes the mark off a mention that will never be answered: replaced by another, or shut down. */
-    readonly unmark: () => void
+    /**
+     * Takes the mark off a mention that will never be answered: replaced by another, or shut down.
+     * Only for a mention the agent marked: one it did not mark has nothing to take off.
+     */
+    readonly unmark: (() => void) | undefined
 }
 
 export class Lane<B> {
@@ -148,15 +156,18 @@ export class Lane<B> {
     }
 
     /** A deleted message. Returns the questions it ended or emptied, to take the reaction off. */
-    withdraw(id: string): readonly RawInbound[] {
+    withdraw(id: string, by?: string): readonly RawInbound[] {
+        // Talk nobody asked about is forgotten whoever deleted it; a question only by its author.
         this.heard.drop(id)
+        const theirs = (sender: string) => by === undefined || sender === by
         const gone: RawInbound[] = []
         for (const [sender, held] of this.#held) {
-            if (held.mention.providerMessageId !== id) continue
-            gone.push(held.mention)
+            if (held.mention.providerMessageId !== id || !theirs(sender)) continue
+            if (held.unmark !== undefined) gone.push(held.mention)
             this.release(sender)
         }
         for (const job of this.jobs) {
+            if (!theirs(job.sender)) continue
             job.withdraw(id)
             gone.push(...job.acks.filter((raw) => raw.providerMessageId === id))
             // Read already: the turn is only worth finishing when its author asked something else too.
@@ -174,16 +185,17 @@ export class Lane<B> {
 
     /**
      * Wait for the words that go with a mention, then `otherwise`. A second mention from the same person
-     * replaces the first, which is then never answered, so its mark comes off.
+     * replaces the first, which is then never answered, so its mark comes off. `unmark` is given only
+     * when the agent marked the mention.
      */
     hold(
         sender: string,
         mention: RawInbound,
         ms: number,
         otherwise: () => void,
-        unmark: () => void = () => {},
+        unmark?: () => void,
     ): void {
-        this.#held.get(sender)?.unmark()
+        this.#held.get(sender)?.unmark?.()
         this.release(sender)
         const timer = setTimeout(() => {
             this.#held.delete(sender)
@@ -193,20 +205,24 @@ export class Lane<B> {
         this.#held.set(sender, { mention, timer, unmark })
     }
 
-    /** The mention this person's words belong to, no longer waited on. */
+    /**
+     * Stop waiting on this person's mention, now that their words came. Returns it only when the agent
+     * marked it, as the one more mark to take off with their answer: a mark never put there is never
+     * taken off, which on WhatsApp would be a message sent for nothing.
+     */
     release(sender: string): RawInbound | undefined {
         const held = this.#held.get(sender)
         if (held === undefined) return undefined
         clearTimeout(held.timer)
         this.#held.delete(sender)
-        return held.mention
+        return held.unmark === undefined ? undefined : held.mention
     }
 
     /** Shutting down: nothing held will be answered, so each mark comes off. */
     close(): void {
         for (const [sender, held] of [...this.#held]) {
             this.release(sender)
-            held.unmark()
+            held.unmark?.()
         }
     }
 }

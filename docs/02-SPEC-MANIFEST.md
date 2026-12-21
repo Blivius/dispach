@@ -907,7 +907,10 @@ mentioning the agent: pair a spare number for an agent that sits in groups.
 
 In a group several people ask one agent, so what each of them does next concerns their own question
 only. More words from them join it while it waits or runs, and it gets one answer. "Stop" from them
-ends it, and the agent says "Stopped."; a question they delete is not answered. A mention with nothing
+ends it, and the agent says "Stopped." once the claim hook has let the question through (before
+that, it ends without a word back, so nobody the embedder has not seen is answered); a question they
+delete is not answered. Deleted by anybody else, a group admin included, it is still answered; talk
+the agent only overheard is forgotten whoever deletes it. One to one, "stop" is an ordinary message, read by the agent in its turn. A mention with nothing
 after it waits for their next message (30 seconds), or takes the one they sent in the two minutes
 before it. Everybody else's questions wait their turn, in the order they came. An answer quotes the
 message it answers, and an `@Name` the agent writes notifies that person, when the group has one

@@ -156,7 +156,13 @@ channels:
             })
             return id
         },
-        remove: (id: string) => host?.withdraw?.({ peerId: GROUP, providerMessageId: id }),
+        /** A message deleted, by the person named (as WhatsApp says), or by nobody named. */
+        remove: (id: string, by?: Who) =>
+            host?.withdraw?.({
+                peerId: GROUP,
+                providerMessageId: id,
+                ...(by === undefined ? {} : { senderId: PHONE[by] }),
+            }),
         /** Until `count` messages went out, then a moment more in case another does. */
         until: async (count: number) => {
             for (let i = 0; i < 300 && sent.length < count; i += 1) await sleep(10)
@@ -248,7 +254,8 @@ describe("channels[].groupHistory", () => {
     test("a message deleted before anybody asked is not shown", async () => {
         const group = await boot({ channel: history })
         const id = group.say("Ben", "the password is hunter2", { overheard: true })
-        group.remove(id)
+        // Deleted by an admin: talk is forgotten whoever removed it from the group.
+        group.remove(id, "Cy")
         group.say("Ada", "anything new?")
         await group.until(1)
         expect(group.seen[0]?.all).not.toContain("hunter2")
@@ -306,6 +313,50 @@ describe("changing your mind", () => {
         await group.stop()
     })
 
+    test("one to one, stop is a message like any other, read by the agent in its turn", async () => {
+        const group = await boot({ delay: slowFirst })
+        const alone = { group: false, peerId: PHONE.Ada }
+        group.say("Ada", "check every task", alone)
+        await sleep(80)
+        group.say("Ada", "stop", alone)
+        await group.until(2)
+        expect(group.texts()).toEqual(["answer 1", "answer 2"])
+        expect(group.seen[1]?.last).toContain("stop")
+        await group.stop()
+    })
+
+    test("a question the claim has not let through yet ends without a word back", async () => {
+        const asked: string[] = []
+        const group = await boot({
+            delay: slowFirst,
+            claim: (data) => {
+                asked.push(String(data.text))
+                return { action: "pass" }
+            },
+        })
+        group.say("Ben", "check every task")
+        await sleep(80)
+        // Behind Ben's, so the claim has not been asked about it yet.
+        group.say("Cy", "what is the budget?")
+        await sleep(20)
+        group.say("Cy", "stop")
+        await group.until(1)
+        await sleep(200)
+        expect(group.texts()).toEqual(["answer 1"])
+        expect(asked).toEqual(["check every task"])
+        await group.stop()
+    })
+
+    test("a question the claim let through is stopped and says so", async () => {
+        const group = await boot({ delay: () => 3_000, claim: () => ({ action: "pass" }) })
+        group.say("Ada", "check every task")
+        await sleep(80)
+        group.say("Ada", "stop")
+        await group.until(1)
+        expect(group.texts()).toEqual(["Stopped."])
+        await group.stop()
+    })
+
     test("somebody else's stop ends nothing", async () => {
         const group = await boot({ delay: slowFirst })
         group.say("Ada", "check every task")
@@ -349,12 +400,28 @@ describe("changing your mind", () => {
         await sleep(80)
         const waiting = group.say("Ada", "also wrong")
         group.say("Cy", "status?")
-        group.remove(waiting)
-        group.remove(running)
+        group.remove(waiting, "Ada")
+        group.remove(running, "Ben")
         await group.until(1)
         expect(group.texts().length).toBe(1)
         expect(group.sent[0]?.replyTo?.senderId).toBe(PHONE.Cy)
         expect(group.seen.at(-1)?.all).not.toContain("also wrong")
+        await group.stop()
+    })
+
+    test("an admin deleting somebody else's question withdraws nothing, waiting or running", async () => {
+        const group = await boot({ delay: slowFirst })
+        const running = group.say("Ben", "check every task")
+        await sleep(80)
+        const waiting = group.say("Ada", "what is next for me?")
+        group.remove(waiting, "Cy")
+        group.remove(running, "Cy")
+        await group.until(2)
+        expect(group.texts()).toEqual(["answer 1", "answer 2"])
+        expect(group.sent.map((message) => message.replyTo?.senderId)).toEqual([
+            PHONE.Ben,
+            PHONE.Ada,
+        ])
         await group.stop()
     })
 })
@@ -383,6 +450,43 @@ describe("while it waits", () => {
         await group.stop()
         expect(group.reactions.at(-1)).toBe(`${second}:`)
         expect(group.sent).toEqual([])
+    })
+
+    test("an agent disposed while a mention waits for its words lets it go: the mark comes off, nothing is asked", async () => {
+        const group = await boot({ channel: '\n    ackReaction: "👀"' })
+        const mention = group.say("Ada", "")
+        await sleep(20)
+        await group.runtime.dispose("milo")
+        expect(group.reactions).toEqual([`${mention}:👀`, `${mention}:`])
+        expect(group.seen).toEqual([])
+        expect(group.sent).toEqual([])
+        await group.stop()
+    })
+
+    test("without ackReaction nothing is reacted to: a mention and its words, a stop after one, or a deleted one", async () => {
+        const group = await boot({ delay: (call) => (call === 1 ? 3_000 : 5) })
+        group.say("Ada", "")
+        group.say("Ada", "check every task")
+        await sleep(80)
+        const deleted = group.say("Ben", "")
+        group.remove(deleted, "Ben")
+        group.say("Ada", "")
+        group.say("Ada", "stop")
+        await group.until(1)
+        expect(group.texts()).toEqual(["Stopped."])
+        expect(group.reactions).toEqual([])
+        await group.stop()
+        expect(group.reactions).toEqual([])
+    })
+
+    test("with ackReaction, a mention and its words are both marked, and both marks come off with the answer", async () => {
+        const group = await boot({ channel: '\n    ackReaction: "👀"' })
+        const mention = group.say("Ada", "")
+        const words = group.say("Ada", "what is next for me?")
+        await group.until(1)
+        expect(group.reactions.slice(0, 2)).toEqual([`${mention}:👀`, `${words}:👀`])
+        expect([...group.reactions.slice(2)].sort()).toEqual([`${mention}:`, `${words}:`].sort())
+        await group.stop()
     })
 
     test("a question that waited past maxAgeMs behind another is still answered", async () => {
@@ -469,6 +573,23 @@ describe("channel.claim in a group", () => {
         group.say("Ben", "and mine?")
         await group.until(2)
         expect(asked.map((data) => data.peerName)).toEqual(["Mobile app team", undefined])
+        await group.stop()
+    })
+
+    test("a note over 8,000 characters is refused whole and reported, never cut", async () => {
+        const long = `${"x".repeat(8_000)} THE END`
+        const group = await boot({ claim: () => ({ action: "pass", note: long }) })
+        group.say("Ada", "what is mine?")
+        await group.until(1)
+        expect(group.texts()).toEqual(["answer 1"])
+        expect(group.seen[0]?.all).not.toContain("xxxxxxxxxx")
+        const failed = group.events.filter((event) => event.type === "agent.channel.error")
+        expect(failed.map((event) => (event.data as { code?: string }).code)).toEqual([
+            "channel_claim_failed",
+        ])
+        expect((failed[0]?.data as { message?: string } | undefined)?.message).toContain(
+            "8008 characters",
+        )
         await group.stop()
     })
 

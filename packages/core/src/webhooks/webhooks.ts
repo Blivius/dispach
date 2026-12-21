@@ -320,7 +320,7 @@ function claimFailed(url: string, why: string): ErrorDetail {
     return {
         code: "channel_claim_failed",
         message: `The channel.claim hook at ${url} gave no usable answer (${why}), so the message went on to allowFrom and a turn as if it had passed.`,
-        hint: 'Answer within the claim timeout with a 2xx and {"action":"handled","reply":"…"} or {"action":"pass"}. Check the receiver is up and reachable from the runtime.',
+        hint: 'Answer within the claim timeout with a 2xx and {"action":"handled","reply":"…"} or {"action":"pass"}, with a note of at most 8,000 characters if any. Check the receiver is up and reachable from the runtime.',
     }
 }
 
@@ -497,9 +497,12 @@ export class WebhookDispatcher {
                     : {}
             if (record.action === "pass") {
                 const note = typeof record.note === "string" ? record.note.trim() : ""
-                return note === ""
-                    ? { kind: "pass" }
-                    : { kind: "pass", note: note.slice(0, MAX_CLAIM_NOTE_CHARS) }
+                // Refused whole, as POST /messages refuses one: cut, it would lose whatever its end said.
+                if (note.length > MAX_CLAIM_NOTE_CHARS)
+                    return failed(
+                        `a note of ${note.length} characters, over the ${MAX_CLAIM_NOTE_CHARS} allowed`,
+                    )
+                return note === "" ? { kind: "pass" } : { kind: "pass", note }
             }
             if (record.action !== "handled") return failed("no action of handled or pass")
             return typeof record.reply === "string" && record.reply.trim() !== ""

@@ -4,14 +4,15 @@
 
 ### Added
 
+- `agent.channel.error` for a file that could not be opened (`file_too_large`, `file_fetch_failed`) carries `peerId`, as `channel_turn_failed` does: a session key can't be split back into it where the provider's id has colons, as a Teams conversation's does.
 - `agent.channel.error` with code `whatsapp_group_not_allowed` carries `peerId`, the group's JID, and `peerName`, the group's name, so an embedder can ask "let the agent answer in Mobile app team?" instead of showing a JID. The name is asked of WhatsApp once per group and left out when it does not come within 5 seconds.
 - Groups, `channels[].groupHistory`: how many of the messages said in a group since the agent last answered there are shown to it with the next question. Held in memory, never stored until a question takes them, and off by default. WhatsApp reports them.
 - Groups, `channels[].ackReaction`: an emoji put on a question in a group as soon as it arrives and taken off when it is answered, so whoever waits behind a long job knows it was seen. WhatsApp. Off by default.
-- Groups: the same person's further words join their question while it waits or runs, for one answer instead of two; their own "stop" ends it at once; a message they delete is not answered. Nobody's message ends anybody else's question.
+- Groups: the same person's further words join their question while it waits or runs, for one answer instead of two; their own "stop" ends it at once, and is answered "Stopped." only once the claim hook has let the question through (one to one, "stop" stays an ordinary message); a message they delete is not answered (`ChannelHost.withdraw` names who deleted it, so a group admin deleting somebody's message withdraws nothing; overheard talk is forgotten whoever deletes it). Nobody's message ends anybody else's question.
 - Groups: a photo or a file sent shortly before the question, or in the message it replies to, is opened with it.
 - WhatsApp groups: the message a question replies to reaches the agent; an answer quotes the question it answers; `@Name` in an answer notifies that person; an edit that adds the mention is answered; a mention alone takes its words from the same person's message before or after it; polls, and the wrappers disappearing-message groups use, are read.
 - `channel.claim` carries `peerName`, a listed WhatsApp group's name, looked up when the channel connects and again at most hourly, so an embedder can show the group by its name once it is listed. `RawInbound.peerName` for channel packages.
-- `channel.claim` may answer `{ "action": "pass", "note": "…" }`: up to 8,000 characters the agent reads for that turn only, such as who is asking.
+- `channel.claim` may answer `{ "action": "pass", "note": "…" }`: up to 8,000 characters the agent reads for that turn only, such as who is asking. A longer one is refused whole, as `POST /messages` refuses a `runtimeNote`, never cut: the message goes on as a plain `pass` and `channel_claim_failed` says why.
 - For channel packages: `ChannelTransport.react?`, `ChannelHost.withdraw?`, `OutboundMessage.replyTo`, and `RawInbound` `senderTag`, `overheard`, `edited`, `late` and `quoted`.
 
 ### Changed
@@ -26,7 +27,8 @@
 - WhatsApp groups: with two agents in one group, a reply to one was answered by both. The quoted message's author now decides.
 - WhatsApp groups: a list lost its line breaks when the agent was mentioned in it.
 - WhatsApp: messages sent while the channel was disconnected were dropped when WhatsApp handed them over as `append`. On a session that was already paired they are answered up to `maxAgeMs`, or 10 minutes where none is set, and reported as `stale` past it.
-- WhatsApp groups: a mention the same person sent again, or one still waiting for its words when the runtime stopped, kept its `ackReaction` for good. It now comes off.
+- WhatsApp groups: a mention the same person sent again, or one still waiting for its words when the runtime stopped, kept its `ackReaction` for good. It now comes off. And a removal is sent only for a message the agent marked: with `ackReaction` off, or for a mention it never marked, a mention followed by its words, a "stop" or a delete sent WhatsApp a reaction removal for nothing.
+- An agent removed or replaced while a group mention waited for its words left that mention's timer running: when it fired it queued a turn for an agent whose store had closed, which nothing caught and Node treats as fatal. The agent's conversations now close with it (the mark comes off, nothing is asked).
 
 ### Upgrading from 0.4.3
 

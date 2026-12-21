@@ -294,7 +294,18 @@ describe("on a connection", () => {
             ["E1", undefined, true],
         ])
         deliver(from(ADA, { protocolMessage: { type: 0, key: { id: "E1" } } }))
-        expect(withdrawn).toEqual([{ peerId: GROUP, providerMessageId: "E1" }])
+        expect(withdrawn).toEqual([{ peerId: GROUP, providerMessageId: "E1", senderId: ADA }])
+        await channel.stop()
+    })
+
+    test("a deletion says who deleted it, an admin included, and one naming nobody is ignored", async () => {
+        const { channel, deliver, withdrawn } = await connected()
+        deliver(from(ADA, tagged("status?"), { id: "D1" }))
+        // Ben, a group admin, deletes Ada's message: core keeps her question, since he did not ask it.
+        deliver(from(BEN, { protocolMessage: { type: 0, key: { id: "D1" } } }))
+        const nobody = from(ADA, { protocolMessage: { type: 0, key: { id: "D1" } } })
+        deliver({ ...nobody, key: { ...nobody.key, participant: null } })
+        expect(withdrawn).toEqual([{ peerId: GROUP, providerMessageId: "D1", senderId: BEN }])
         await channel.stop()
     })
 

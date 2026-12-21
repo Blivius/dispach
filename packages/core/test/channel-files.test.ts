@@ -189,6 +189,8 @@ describe("a file sent on a channel", () => {
         expect(sent[0]?.text).toContain("over 20 MB,")
         const error = events.find((e) => e.type === "agent.channel.error")
         expect(error?.data.code).toBe("file_too_large")
+        // The chat it is about, for an embedder that can't split a session key with colons in its id.
+        expect(typeof error?.data.peerId).toBe("string")
         await runtime.stop()
     })
 

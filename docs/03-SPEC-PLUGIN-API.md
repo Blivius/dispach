@@ -305,6 +305,7 @@ interface ChannelTransport {
   stop(): Promise<void>
   send(message: OutboundMessage, signal?: AbortSignal): Promise<SendResult>
   typing?(recipient: string, thread?: string): Promise<void>
+  react?(recipient: string, providerMessageId: string, emoji: string): Promise<void> // "" takes it off
   webhook?(delivery: WebhookDelivery): Promise<WebhookOutcome>
   reset?(): Promise<void>                // forget the session; the next start pairs again
   readonly alwaysAllow?: readonly string[]   // senders admitted whatever allowFrom says (the paired account owner)
@@ -323,6 +324,8 @@ interface ChannelHost {
   status(status: "starting" | "connected" | "disconnected" | "error", detail?: string): void
   status(status: "needs_input", detail: string | undefined, input: ChannelInput): void
   error(detail: ErrorDetail): void
+  // A message was deleted; senderId is who deleted it, in RawInbound.senderId's form.
+  withdraw?(message: { peerId: string; providerMessageId: string; senderId?: string }): void
 }
 
 type SendResult =
@@ -336,9 +339,14 @@ type SendResult =
 ```
 
 Inbound arrives by calling `host.receive(raw)` with a `RawInbound`: `peerId`, `text`,
-`receivedAt`, and optionally `providerMessageId`, `senderHandle`, `senderName`, `senderId`,
-`senderKind`, `thread`, `group`, `audio` and `images`. Core adds
-the `channelId`, `channelType` and `sessionKey`.
+`receivedAt`, and optionally `providerMessageId`, `peerName`, `senderHandle`, `senderName`,
+`senderTag`, `senderId`, `senderKind`, `thread`, `group`, `overheard`, `edited`, `late`, `quoted`,
+`audio`, `images` and `files`. Core adds the `channelId`, `channelType` and `sessionKey`.
+`channels/channel.ts` documents each; the ones a group channel needs are below.
+
+`OutboundMessage.replyTo` (`{providerMessageId, senderId?, text?}`) names the message an answer is
+for. Core sets it on the first part of a reply in a group; a transport whose provider can quote sends
+the answer as a reply to it, and one that can't ignores it.
 
 **Rules for channel authors:**
 
@@ -368,6 +376,21 @@ the `channelId`, `channelType` and `sessionKey`.
   delivery's identity is derived from its content and re-splitting later would produce different
   keys for the same reply and stop the deduplication working.
 - **Never throw from an inbound handler.** Report through `host.error` and drop.
+- **In a group, tell core who wrote what, and leave the decisions to it.** Set `group: true`, the
+  author's `senderId` (one stable form per person: core compares it), and `senderTag` when two people
+  can share a name. Talk the agent was not addressed in goes through `receive` with
+  `overheard: true`: core keeps the last few for `groupHistory` and never starts a turn on it. A
+  changed message comes again under its old `providerMessageId` with `edited: true`; one the provider
+  held while the channel was offline comes with `late: true`. Which question an edit, a "stop" or a
+  delete may touch is core's rule, not yours: only its author's.
+- **`withdraw` names who deleted the message.** Pass `senderId` in the same form as on the message:
+  in a group an admin may delete anybody's message, and that withdraws nobody's question, while talk
+  the agent overheard is forgotten whoever deletes it. A transport that cannot tell who deleted a
+  group message should not call `withdraw` for it. Without `senderId` the deleter is taken to be the
+  author, which is right one to one.
+- **`react` is cosmetic, like `typing`.** Core calls it only for a channel with `ackReaction` set, and
+  takes a reaction off (`""`) only where it put one. Never throw from it: a failure is not a channel
+  error.
 - **`allowFrom` is applied by core before your handler is invoked, and is inbound-only.** It confers
   nothing on outbound delivery; conflating the two produces a confusing "chat not found" class of
   failure. Validate the identifier against the system that issues it: a handle that cannot exist
