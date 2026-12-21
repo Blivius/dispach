@@ -1051,10 +1051,16 @@ export class WhatsAppTransport implements ChannelTransport {
                 if (about.type !== PROTOCOL_EDIT || !peerId.endsWith("@g.us")) continue
             }
             const edited = about?.type === PROTOCOL_EDIT && typeof id === "string"
+            // An edit changes a message only when its author sent it. One whose original is no longer
+            // remembered is passed on, and core checks it against what it still holds.
+            const original = edited ? this.#recent.get(id) : undefined
+            if (original !== undefined && authorOf(original) !== authorOf(arrived)) continue
             const message: WhatsAppMessage = edited
                 ? { ...arrived, key: { ...arrived.key, id }, message: about.editedMessage ?? null }
                 : arrived
-            this.#remember(message)
+            // An edit of a message not remembered is not remembered either: its sender would become
+            // the author every later edit is checked against, whoever really wrote it.
+            if (!edited || original !== undefined) this.#remember(message)
             const raw = toInbound(message, context) ?? overheardOf(message, context)
             if (raw === undefined) {
                 this.#reportUnlistedGroup(host, message, context)
@@ -1332,6 +1338,16 @@ export function toInbound(
         text,
         receivedAt: new Date(seconds === undefined ? Date.now() : seconds * 1000).toISOString(),
     }
+}
+
+/**
+ * Who wrote a group message: the account's phone JID, whichever field carries it. Bare, because Baileys
+ * answers a LID lookup with a device (`8801711223344:0@s.whatsapp.net`) where WhatsApp sends none.
+ */
+function authorOf(message: WhatsAppMessage): string | undefined {
+    const { participant, participantAlt } = message.key ?? {}
+    if (participant === null || participant === undefined || participant === "") return undefined
+    return bareJid(phoneJidOf(participant, participantAlt))
 }
 
 /**

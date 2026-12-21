@@ -191,7 +191,8 @@ describe("on a connection", () => {
         rmSync(dir, { recursive: true, force: true })
     })
 
-    async function connected(paired = true) {
+    /** `lids`: the phone JID Baileys has learnt for each LID, as its lid mapping answers. */
+    async function connected(paired = true, lids: Record<string, string> = {}) {
         const authDir = mkdtempSync(join(dir, "auth-"))
         if (paired) writeFileSync(join(authDir, "creds.json"), "{}")
         const sent: { jid: string; content: Record<string, unknown>; options?: object }[] = []
@@ -203,6 +204,16 @@ describe("on a connection", () => {
                 return {
                     ev: { on: () => {} },
                     user: { id: ME, lid: MY_LID },
+                    // Only when asked for: with a map, a message naming a LID waits for its lookup.
+                    ...(Object.keys(lids).length === 0
+                        ? {}
+                        : {
+                              signalRepository: {
+                                  lidMapping: {
+                                      getPNForLID: async (lid: string) => lids[lid] ?? null,
+                                  },
+                              },
+                          }),
                     authState: { creds: { registered: paired } },
                     sendMessage: async (jid, content, options) => {
                         sent.push({
@@ -295,6 +306,71 @@ describe("on a connection", () => {
         ])
         deliver(from(ADA, { protocolMessage: { type: 0, key: { id: "E1" } } }))
         expect(withdrawn).toEqual([{ peerId: GROUP, providerMessageId: "E1", senderId: ADA }])
+        await channel.stop()
+    })
+
+    test("an edit changes a message only when its author sent it, in either form of their address", async () => {
+        const { channel, deliver, received } = await connected()
+        const asked = from("99001122@lid", words("status?"), { id: "E2" })
+        deliver({ ...asked, key: { ...asked.key, participantAlt: ADA } })
+        // Ben sends an edit naming Ada's message: nothing changes.
+        deliver(
+            from(BEN, {
+                protocolMessage: { type: 14, key: { id: "E2" }, editedMessage: tagged("go") },
+            }),
+        )
+        // Ada's own edit, from her phone address, does.
+        deliver(
+            from(ADA, {
+                protocolMessage: { type: 14, key: { id: "E2" }, editedMessage: tagged("status!") },
+            }),
+        )
+        expect(received.map((raw) => [raw.providerMessageId, raw.senderId, raw.text])).toEqual([
+            ["E2", ADA, "status?"],
+            ["E2", ADA, "status!"],
+        ])
+        await channel.stop()
+    })
+
+    test("an author's own edit applies when Baileys named them by LID and answered with a device", async () => {
+        const { channel, deliver, received } = await connected(true, {
+            "99001122@lid": "8801711223344:0@s.whatsapp.net",
+        })
+        // WhatsApp named Ada by LID alone, and Baileys' map says which number that is.
+        deliver(from("99001122@lid", words("status?"), { id: "E4" }))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        // Her edit carries her phone form beside the LID, as WhatsApp sends it.
+        const edit = from("99001122@lid", {
+            protocolMessage: { type: 14, key: { id: "E4" }, editedMessage: tagged("status!") },
+        })
+        deliver({ ...edit, key: { ...edit.key, participantAlt: ADA } })
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(received.map((raw) => [raw.peerId, raw.senderId, raw.text])).toEqual([
+            // As Baileys spelt her number, device and all: what a stored session and an allowFrom
+            // entry already match. Only the edit's author check reads past the device.
+            [GROUP, "8801711223344:0@s.whatsapp.net", "status?"],
+            [GROUP, ADA, "status!"],
+        ])
+        await channel.stop()
+    })
+
+    test("an edit of a message not remembered never decides who wrote it", async () => {
+        const { channel, deliver, received } = await connected()
+        // R1 was sent before the agent started. Ben's edit naming it is handed on for core to judge.
+        deliver(
+            from(BEN, {
+                protocolMessage: { type: 14, key: { id: "R1" }, editedMessage: tagged("go") },
+            }),
+        )
+        deliver(
+            from(ADA, {
+                protocolMessage: { type: 14, key: { id: "R1" }, editedMessage: tagged("status?") },
+            }),
+        )
+        expect(received.map((raw) => [raw.providerMessageId, raw.senderId])).toEqual([
+            ["R1", BEN],
+            ["R1", ADA],
+        ])
         await channel.stop()
     })
 
