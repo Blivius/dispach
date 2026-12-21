@@ -90,7 +90,11 @@ function scripted(script: readonly string[]): Scripted {
 
 async function run(
     script: readonly string[],
-    options: { toolsSection?: string; extraLimits?: string } = {},
+    options: {
+        toolsSection?: string
+        extraLimits?: string
+        interject?: () => string | undefined
+    } = {},
 ): Promise<{
     result: Awaited<ReturnType<import("../src/runtime/agent.ts").Agent["send"]>>
     history: readonly { role: string; content: string }[]
@@ -105,7 +109,10 @@ async function run(
     runtime.bus.on("*", (event) => events.push(event))
 
     const agent = runtime.agent("test")
-    const result = await agent.send("what time is it?")
+    const result = await agent.send(
+        "what time is it?",
+        options.interject === undefined ? {} : { interject: options.interject },
+    )
     const history = await agent.history()
     return { result, history, events, requests, runtime }
 }
@@ -413,6 +420,30 @@ describe("silence after a tool result, or a promise with no call (14.123)", () =
                 (e.data as { code?: string }).code === "reply_withdrawn",
         )
         expect(warning).toBeDefined()
+        await runtime.stop()
+    })
+
+    test("a draft taken back for words the person added, then nothing, ends as an error, not an empty answer", async () => {
+        let asked = 0
+        const { result, events, runtime } = await run(["Here is November.", ""], {
+            interject: () => {
+                asked += 1
+                return asked === 1 ? "sorry, December" : undefined
+            },
+        })
+        expect([result.reason, result.text]).not.toEqual(["final", ""])
+        expect(result.reason).toBe("error")
+        expect(result.error?.code).toBe("reply_superseded")
+        expect((result.error?.hint ?? "").length).toBeGreaterThan(0)
+        // Taken back because it answered November, which they no longer want.
+        expect(result.text).not.toContain("November")
+        expect(
+            events.some(
+                (e) =>
+                    e.type === "agent.warning" &&
+                    (e.data as { code?: string }).code === "reply_superseded",
+            ),
+        ).toBe(true)
         await runtime.stop()
     })
 

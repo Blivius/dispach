@@ -420,6 +420,22 @@ export interface TurnAttachmentFile {
     readonly mimeType: string
 }
 
+/** A draft taken back as wrong, and nothing written after it. */
+const REPLY_WITHDRAWN: ErrorDetail = {
+    code: "reply_withdrawn",
+    message:
+        "The reply was withdrawn as wrong, and the model then ended the turn without writing another, so the person has no answer.",
+    hint: "The model was sent back once to check its work and stopped without a word. Asking again usually gets an answer; if it keeps happening on this model, the task may need a more capable one.",
+}
+
+/** A draft taken back because the person added to their question, and nothing written after it. */
+const REPLY_SUPERSEDED: ErrorDetail = {
+    code: "reply_superseded",
+    message:
+        "The person added to their question while the reply was being written, so the draft was taken back, and the model then ended the turn without writing another: the person has no answer.",
+    hint: "The model read what they added and stopped without a word. Asking again usually gets an answer; if it keeps happening on this model, the task may need a more capable one.",
+}
+
 /**
  * Links a caller signal and a timeout into one signal, and remembers which of them fired —
  * `stopped` and `timeout` are different outcomes and collapsing them loses the diagnosis.
@@ -719,12 +735,12 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
     /** The silence nudge has been spent this turn: once, then the reply stands (decision 14.123). */
     let nudged = false
     /**
-     * A draft was withdrawn and the model has said nothing since. Withdrawing takes the person's only
-     * answer away, so a turn that then ends with no new text has answered nothing, and recording it
-     * `final` is the empty-reply shape rule 8 forbids. The draft is not put back: it was withdrawn
-     * because it was wrong.
+     * A draft was withdrawn and the model has said nothing since: why, as the turn's error if it ends
+     * here. Withdrawing takes the person's only answer away, so a turn that then ends with no new text
+     * has answered nothing, and recording it `final` is the empty-reply shape rule 8 forbids. The draft
+     * is not put back: it was wrong, or it answered what the person has since changed.
      */
-    let withdrawnUnanswered = false
+    let withdrawnUnanswered: ErrorDetail | undefined
     /** A tool call of this turn succeeded, for the missed-set nudge: a turn that looked is not a miss. */
     let looked = false
     /**
@@ -1283,7 +1299,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
             const finalBefore = finalText
             if (parsed.text !== "") text = text === "" ? parsed.text : `${text}\n\n${parsed.text}`
             if (parsed.text !== "") finalText = parsed.text
-            if (parsed.text !== "") withdrawnUnanswered = false
+            if (parsed.text !== "") withdrawnUnanswered = undefined
             pendingProse = parsed.text
 
             if (step.aborted) break
@@ -1459,7 +1475,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     if (withdrawn) {
                         text = textBefore
                         finalText = finalBefore
-                        if (parsed.text !== "") withdrawnUnanswered = true
+                        if (parsed.text !== "") withdrawnUnanswered = REPLY_WITHDRAWN
                     }
                     const said: ChatMessage[] =
                         parsed.text === ""
@@ -1499,16 +1515,10 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     )
                     continue
                 }
-                if (withdrawnUnanswered) {
+                if (withdrawnUnanswered !== undefined) {
                     reason = "error"
-                    const detail: ErrorDetail = {
-                        code: "reply_withdrawn",
-                        message:
-                            "The reply was withdrawn as wrong, and the model then ended the turn without writing another, so the person has no answer.",
-                        hint: "The model was sent back once to check its work and stopped without a word. Asking again usually gets an answer; if it keeps happening on this model, the task may need a more capable one.",
-                    }
-                    error = detail
-                    input.bus.emit("agent.warning", detail, context)
+                    error = withdrawnUnanswered
+                    input.bus.emit("agent.warning", withdrawnUnanswered, context)
                     break
                 }
                 // The person added something while this answer was being written. The draft leaves the
@@ -1526,6 +1536,7 @@ async function runTurnCore(input: TurnInput): Promise<TurnResult> {
                     text = textBefore
                     finalText = finalBefore
                     pendingProse = ""
+                    if (parsed.text !== "") withdrawnUnanswered = REPLY_SUPERSEDED
                     continue
                 }
                 // The model chose to stop. Recorded, because this is the *only* exit that means the
