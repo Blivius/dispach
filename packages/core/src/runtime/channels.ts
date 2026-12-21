@@ -112,8 +112,8 @@ const WORDS_BEFORE_MENTION_MS = 2 * 60_000
 /** Group messages remembered when `groupHistory` shows none: enough to join a mention to its question. */
 const MIN_OVERHEARD = 10
 
-const NOT_ANSWERED = "Sorry, I couldn't answer that. Please ask me again in a few minutes."
-const NOT_FINISHED = "Sorry, I couldn't finish that. Please ask me again in a few minutes."
+const NOT_ANSWERED = "Sorry, I couldn't answer that. Please try again later."
+const NOT_FINISHED = "Sorry, I couldn't finish that. Please try again later."
 const DECLINED = "Sorry, I can't help with that one."
 const RAN_LONG =
     "That took longer than I'm allowed, so I stopped. Could you ask for a smaller part of it?"
@@ -683,13 +683,14 @@ export class ChannelHub {
         const duplicate = inbox.duplicate(raw)
         if (duplicate !== undefined) {
             this.#reject(agentId, transport, raw, duplicate)
+            this.#tidy(lane)
             return
         }
 
         const accepted = inbox.authorise(raw).kind === "accept"
         if (bareMention(raw)) {
             const before = lane.heard.lastFrom(sender, now - WORDS_BEFORE_MENTION_MS)
-            if (accepted) this.#acknowledge(bound, transport, raw)
+            const marked = accepted && this.#acknowledge(bound, transport, raw)
             lane.hold(
                 sender,
                 raw,
@@ -701,8 +702,11 @@ export class ChannelHub {
                     // Its id joins the window, so the same words are never asked twice.
                     if (words !== undefined) inbox.duplicate(asked)
                     const job = new Job(bound, asked, now)
-                    if (accepted) job.acks.push(raw)
+                    if (marked) job.acks.push(raw)
                     this.#enqueue(transport, inbox, lane, job)
+                },
+                () => {
+                    if (marked) this.#react(transport, raw, "")
                 },
             )
             return

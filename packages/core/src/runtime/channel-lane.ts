@@ -76,6 +76,8 @@ export class Job<B> {
 interface Held {
     readonly mention: RawInbound
     readonly timer: ReturnType<typeof setTimeout>
+    /** Takes the mark off a mention that will never be answered: replaced by another, or shut down. */
+    readonly unmark: () => void
 }
 
 export class Lane<B> {
@@ -170,15 +172,25 @@ export class Lane<B> {
         return this.#held.has(sender)
     }
 
-    /** Wait for the words that go with a mention, then `otherwise`. */
-    hold(sender: string, mention: RawInbound, ms: number, otherwise: () => void): void {
+    /**
+     * Wait for the words that go with a mention, then `otherwise`. A second mention from the same person
+     * replaces the first, which is then never answered, so its mark comes off.
+     */
+    hold(
+        sender: string,
+        mention: RawInbound,
+        ms: number,
+        otherwise: () => void,
+        unmark: () => void = () => {},
+    ): void {
+        this.#held.get(sender)?.unmark()
         this.release(sender)
         const timer = setTimeout(() => {
             this.#held.delete(sender)
             otherwise()
         }, ms)
         timer.unref?.()
-        this.#held.set(sender, { mention, timer })
+        this.#held.set(sender, { mention, timer, unmark })
     }
 
     /** The mention this person's words belong to, no longer waited on. */
@@ -190,7 +202,11 @@ export class Lane<B> {
         return held.mention
     }
 
+    /** Shutting down: nothing held will be answered, so each mark comes off. */
     close(): void {
-        for (const sender of [...this.#held.keys()]) this.release(sender)
+        for (const [sender, held] of [...this.#held]) {
+            this.release(sender)
+            held.unmark()
+        }
     }
 }

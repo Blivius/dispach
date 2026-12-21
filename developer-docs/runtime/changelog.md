@@ -12,6 +12,7 @@
 - Groups: the same person's further words join their question while it waits or runs, for one answer instead of two; their own "stop" ends it at once; a message they delete is not answered. Nobody's message ends anybody else's question.
 - Groups: a photo or a file sent shortly before the question, or in the message it replies to, is opened with it.
 - WhatsApp groups: the message a question replies to reaches the agent; an answer quotes the question it answers; `@Name` in an answer notifies that person; an edit that adds the mention is answered; a mention alone takes its words from the same person's message before or after it; polls, and the wrappers disappearing-message groups use, are read.
+- `channel.claim` carries `peerName`, a listed WhatsApp group's name, looked up when the channel connects and again at most hourly, so an embedder can show the group by its name once it is listed. `RawInbound.peerName` for channel packages.
 - `channel.claim` may answer `{ "action": "pass", "note": "…" }`: up to 8,000 characters the agent reads for that turn only, such as who is asking.
 - For channel packages: `ChannelTransport.react?`, `ChannelHost.withdraw?`, `OutboundMessage.replyTo`, and `RawInbound` `senderTag`, `overheard`, `edited`, `late` and `quoted`.
 
@@ -27,6 +28,12 @@
 - WhatsApp groups: with two agents in one group, a reply to one was answered by both. The quoted message's author now decides.
 - WhatsApp groups: a list lost its line breaks when the agent was mentioned in it.
 - WhatsApp: messages sent while the channel was disconnected were dropped when WhatsApp handed them over as `append`. On a session that was already paired they are answered up to `maxAgeMs`, or 10 minutes where none is set, and reported as `stale` past it.
+- WhatsApp groups: a mention the same person sent again, or one still waiting for its words when the runtime stopped, kept its `ackReaction` for good. It now comes off.
+
+### Upgrading from 0.4.3
+
+- Store migration 37 (`outbox.reply_to`, the message a reply quotes) runs on first boot, with no down-migration: a store that ran this release can't go back to 0.4.3. Back up `store.db` first, or take `GET /v1/backup`.
+- A failed turn on any channel, not only in a group, now answers the person waiting ("Sorry, I couldn't answer that. Please try again later.") where it used to send nothing. An embedder that already tells the sender itself on `channel_turn_failed` should stop, or they hear it twice.
 
 ## 0.4.3 — 2026-12-09
 

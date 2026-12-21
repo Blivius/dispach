@@ -374,6 +374,17 @@ describe("while it waits", () => {
         await group.stop()
     })
 
+    test("a mention replaced by the same person's next one loses its mark, and so does one left at shutdown", async () => {
+        const group = await boot({ channel: '\n    ackReaction: "👀"' })
+        const first = group.say("Ada", "")
+        const second = group.say("Ada", "")
+        await sleep(20)
+        expect(group.reactions).toEqual([`${first}:👀`, `${second}:👀`, `${first}:`])
+        await group.stop()
+        expect(group.reactions.at(-1)).toBe(`${second}:`)
+        expect(group.sent).toEqual([])
+    })
+
     test("a question that waited past maxAgeMs behind another is still answered", async () => {
         const group = await boot({
             channel: "\n    maxAgeMs: 200",
@@ -391,9 +402,7 @@ describe("while it waits", () => {
         const group = await boot({ fails: true })
         group.say("Ada", "status?")
         for (let i = 0; i < 1500 && group.sent.length === 0; i += 1) await sleep(10)
-        expect(group.texts()).toEqual([
-            "Sorry, I couldn't answer that. Please ask me again in a few minutes.",
-        ])
+        expect(group.texts()).toEqual(["Sorry, I couldn't answer that. Please try again later."])
         const failure = group.events.find(
             (event) =>
                 event.type === "agent.channel.error" && event.data.code === "channel_turn_failed",

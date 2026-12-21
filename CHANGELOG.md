@@ -26,6 +26,12 @@
 - WhatsApp groups: with two agents in one group, a reply to one was answered by both. The quoted message's author now decides.
 - WhatsApp groups: a list lost its line breaks when the agent was mentioned in it.
 - WhatsApp: messages sent while the channel was disconnected were dropped when WhatsApp handed them over as `append`. On a session that was already paired they are answered up to `maxAgeMs`, or 10 minutes where none is set, and reported as `stale` past it.
+- WhatsApp groups: a mention the same person sent again, or one still waiting for its words when the runtime stopped, kept its `ackReaction` for good. It now comes off.
+
+### Upgrading from 0.4.3
+
+- Store migration 37 (`outbox.reply_to`, the message a reply quotes) runs on first boot, with no down-migration: a store that ran this release can't go back to 0.4.3. Back up `store.db` first, or take `GET /v1/backup`.
+- A failed turn on any channel, not only in a group, now answers the person waiting ("Sorry, I couldn't answer that. Please try again later.") where it used to send nothing. An embedder that already tells the sender itself on `channel_turn_failed` should stop, or they hear it twice.
 
 ## 0.4.3 — 2026-12-09
 
