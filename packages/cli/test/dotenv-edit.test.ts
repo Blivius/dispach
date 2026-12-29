@@ -74,6 +74,9 @@ describe("renderEnvValue round-trips through parseDotEnv", () => {
         "",
         "back\\slash",
         "new\nline",
+        "C:\\new dir",
+        "p#ss\\nword",
+        'a \\"quoted\\" path\\',
     ]) {
         test(`${JSON.stringify(value)} survives`, () => {
             const text = upsertEnv("", "K", value).text
