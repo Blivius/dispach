@@ -13,12 +13,39 @@ export type EnvSource = Record<string, string | undefined>
 /** `${NAME}` only. `$NAME` is not expanded, so shell-looking strings pass through untouched. */
 const ENV_REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g
 
+const DOUBLE_QUOTE_ESCAPES: Record<string, string> = {
+    n: "\n",
+    r: "\r",
+    t: "\t",
+    '"': '"',
+    "\\": "\\",
+}
+
+/** Read escapes once, so a literal backslash followed by `n` stays two characters. */
+function readQuotedValue(value: string): string | undefined {
+    const quote = value.charAt(0)
+    if (quote !== '"' && quote !== "'") return undefined
+
+    let decoded = ""
+    for (let i = 1; i < value.length; i++) {
+        const char = value.charAt(i)
+        if (char === quote) {
+            const rest = value.slice(i + 1).trimStart()
+            return rest === "" || rest.startsWith("#") ? decoded : undefined
+        }
+        if (quote === '"' && char === "\\") {
+            const escaped = value.charAt(++i)
+            decoded += DOUBLE_QUOTE_ESCAPES[escaped] ?? `\\${escaped}`
+        } else {
+            decoded += char
+        }
+    }
+    return undefined
+}
+
 /**
  * Minimal `.env` parser — `KEY=value`, `export KEY=value`, `#` comments, single or double
  * quotes, backslash escapes inside double quotes only.
- *
- * Hand-rolled because core's dependency allowlist is a YAML parser and a schema validator,
- * and this is twenty lines.
  */
 export function parseDotEnv(text: string): Record<string, string> {
     const out: Record<string, string> = {}
@@ -34,26 +61,16 @@ export function parseDotEnv(text: string): Record<string, string> {
         const key = withoutExport.slice(0, eq).trim()
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue
 
-        let value = withoutExport.slice(eq + 1).trim()
-
-        const quote = value.charAt(0)
-        if ((quote === '"' || quote === "'") && value.endsWith(quote) && value.length >= 2) {
-            value = value.slice(1, -1)
-            if (quote === '"') {
-                value = value
-                    .replace(/\\n/g, "\n")
-                    .replace(/\\r/g, "\r")
-                    .replace(/\\t/g, "\t")
-                    .replace(/\\"/g, '"')
-                    .replace(/\\\\/g, "\\")
-            }
-        } else {
-            // Unquoted values end at an inline comment.
-            const comment = value.indexOf(" #")
-            if (comment !== -1) value = value.slice(0, comment).trimEnd()
+        const value = withoutExport.slice(eq + 1).trim()
+        const quoted = readQuotedValue(value)
+        if (quoted !== undefined) {
+            out[key] = quoted
+            continue
         }
 
-        out[key] = value
+        // Unquoted values end at an inline comment.
+        const comment = value.indexOf(" #")
+        out[key] = comment === -1 ? value : value.slice(0, comment).trimEnd()
     }
 
     return out
